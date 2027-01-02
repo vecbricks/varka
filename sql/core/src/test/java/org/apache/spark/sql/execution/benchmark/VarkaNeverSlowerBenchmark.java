@@ -311,9 +311,9 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
 
   /**
    * The columns made of the drawn ones, as the coverage suites' fixtures make them, the DECIMAL
-   * columns by the differential suite's own list. {@code ltzy}, {@code ntzy} and {@code dy} lie
-   * in 2021, on both sides of its two changes to and from daylight saving time, for the rows that
-   * read the session time zone.
+   * and the nanosecond columns by the differential suite's own lists. {@code ltzy}, {@code ntzy}
+   * and {@code dy} lie in 2021, on both sides of its two changes to and from daylight saving time,
+   * for the rows that read the session time zone.
    */
   private static List<Column> derived() {
     String year = "date_add(DATE'2021-01-01', pmod(i, 12) * 30)";
@@ -340,10 +340,12 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
     drawn(values).forEach(c -> names.add(c.name()));
     derived().forEach(c -> names.add(c.name()));
     // The argument is the unscaled value of d9s4, which stays under 100 for a cast to TINYINT.
-    List<String> decimals = CollectionConverters.asJava(
-        VarkaCoverageDifferentialSuite$.MODULE$.decimalColumns("l2 % 1000000", false));
-    for (String decimal : decimals) {
-      names.add(decimal.substring(decimal.lastIndexOf(' ') + 1));
+    var suites = new ArrayList<String>(CollectionConverters.asJava(
+        VarkaCoverageDifferentialSuite$.MODULE$.decimalColumns("l2 % 1000000", false)));
+    suites.addAll(CollectionConverters.asJava(
+        VarkaCoverageDifferentialSuite$.MODULE$.nanosColumns()));
+    for (String column : suites) {
+      names.add(column.substring(column.lastIndexOf(' ') + 1));
     }
     var nullable = new ArrayList<String>();
     for (int k = 0; k < names.size(); k++) {
@@ -352,7 +354,7 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
           + name);
     }
     return "SELECT " + String.join(",\n  ", nullable)
-        + "\nFROM (SELECT *, " + select(derived()) + ",\n  " + String.join(",\n  ", decimals)
+        + "\nFROM (SELECT *, " + select(derived()) + ",\n  " + String.join(",\n  ", suites)
         + "\n  FROM (SELECT id, " + select(drawn(values))
         + "\n    FROM range(0, " + rows + ", 1, 1)))";
   }
@@ -478,6 +480,7 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
   static void configure(SparkSession session) {
     session.conf().set(SQLConf.ANSI_ENABLED().key(), "true");
     session.conf().set(SQLConf.SESSION_LOCAL_TIMEZONE().key(), "America/Los_Angeles");
+    session.conf().set(SQLConf.TIMESTAMP_NANOS_TYPES_ENABLED().key(), "true");
     session.conf().set(SQLConf.IN_MEMORY_PARTITION_PRUNING().key(), "false");
   }
 

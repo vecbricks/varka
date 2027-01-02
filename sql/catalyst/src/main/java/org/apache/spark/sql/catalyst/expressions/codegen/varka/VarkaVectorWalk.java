@@ -78,6 +78,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
@@ -96,6 +98,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNode
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DivKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
@@ -283,6 +286,8 @@ final class VarkaVectorWalk {
       }
       case IntArith n -> emitIntArith(cb, n, dense, analysis, s, computed);
       case IntNeg n -> emitIntNeg(cb, n, dense, analysis, s, computed);
+      case IntDivide n -> emitIntDivide(cb, n, dense, analysis, s, computed);
+      case PairRemainder n -> emitPairRemainder(cb, n, dense, analysis, s, computed);
       case VarkaDecimalNodes.WideMul n -> throw VarkaErrors.illegalState(
           "a wide product reaches the walk unlowered (VarkaDecimalLowering.lowerAll): " + n);
       case VarkaDecimalNodes.ScaleDown n -> throw VarkaErrors.illegalState(
@@ -1534,6 +1539,206 @@ final class VarkaVectorWalk {
   }
 
   /**
+   * {@code IntDivide}: the quotient of two int vectors through the double route, or of two long
+   * ones through {@link VarkaLongDivideLowering}, for {@code QUOT} as it stands, and else the
+   * remainder from it and {@code pmod}'s correction for {@code PMOD}; then the zero divisor's
+   * disposal.
+   *
+   * <p>For an int remainder the divisor is first moved off {@code -1} to {@code 1} ({@code b + 2}
+   * where {@code b == -1}), the one divisor whose quotient can leave the int range; both divide
+   * every dividend with remainder 0, and a remainder of 0 passes {@code pmod}'s correction
+   * unchanged whatever the divisor's sign. A long quotient by {@code -1} wraps, and its remainder
+   * is 0 without the move. A zero divisor is left as it is: its lane's quotient is whatever
+   * {@code D2I} makes of an infinity or a NaN, and the lane is nulled or condemns the batch
+   * below, so its value is never read. The quotient is
+   * {@link VarkaDivisionLowering#emitIntColumnDivide}'s, exact for every other pair, or for two
+   * widened narrow operands {@link VarkaDivisionLowering#emitIntFloatDivide}'s, and the remainder
+   * {@code a - q * b} wraps as Java's {@code %} does.
+   *
+   * <p>{@code PMOD} is {@code MathUtils.pmod} without a second division. With {@code t = r + n}
+   * and {@code u = t + n}, both wrapping: where {@code r < 0} and {@code t >= 0} the answer is
+   * {@code t}, which is {@code r + n} for a positive {@code n} and the wrapped {@code r + n} for
+   * a negative one; and where, beyond that, {@code n < 0} and {@code u >= 0}, it is {@code u}, the
+   * second division's one subtraction of {@code |n|}; everywhere else it is {@code r}. Each test
+   * of two signs is one {@code AND_NOT} and one compare: {@code r < 0 && t >= 0} is
+   * {@code (r & ~t) < 0}. {@code VARKA-30.md}'s decisions record the derivation, and
+   * {@code int_divide.smt2} is owed the proof.
+   *
+   * <p>Four locals hold the operands, the remainder and the sum, so no value is computed twice;
+   * the long quotient has more of its own.
+   */
+  private static void emitIntDivide(CodeBuilder cb, IntDivide n, boolean dense,
+      Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    Lane lane = analysis.laneOf(n);
+    int[] tmp = s.intDivideTmp.get(n);
+    int a = tmp[0];
+    int b = tmp[1];
+    int r = tmp[2];
+    int t = tmp[3];
+    emitValue(cb, n.dividend(), dense, analysis, s, computed);
+    emitValue(cb, n.divisor(), dense, analysis, s, computed);
+    line(cb, analysis, n);
+    if (n.kind() != DivKind.QUOT && lane == Lane.INT) {
+      // b + 2 where b == -1: the masked broadcast add. A quotient keeps its -1, whose one
+      // out-of-range pair saturates (DivKind).
+      cb.dup();                                                 // [a, b, b]
+      cb.getstatic(VECTOR_OPERATORS, "EQ", VO_COMPARISON);
+      lane.pushScalar(cb, -1);
+      cb.invokevirtual(lane.vector, "compare", lane.compareVI); // [a, b, b == -1]
+      lane.pushScalar(cb, 2);
+      cb.swap();
+      cb.invokevirtual(lane.vector, "add", lane.lanewiseVIMasked);
+    }
+    cb.astore(b);
+    cb.astore(a);
+    if (!dense && s.ownWord.contains(n)) {
+      emitAndWord(cb, s, s.wordRef.get(n), s.wordRef.get(n.dividend()),
+          s.wordRef.get(n.divisor()));
+    }
+    if (lane == Lane.LONG) {
+      analysis.reach(VarkaEmitMechanism.DIVIDE_VALUE_LONG);
+      VarkaLongDivideLowering.emit(cb, analysis.divider.species(), tmp);
+    } else if (n.floatRoute()) {
+      analysis.reach(VarkaEmitMechanism.DIVIDE_VALUE_FLOAT);
+      // One divide at the int species' own count, whatever lane drives the kernel.
+      VarkaDivisionLowering.emitIntFloatDivide(cb, lane, analysis.divider.species(), a, b);
+    } else {
+      analysis.reach(VarkaEmitMechanism.DIVIDE_VALUE_DOUBLE);
+      // A kernel driven at a 64-bit lane holds its rows in the int vector's low half, so only that
+      // half is divided. The zero test below still reads the whole of the divisor's vector, and
+      // misses no live row and takes no row above the group: the accumulator keeps the low half of
+      // an int-lane mask (emitGuardCollect), and a NULL division's word holds the group's bits.
+      int parts = analysis.lane.bits == Long.SIZE ? 1 : 2;
+      VarkaDivisionLowering.emitIntColumnDivide(cb, lane, analysis.divider.species(), a, b, parts);
+    }
+    if (n.kind() == DivKind.QUOT) {
+      emitIntDivideZero(cb, n, b, dense, analysis, s);
+      return;
+    }
+    cb.aload(b);
+    cb.invokevirtual(lane.vector, "mul", lane.lanewiseVV);      // [q * b]
+    cb.aload(a);
+    cb.swap();
+    cb.invokevirtual(lane.vector, "sub", lane.lanewiseVV);      // [r]
+    if (n.kind() == DivKind.PMOD) {
+      cb.astore(r);
+      cb.aload(r);
+      cb.aload(b);
+      cb.invokevirtual(lane.vector, "add", lane.lanewiseVV);
+      cb.astore(t);                                             // t = r + n
+      cb.aload(r);
+      cb.getstatic(VECTOR_OPERATORS, "AND_NOT", VO_BINARY);
+      cb.aload(t);
+      cb.invokevirtual(lane.vector, "lanewise", lane.integral().lanewiseBinaryV());
+      cb.astore(a);                                             // a = r & ~t
+      cb.aload(r);
+      cb.aload(t);
+      cb.aload(a);
+      cb.getstatic(VECTOR_OPERATORS, "LT", VO_COMPARISON);
+      lane.pushScalar(cb, 0);
+      cb.invokevirtual(lane.vector, "compare", lane.compareVI);
+      cb.invokevirtual(lane.vector, "blend", lane.blend);      // [r < 0 && t >= 0 ? t : r]
+      cb.aload(t);
+      cb.aload(b);
+      cb.invokevirtual(lane.vector, "add", lane.lanewiseVV);
+      cb.astore(t);                                             // t = u = r + n + n
+      cb.aload(t);                                              // [res, u]
+      cb.aload(b);
+      cb.getstatic(VECTOR_OPERATORS, "AND_NOT", VO_BINARY);
+      cb.aload(t);
+      cb.invokevirtual(lane.vector, "lanewise", lane.integral().lanewiseBinaryV());
+      cb.aload(a);
+      cb.invokevirtual(lane.vector, "and", lane.lanewiseVV);   // [res, u, n & ~u & r & ~t]
+      cb.getstatic(VECTOR_OPERATORS, "LT", VO_COMPARISON);
+      lane.pushScalar(cb, 0);
+      cb.invokevirtual(lane.vector, "compare", lane.compareVI);
+      cb.invokevirtual(lane.vector, "blend", lane.blend);      // [pmod(a, b)]
+    }
+    emitIntDivideZero(cb, n, b, dense, analysis, s);
+  }
+
+  /**
+   * {@code [v] -> [v]}, an {@link IntDivide}'s zero divisor disposed of by its mode: the local
+   * {@code b}, the divisor moved off {@code -1} or not, is 0 exactly where the divisor is.
+   */
+  private static void emitIntDivideZero(CodeBuilder cb, IntDivide n, int b, boolean dense,
+      Analysis analysis, Slots s) {
+    if (n.mode() == Overflow.WRAP) {
+      return;
+    }
+    Lane lane = analysis.laneOf(n);
+    cb.aload(b);
+    cb.getstatic(VECTOR_OPERATORS, "EQ", VO_COMPARISON);
+    lane.pushScalar(cb, 0);
+    cb.invokevirtual(lane.vector, "compare", lane.compareVI);
+    if (n.checksOverflow()) {
+      // Or Long.MIN_VALUE by -1, whose quotient is no long.
+      cb.aload(s.intDivideTmp.get(n)[0]);
+      cb.getstatic(VECTOR_OPERATORS, "EQ", VO_COMPARISON);
+      cb.loadConstant(Long.MIN_VALUE);
+      cb.invokevirtual(lane.vector, "compare", lane.compareVI);
+      cb.aload(b);
+      cb.getstatic(VECTOR_OPERATORS, "EQ", VO_COMPARISON);
+      cb.loadConstant(-1L);
+      cb.invokevirtual(lane.vector, "compare", lane.compareVI);
+      cb.invokevirtual(VECTOR_MASK, "and", MASK_BINARY);
+      cb.invokevirtual(VECTOR_MASK, "or", MASK_BINARY);
+    }
+    emitOverflowMask(cb, n.mode(), n, dense, analysis, s);
+  }
+
+  /**
+   * A {@link PairRemainder}: one word of the remainder of two 128-bit lane pairs, left on the
+   * operand stack.
+   *
+   * <p>The first visit of either word in a body emits and parks the four operand words and runs
+   * {@link VarkaPairRemainderLowering}, which parks both answer words and the zero divisors'
+   * mask; every later visit reads its parked word ({@link Slots#remainderComputed}). Each word
+   * takes its own validity: the AND of the operands' words, which the mode's zero test narrows
+   * or condemns the batch by, so a zero divisor nulls both words.
+   */
+  // A RemainderLocal's ordinal is its place in the block of locals.
+  @SuppressWarnings("EnumOrdinal")
+  private static void emitPairRemainder(CodeBuilder cb, PairRemainder n, boolean dense,
+      Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    if (analysis.laneOf(n) != Lane.LONG || analysis.lane != Lane.LONG) {
+      throw VarkaErrors.illegalState("a pair remainder in a " + analysis.lane + " emission: "
+          + VarkaVectorIR.canonicalBrief(n));
+    }
+    int[] tmp = s.remainderTmp.get(n.low());
+    if (tmp == null) {
+      throw VarkaErrors.illegalState("a pair remainder with no locals planned: "
+          + VarkaVectorIR.canonicalBrief(n));
+    }
+    if (s.remainderComputed.add(n.low())) {
+      // The operands go to the block's first four locals, XL to YH.
+      VarkaVectorIR[] operands = VarkaVectorIR.childrenOf(n);
+      for (int k = 0; k < operands.length; k++) {
+        emitValue(cb, operands[k], dense, analysis, s, computed);
+        cb.astore(tmp[k]);
+      }
+      line(cb, analysis, n);
+      VarkaPairRemainderLowering.emit(cb, n.kind(), tmp);
+    } else {
+      line(cb, analysis, n);
+    }
+    if (!dense && s.ownWord.contains(n)) {
+      loadWord(cb, s, s.wordRef.get(n.xLo()));
+      for (VarkaVectorIR operand : List.of(n.xHi(), n.yLo(), n.yHi())) {
+        loadWord(cb, s, s.wordRef.get(operand));
+        cb.land();
+      }
+      storeWord(cb, s, s.wordRef.get(n));
+    }
+    if (n.mode() != Overflow.WRAP) {
+      cb.aload(tmp[RemainderLocal.ZEROS.ordinal()]);
+      emitOverflowMask(cb, n.mode(), n, dense, analysis, s);
+    }
+    cb.aload(tmp[(n.word() == VarkaVectorIR.Word.LOW ? RemainderLocal.RL
+        : RemainderLocal.RH).ordinal()]);
+  }
+
+  /**
    * {@code IntArith} at a floating lane: the lanewise IEEE operation, the operands in Spark's
    * order and no rewrite, so the answer is Java's operator's bits on every lane. Only a division
    * in {@code FAIL} or {@code NULL} tests anything: its divisor's {@code y == 0.0}, the IEEE
@@ -2360,7 +2565,9 @@ final class VarkaVectorWalk {
    * and no branch, where {@link #emitRangeGuard} takes two compares and two ORs and a masked body
    * also turned the validity word into a mask. The bounds are compared once, after the loop
    * ({@code VarkaBodyEmitter.emitRangeFold}), so a far day anywhere in the loop still declines the
-   * batch, from the same status bit (VARKA-379 11).
+   * batch, from the same status bit (VARKA-379 11). The min and the max are called on the guarded
+   * vector, with the accumulator as the argument, so that no accumulator is an object on the heap:
+   * {@link LongRangeOps} says why.
    */
   static void emitRangeAccumulate(CodeBuilder cb, VarkaVectorIR node, int acc,
       Analysis analysis) {
@@ -2368,7 +2575,6 @@ final class VarkaVectorWalk {
     for (int k = 0; k < 2; k++) {
       cb.dup();
       cb.aload(acc + k);
-      cb.swap();
       cb.invokevirtual(lane.vector, k == 0 ? "min" : "max", lane.lanewiseVV);
       cb.astore(acc + k);
     }

@@ -33,7 +33,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.AddMonths;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Month;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.TruncDate;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Not;
@@ -63,17 +65,18 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
 /**
  * The range of one operand in one batch: interval arithmetic over the ranges of the batch's
  * columns, one rule a node, built once and evaluated with no allocation, but for the dates of a
- * {@code TruncDate} and of an {@code AddMonths}. {@link #range} is sound: {@code LIVE} has an
- * interval that holds every value of the operand that is not null, {@code EMPTY} means it is null
- * at every row, and {@code UNKNOWN} that a value on the way could leave its lane or a rule cannot
- * answer. So a {@code LIVE} answer was reached by lanes that never wrapped, save inside a remainder
- * ({@link #isFloorRest}, {@link #isTruncRest}). A wider interval than the values costs speed, never
- * an answer. A rule is the operation of the same name of {@link VarkaValueRange}; the shift right,
- * the sign mask, the floor remainder, the truncating remainder, {@code TruncDate}, {@code
- * AddMonths}, the days one moves by and {@code NextDay} have their own. Where no column that can
- * make an operand null has a null in the batch, {@code greatest} and {@code least} are of their
- * operands' greater and lesser ends, and a choice on a null test is its taken arm: a literal
- * fallback then adds nothing. An instance owns its stacks, so it belongs to one task.
+ * {@code TruncDate}, of an {@code AddMonths} and of a day's month. {@link #range} is sound: {@code
+ * LIVE} has an interval that holds every value of the operand that is not null, {@code EMPTY} means
+ * it is null at every row, and {@code UNKNOWN} that a value on the way could leave its lane or a
+ * rule cannot answer. So a {@code LIVE} answer was reached by lanes that never wrapped, save inside
+ * a remainder or a month's count ({@link #isFloorRest}, {@link #isTruncRest}). A wider interval
+ * than the values costs speed, never an answer. A rule is the operation of the same name of {@link
+ * VarkaValueRange}; the shift right, the sign mask, the floor remainder, the truncating remainder,
+ * {@code TruncDate}, {@code AddMonths}, the days one moves by, the month of a day and {@code
+ * NextDay} have their own. Where no column that can make an operand null has a null in the batch,
+ * {@code greatest} and {@code least} are of their operands' greater and lesser ends, and a choice
+ * on a null test is its taken arm: a literal fallback then adds nothing. An instance owns its
+ * stacks, so it belongs to one task.
  */
 public final class VarkaOperandRange {
 
@@ -96,6 +99,8 @@ public final class VarkaOperandRange {
     ADD_MONTHS,
     /** The days by which a count of months moves a day, the day first. */
     DAYS_MOVED,
+    /** The month of a day, counted from a literal month ({@link #isMonthCount}). */
+    MONTH_COUNT,
     /** A floor remainder by a constant, whatever the dividend. */
     REST,
     /** The remainder of a division that truncates, by a constant. */
@@ -298,6 +303,7 @@ public final class VarkaOperandRange {
         case TRUNC -> firstDays(top - 1, LEVELS[a]);
         case ADD_MONTHS -> addMonths(--top);
         case DAYS_MOVED -> daysMoved(--top);
+        case MONTH_COUNT -> monthCount(top - 1, consts[a], consts[a + 1]);
         case REST -> rest(top - 1, consts[a]);
         case TRUNC_REST -> truncRest(top - 1, consts[a]);
       }
@@ -545,6 +551,26 @@ public final class VarkaOperandRange {
     return Math.clamp(value, Integer.MIN_VALUE, Integer.MAX_VALUE);
   }
 
+  /**
+   * {@code year * perYear + (month - origin)} of a day: an earlier day is in no later month, so the
+   * ends' counts are the ends. That is so of twelve months a year alone; for another {@code
+   * perYear} the range is that of the years with any month beside each. A lane that wraps on the
+   * way is right where its count is an int32, the wraps being of 2^32 each.
+   */
+  private void monthCount(int at, long perYear, long origin) {
+    if (isEmpty(at)) {
+      return;
+    }
+    // An end past int32 is unknown already, and could be past a LocalDate too.
+    LocalDate first = LocalDate.ofEpochDay(toInt(lo[at]));
+    LocalDate last = LocalDate.ofEpochDay(toInt(hi[at]));
+    long a = first.getYear() * perYear;
+    long b = last.getYear() * perYear;
+    boolean months = perYear == 12;
+    lo[at] = Math.min(a, b) + (months ? first.getMonthValue() : 1) - origin;
+    hi[at] = Math.max(a, b) + (months ? last.getMonthValue() : 12) - origin;
+  }
+
   /** {@code divisor} is 0 where the literals are not those of a floor remainder. */
   private void rest(int at, long divisor) {
     if (isEmpty(at)) {
@@ -688,6 +714,7 @@ public final class VarkaOperandRange {
       case IntArith n when n.op() == IntOp.SUB && n.mode() == Overflow.WRAP
           && n.left() instanceof AddMonths moved && moved.days().equals(n.right()) ->
           fitted(binary(moved.days(), moved.months(), Op.DAYS_MOVED, out), lane, out);
+      case IntArith n when isMonthCount(n) -> monthCount(n, out);
       case IntArith n -> {
         Op op = switch (n.op()) {
           case ADD -> Op.ADD;
@@ -714,7 +741,7 @@ public final class VarkaOperandRange {
         }
         yield fitted(name, lane, out);
       }
-      case ConstDivide n -> lane == LaneType.LONG ? divided(n, out) : nameOf(node);
+      case ConstDivide n -> fitted(divided(n, out), lane, out);
       case BitOp n -> {
         if (lane == LaneType.LONG && n.op() == BitOpKind.SHR
             && n.right() instanceof LiteralSlot count) {
@@ -769,6 +796,7 @@ public final class VarkaOperandRange {
           VarkaDecimalNodes.WideMul _, VarkaDecimalNodes.ScaleDown _,
           VarkaDecimalNodes.PairMul _ -> nameOf(node);
       case VarkaDivisionNodes.BoundedDivide _, VarkaDivisionNodes.FloatRemainder _,
+          VarkaDivisionNodes.IntDivide _, VarkaDivisionNodes.PairRemainder _,
           VarkaIntNodes.BitCount _, VarkaHashNodes.HashStep _, VarkaHashNodes.CanonicalBits _ ->
           nameOf(node);
       case VarkaMathNodes.MathUnary _, VarkaMathNodes.Fma _, VarkaMathNodes.TableLookup _,
@@ -823,6 +851,36 @@ public final class VarkaOperandRange {
         && out.value((LiteralSlot) down.right()) == 1 - odd
         && quotient.dividendBound() >= (1L << (63 - k)) + odd;
     return floors ? divisor : 0;
+  }
+
+  /**
+   * Whether {@code n} has the shape of {@code year(d) * 12 + (month(d) - origin)}, as {@code
+   * time_bucket} by months builds it. The year and the month move together, which interval
+   * arithmetic cannot see: it would give a range of days 11 months more at each end.
+   */
+  private static boolean isMonthCount(IntArith n) {
+    return n.op() == IntOp.ADD && n.mode() == Overflow.WRAP
+        && n.left() instanceof IntArith years
+        && years.op() == IntOp.MUL && years.mode() == Overflow.WRAP
+        && years.left() instanceof Year year && years.right() instanceof LiteralSlot
+        && n.right() instanceof IntArith months
+        && months.op() == IntOp.SUB && months.mode() == Overflow.WRAP
+        && months.left() instanceof Month month && months.right() instanceof LiteralSlot
+        && month.days().equals(year.days());
+  }
+
+  private static @Nullable String monthCount(IntArith n, Walk out) {
+    var years = (IntArith) n.left();
+    String name = walk(((Year) years.left()).days(), out);
+    if (name != null) {
+      return name;
+    }
+    int at = out.consts.size();
+    if (out.literals != null) {
+      out.consts.add(out.value((LiteralSlot) years.right()));
+      out.consts.add(out.value((LiteralSlot) ((IntArith) n.right()).right()));
+    }
+    return fitted(out.emit(Op.MONTH_COUNT, at, 0), LaneType.INT, out);
   }
 
   /** The operation {@code op} over the dividend of {@code n}, a remainder by a constant. */

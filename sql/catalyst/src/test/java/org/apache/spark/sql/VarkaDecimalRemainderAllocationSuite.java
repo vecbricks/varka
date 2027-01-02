@@ -148,7 +148,7 @@ public final class VarkaDecimalRemainderAllocationSuite {
    * Vector code that profiles the shared templates over seven species: a lanewise add, then a
    * max, through the generic {@link Vector} interface (VARKA-604.md 2, item 1's polluter).
    */
-  private static void pollute(Arena arena) {
+  static void pollute(Arena arena) {
     MemorySegment a = arena.allocate(ROWS * 8L, 64);
     MemorySegment b = arena.allocate(ROWS * 8L, 64);
     MemorySegment c = arena.allocate(ROWS * 8L, 64);
@@ -175,7 +175,7 @@ public final class VarkaDecimalRemainderAllocationSuite {
     }
   }
 
-  private static void setSlot(MemorySegment s, int row, BigInteger v) {
+  static void setSlot(MemorySegment s, int row, BigInteger v) {
     s.set(WORD, row * 16L, v.longValue());
     s.set(WORD, row * 16L + 8, v.shiftRight(64).longValue());
   }

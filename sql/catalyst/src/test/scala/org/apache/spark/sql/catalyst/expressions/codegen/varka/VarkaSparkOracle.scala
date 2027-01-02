@@ -21,6 +21,7 @@ import scala.jdk.OptionConverters._
 
 import org.apache.spark.sql.catalyst.expressions.{Attribute, BindReferences, Expression, GenericInternalRow, RuntimeReplaceable}
 import org.apache.spark.sql.types.{DataType, Decimal, DecimalType}
+import org.apache.spark.unsafe.types.TimestampNanosVal
 
 /**
  * Spark's own answer for each output of a compiled kernel (VARKA-276): the Catalyst expression the
@@ -37,6 +38,10 @@ import org.apache.spark.sql.types.{DataType, Decimal, DecimalType}
  * 1 or 0 (VARKA-484). A floating lane carries its value's raw bits (VARKA-341), which the type
  * registry's conversion turns into the `Float` or `Double` Spark reads, and an answer of either
  * goes back to its raw bits, so a NaN's payload and a zero's sign are compared as they are.
+ *
+ * A kernel stores a nanosecond timestamp as two outputs: its microseconds, then the nanoseconds
+ * within the microsecond. A caller that reads both lists the expression twice in a row, and the
+ * second of the pair answers the second word.
  */
 class VarkaSparkOracle(outputs: Seq[Expression], inputs: Seq[Attribute]) {
 
@@ -50,6 +55,11 @@ class VarkaSparkOracle(outputs: Seq[Expression], inputs: Seq[Attribute]) {
   private def replaced(e: Expression): Expression = {
     val next = e.transformDown { case r: RuntimeReplaceable => r.replacement }
     if (next.fastEquals(e)) e else replaced(next)
+  }
+
+  /** Whether output `o` is the second of a pair that lists one expression twice in a row. */
+  private val secondOfPair: Seq[Boolean] = outputs.indices.map { o =>
+    outputs.take(o).reverseIterator.takeWhile(_ eq outputs(o)).size % 2 == 1
   }
 
   private val types: Seq[DataType] = inputs.map(_.dataType)
@@ -108,6 +118,8 @@ class VarkaSparkOracle(outputs: Seq[Expression], inputs: Seq[Attribute]) {
         case d: Decimal if outputs(o).dataType.isInstanceOf[DecimalType] =>
           val scale = outputs(o).dataType.asInstanceOf[DecimalType].scale
           VarkaSparkOracle.Value(d.toJavaBigDecimal.setScale(scale).unscaledValue.longValueExact)
+        case t: TimestampNanosVal =>
+          VarkaSparkOracle.Value(if (secondOfPair(o)) t.nanosWithinMicro.toLong else t.epochMicros)
         case other => throw new IllegalArgumentException(
           s"output $o evaluated to a ${other.getClass.getSimpleName}, which no kernel stores")
       }

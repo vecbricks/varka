@@ -97,6 +97,9 @@ class VarkaKernelWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
   private def warmUpInFork(claimed: Nulls, wide: Boolean = false,
       others: Boolean = false): Forked = {
     val lanes = VarkaMatrix.base.lanesOverride()
+    // Two int lanes are vectors of 64 bits, which no host prefers: the child would box until its
+    // deadline, and the released verdict would say nothing of a kernel a query runs.
+    assume(lanes != 2, "two int lanes are 64-bit vectors, whose kernels box")
     val vectorFlags = VarkaChildProcess.vectorFlags(lanes)
     val config = VarkaMatrix.config
     val matrixConfig = if (config.isEmpty) Nil else Seq(s"-D${VarkaMatrix.PROPERTY}=$config")

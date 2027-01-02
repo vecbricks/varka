@@ -174,7 +174,10 @@ public final class VarkaZoneLocalTableSuite {
             ORIGIN + (bucket(start) + 1) * WIDTH - 1, ORIGIN + (bucket(start) + 1) * WIDTH)
             .toArray();
         // The two offsets, one that is neither, and two values that are no offset of java.time.
-        long other = before + (before > 17 * HOUR ? -HOUR : HOUR);
+        long other = before + (before > 16 * HOUR ? -HOUR : HOUR);
+        if (other == after) {
+          other += before > 16 * HOUR ? -HOUR : HOUR;
+        }
         compare(set, table, locals, new long[] {before, after, other, after + 1, 19 * HOUR},
             wrong);
         if (windows.inTable(i) && windows.firstBucket(i) < windows.lastBucket(i)) {

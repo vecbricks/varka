@@ -48,6 +48,7 @@ import org.apache.spark.sql.catalyst.expressions.TimeBucket;
 import org.apache.spark.sql.catalyst.expressions.TimeZoneAwareExpression;
 import org.apache.spark.sql.catalyst.expressions.TimestampAdd;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCoverageRows;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
@@ -154,7 +155,8 @@ public final class VarkaTimestampTwinSuite {
         sql = row.get("sql").asText();
       }
       texts.add(sql);
-      if (!NTZ.matcher(sql).find()) {
+      // A nanosecond timestamp's twin is the microsecond type's form (VarkaNanosTwinSuite).
+      if (!NTZ.matcher(sql).find() || VarkaCoverageRows.readsNanos(sql)) {
         continue;
       }
       boolean predicate = "predicate".equals(row.get("form").asText());

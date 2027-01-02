@@ -1497,7 +1497,7 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
   }
 
   /** The name of the static method a method reference to one of this class's loops names. */
-  private static String methodOf(Loop loop) {
+  static String methodOf(Serializable loop) {
     try {
       var writeReplace = loop.getClass().getDeclaredMethod("writeReplace");
       writeReplace.setAccessible(true);

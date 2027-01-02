@@ -146,7 +146,9 @@ public final class VarkaMatrixRuns {
    * of a per-lane call (of the row path, for hypot): its int lanes add the half-width int species
    * to a 64-bit kernel, and its blends are masks, which box where C2 lowers none (VARKA-636).
    * The decimal int arm ({@code decimalIntLane}) drives a qualifying condition's kernel at the
-   * int species in place of the long one, a second species in the JVM (VARKA-347 2.3). The strip
+   * int species in place of the long one, a second species in the JVM (VARKA-347 2.3), and a
+   * checked int multiply's other form ({@code checkedIntMultiply}) drives an int kernel at the long
+   * species (VARKA-95). The strip
    * ({@code stripCalls}, VARKA-784) rewrites the main loop into a chunk loop of stages over a
    * scratch plane, and a scalar loop of library calls in place of unrolled lane reads.
    */
@@ -174,6 +176,7 @@ public final class VarkaMatrixRuns {
       "mathPortSin",
       "mathPortCos",
       "decimalIntLane",
+      "checkedIntMultiply",
       "stripCalls");
 
   /** Whether {@code config} sets an option of {@link #C2_OPTIONS}. */
@@ -304,12 +307,17 @@ public final class VarkaMatrixRuns {
    * pair since row 361a, so {@code decimalWideMulLow=MULVL} and
    * {@code decimalSignWord}'s two other arms run (VARKA-361.md 361b). A {@code Zoned} node is
    * what a field of a {@code TIMESTAMP} compiles to in a zone whose offset changes, so
-   * {@code zoneForm}'s, {@code zoneStep}'s and {@code zoneIndex}'s other arms run.
+   * {@code zoneForm}'s, {@code zoneStep}'s, {@code zoneIndex}'s and {@code zoneStepMask}'s other
+   * arms run. A {@code PairRemainder} is every remainder of 128-bit decimals, so
+   * {@code decimalRemainderTwoLane} runs, over the two long lanes its form is for. An
+   * {@code IntArith} is what every int {@code *} compiles to, so {@code checkedIntMultiply}'s
+   * other arm runs (VARKA-95).
    */
   static final Set<Class<? extends VarkaVectorIR>> COMPILED_NODE_KINDS = Set.of(
       VarkaDecimalNodes.WidenDecimal.class, VarkaConversionNodes.ConvertLane.class,
       VarkaMathNodes.MathUnary.class, VarkaMathNodes.MathBinary.class,
-      VarkaDecimalNodes.WideMul.class, VarkaVectorIR.Zoned.class);
+      VarkaDecimalNodes.WideMul.class, VarkaVectorIR.Zoned.class,
+      VarkaDivisionNodes.PairRemainder.class, VarkaIntNodes.IntArith.class);
 
   /**
    * The options of a {@code DecimalColumn} the matrix runs: the decimal load's forms, which every
@@ -417,15 +425,16 @@ public final class VarkaMatrixRuns {
 
   /**
    * The rows whose one guard is the bounded forms' window: a long or the microseconds of a
-   * {@code TIMESTAMP} converted to a double, and a {@code try_cast} to {@code BIGINT} or a
-   * {@code timestamp_seconds} of a floating value, whose own range guard only nulls a lane.
-   * Another form guards nothing there, so the recorded domain stands only where
-   * {@link #boundedForms} holds.
+   * {@code TIMESTAMP} converted to a double, and a {@code try_cast} to {@code BIGINT}, a
+   * {@code timestamp_seconds} of a floating value or a {@code try_} product or quotient of a
+   * day-time interval by a double, whose own guards only null a lane. Another form guards nothing
+   * there, so the recorded domain stands only where {@link #boundedForms} holds.
    */
   private static final Set<String> WINDOW_ONLY_ROWS =
       Set.of("CAST(l AS DOUBLE)", "CAST(ts AS DOUBLE)", "CAST(ts AS FLOAT)",
           "try_cast(x AS BIGINT)", "try_cast(f AS BIGINT)",
-          "timestamp_seconds(x)", "timestamp_seconds(f)");
+          "timestamp_seconds(x)", "timestamp_seconds(f)",
+          "try_multiply(dt, x)", "try_divide(dt, x)");
 
   /**
    * The domain of {@code floor(x)} and {@code ceil(x)} to a bigint under the bounded forms: the

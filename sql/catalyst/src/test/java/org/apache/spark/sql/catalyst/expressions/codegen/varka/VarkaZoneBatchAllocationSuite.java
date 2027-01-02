@@ -180,8 +180,10 @@ public final class VarkaZoneBatchAllocationSuite {
     assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch", "")), "UseAVX is an x86 flag");
     assumeTrue(LongVector.SPECIES_PREFERRED.length() == 4,
         "the preferred species is not of four long lanes; the JVM flags did not take");
-    var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(
-        List.of(ROOT), 1, 0, VarkaMatrixRuns.BASE.withZoneForm(form)));
+    // At the JVM's own four lanes, whatever count the matrix gives a kernel.
+    var options = VarkaMatrixRuns.BASE.withZoneForm(form).withLanesOverride(0);
+    var loaded = VarkaEmitterFixtures.load(
+        VarkaEmitterFixtures.emit(List.of(ROOT), 1, 0, options));
     try (Arena arena = Arena.ofConfined()) {
       var batches = new ArrayList<Batch>();
       for (int changes = 0; changes <= form.steps(); changes++) {

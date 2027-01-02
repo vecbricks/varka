@@ -1,0 +1,84 @@
+================================================================================================
+check, settle and warm-up
+================================================================================================
+
+2 longs a vector (128-bit), 4096 rows a batch, 512 depths of each helper, 4 passes
+ONE: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=3, runDense=3}
+STEPS_2, BLEND: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=3, runDense=3}
+STEPS_2, MASKED_ADD: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+STEPS_2, no mask: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+STEPS_8, BLEND: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+STEPS_8, MASKED_ADD: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+STEPS_8, no mask: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+EARLIER, STEPS_2, BLEND: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+EARLIER, STEPS_2, no mask: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=4}
+EARLIER, STEPS_8, BLEND: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+EARLIER, STEPS_8, no mask: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+GAP_END, STEPS_2, BLEND: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+GAP_END, STEPS_2, no mask: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+GAP_END, STEPS_8, BLEND: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+GAP_END, STEPS_8, no mask: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+KEPT, STEPS_2, BLEND: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+KEPT, STEPS_2, no mask: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+KEPT, STEPS_8, BLEND: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+KEPT, STEPS_8, no mask: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+ONE: every row equals the Java loop's, 640 bytes allocated in 16384 rows
+STEPS_2, BLEND: every row equals the Java loop's, 3801088 bytes allocated in 16384 rows
+STEPS_2, MASKED_ADD: every row equals the Java loop's, 3801088 bytes allocated in 16384 rows
+STEPS_2, no mask: every row equals the Java loop's, 0 bytes allocated in 16384 rows
+STEPS_8, BLEND: every row equals the Java loop's, 12845056 bytes allocated in 16384 rows
+STEPS_8, MASKED_ADD: every row equals the Java loop's, 12845056 bytes allocated in 16384 rows
+STEPS_8, no mask: every row equals the Java loop's, 0 bytes allocated in 16384 rows
+EARLIER, STEPS_2, BLEND: every row equals the Java loop's, 3801088 bytes allocated in 16384 rows
+EARLIER, STEPS_2, no mask: every row equals the Java loop's, 0 bytes allocated in 16384 rows
+EARLIER, STEPS_8, BLEND: every row equals the Java loop's, 12845056 bytes allocated in 16384 rows
+EARLIER, STEPS_8, no mask: every row equals the Java loop's, 0 bytes allocated in 16384 rows
+GAP_END, STEPS_2, BLEND: every row equals the Java loop's, 6815744 bytes allocated in 16384 rows
+GAP_END, STEPS_2, no mask: every row equals the Java loop's, 0 bytes allocated in 16384 rows
+GAP_END, STEPS_8, BLEND: every row equals the Java loop's, 24903680 bytes allocated in 16384 rows
+GAP_END, STEPS_8, no mask: every row equals the Java loop's, 0 bytes allocated in 16384 rows
+KEPT, STEPS_2, BLEND: every row equals the Java loop's, 8323072 bytes allocated in 16384 rows
+KEPT, STEPS_2, no mask: every row equals the Java loop's, 0 bytes allocated in 16384 rows
+KEPT, STEPS_8, BLEND: every row equals the Java loop's, 26411008 bytes allocated in 16384 rows
+KEPT, STEPS_8, no mask: every row equals the Java loop's, 0 bytes allocated in 16384 rows
+
+================================================================================================
+each conversion by the form of a step
+================================================================================================
+
+| kernel | median ns/row | least | greatest | slow depths |
+| ONE | 0.0856 | 0.0838 | 0.0872 | 0 |
+| STEPS_2, BLEND | 13.8765 | 13.5811 | 15.5383 | 0 |
+| STEPS_2, MASKED_ADD | 16.7757 | 16.3332 | 17.8557 | 0 |
+| STEPS_2, no mask | 0.2958 | 0.2938 | 0.2973 | 0 |
+| STEPS_8, BLEND | 58.4185 | 57.1541 | 70.8516 | 0 |
+| STEPS_8, MASKED_ADD | 64.5162 | 62.9642 | 72.3778 | 0 |
+| STEPS_8, no mask | 1.0649 | 1.0588 | 1.0715 | 0 |
+| EARLIER, STEPS_2, BLEND | 14.0582 | 13.6493 | 15.9362 | 0 |
+| EARLIER, STEPS_2, no mask | 0.2954 | 0.2933 | 0.2993 | 0 |
+| EARLIER, STEPS_8, BLEND | 58.3485 | 56.9964 | 71.1993 | 0 |
+| EARLIER, STEPS_8, no mask | 1.0652 | 1.0584 | 1.0703 | 0 |
+| GAP_END, STEPS_2, BLEND | 31.0732 | 30.5912 | 35.7595 | 0 |
+| GAP_END, STEPS_2, no mask | 0.4756 | 0.4723 | 0.4784 | 0 |
+| GAP_END, STEPS_8, BLEND | 133.1223 | 125.1147 | 150.0372 | 0 |
+| GAP_END, STEPS_8, no mask | 1.8370 | 1.8248 | 1.8525 | 0 |
+| KEPT, STEPS_2, BLEND | 39.8682 | 38.4155 | 44.5326 | 0 |
+| KEPT, STEPS_2, no mask | 0.8205 | 0.8160 | 0.8422 | 0 |
+| KEPT, STEPS_8, BLEND | 144.5147 | 138.1706 | 163.6174 | 0 |
+| KEPT, STEPS_8, no mask | 2.4998 | 2.4824 | 2.5137 | 0 |
+
+================================================================================================
+a step's median over another's
+================================================================================================
+
+| steps | masked add over blend | no mask over the lower of the two |
+| STEPS_2 | 1.209 | 0.021 |
+| STEPS_8 | 1.104 | 0.018 |
+| rule and steps | no mask over blend |
+| EARLIER, STEPS_2, no mask | 0.021 |
+| EARLIER, STEPS_8, no mask | 0.018 |
+| GAP_END, STEPS_2, no mask | 0.015 |
+| GAP_END, STEPS_8, no mask | 0.014 |
+| KEPT, STEPS_2, no mask | 0.021 |
+| KEPT, STEPS_8, no mask | 0.017 |
+

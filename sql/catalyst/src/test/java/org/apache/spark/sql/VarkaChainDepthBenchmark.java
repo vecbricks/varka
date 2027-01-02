@@ -42,6 +42,7 @@ import org.apache.spark.sql.catalyst.expressions.GenericInternalRow;
 import org.apache.spark.sql.catalyst.expressions.GreaterThan;
 import org.apache.spark.sql.catalyst.expressions.If;
 import org.apache.spark.sql.catalyst.expressions.Literal;
+import org.apache.spark.sql.catalyst.expressions.MonthsBetween;
 import org.apache.spark.sql.catalyst.expressions.Multiply;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.NumericEvalContext;
@@ -59,7 +60,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestS
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport.Settle;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport.TierState;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFusedKernel;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
@@ -114,8 +115,10 @@ import org.apache.spark.sql.types.DayTimeIntervalType;
  * runs at two widths diff by label.
  *
  * <p><b>The mixed sections</b> ({@link #LADDERS}, {@code sql/varka/plans/m9/VARKA-671.md} 6.2)
- * ask one question: may a tree that holds both the int and the long lane be {@link #MIXED_CAP}
- * deep, where its default cap is 16? {@code timestampdiff} by months, {@code months_between} and
+ * ask one question: may a tree that holds both the int and the long lane, and in the last of them
+ * the double lane too, be {@link #MIXED_CAP} deep, where its default cap is 16? The cap of three
+ * lanes is row 670's ({@code sql/varka/plans/m9/VARKA-670.md} 10). {@code timestampdiff} by
+ * months, {@code months_between} and
  * a {@code time_bucket} wider than a month stand past 16. Their work is a long part (a difference,
  * a floor division by a day), a narrowing, calendar functions on the int lane and a widening back,
  * at the long lane's row count throughout. So a rung here is SQL of that kind, and a deeper one
@@ -235,22 +238,35 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
    */
   private record MixedShape(int depth, String core, String less, boolean timestampDiff) { }
 
-  /** A mixed section: its title, {@code y}'s type and its rungs; {@code x} is a TIMESTAMP_NTZ. */
-  private record MixedLadder(String title, DataType second, List<MixedShape> shapes) { }
+  /**
+   * A mixed section: its lanes and title, {@code y}'s type and its rungs. {@code x} is a TIMESTAMP
+   * where {@code y} is, and else a TIMESTAMP_NTZ.
+   */
+  private record MixedLadder(String lanes, String title, DataType second,
+      List<MixedShape> shapes) {
+    DataType first() {
+      return DataTypes.TimestampType.equals(second) ? second : DataTypes.TimestampNTZType;
+    }
+  }
 
   private static final List<MixedLadder> LADDERS = List.of(
-      new MixedLadder("months between two timestamps", DataTypes.TimestampNTZType, List.of(
+      new MixedLadder("INT and BIGINT", "months between two timestamps",
+          DataTypes.TimestampNTZType, List.of(
           new MixedShape(16, wide(packed("y")), wide(packed("x")), false),
           new MixedShape(24, wide("unix_date(last_day(y + INTERVAL '1' MONTH))"),
               wide("unix_date(last_day(x))"), false),
           new MixedShape(32, wide(packed("timestampadd(DAY, extract(DAY FROM y - x), x)")),
               wide(packed("x")), true))),
-      new MixedLadder("month buckets", DayTimeIntervalType.apply(), List.of(
+      new MixedLadder("INT and BIGINT", "month buckets", DayTimeIntervalType.apply(), List.of(
           new MixedShape(16, "time_bucket(INTERVAL '1' MONTH, x)", "", false),
           new MixedShape(24,
               wide("unix_date(CAST(time_bucket(INTERVAL '1' MONTH, x) AS DATE))"), "", false),
           new MixedShape(32, "time_bucket(INTERVAL '3' MONTH, x + INTERVAL '1' MONTH)", "",
-              false))));
+              false))),
+      new MixedLadder("INT, BIGINT and DOUBLE", "months_between", DataTypes.TimestampType, List.of(
+          new MixedShape(16, "months_between(y, x, false)", "", false),
+          new MixedShape(24, "months_between(y, x)", "", false),
+          new MixedShape(32, "months_between(y, x) - months_between(x, y, false)", "", false))));
 
   /**
    * A mixed rung, the note of its shape, and Spark's own function where the rung does one's work.
@@ -367,9 +383,14 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
 
   /**
    * The {@code i}-th step that fills a rung up, one level each. On a BIGINT a wrapping or a shift
-   * step, which needs no overflow test; a TIMESTAMP_NTZ takes only the checked sum with {@code y}.
+   * step, which needs no overflow test, and on a DOUBLE a product or a sum; a TIMESTAMP_NTZ takes
+   * only the checked sum with {@code y}.
    */
   private static Expression fill(Expression e, int i, Attribute y) {
+    if (DataTypes.DoubleType.equals(e.dataType())) {
+      Literal by = Literal.create(1.25, DataTypes.DoubleType);
+      return i % 2 == 0 ? new Multiply(e, by, LEGACY) : new Add(e, by, LEGACY);
+    }
     if (!DataTypes.LongType.equals(e.dataType())) {
       return new TimestampAddInterval(e, y, Option.apply("UTC"), false);
     }
@@ -380,36 +401,30 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
     };
   }
 
-  /**
-   * The options a session on this host emits with by default: a floor division of a long by a day
-   * is a conversion to double and back, or, at level 2, a multiplication by a magic number. The
-   * level is chosen as {@code VarkaSessionEmit.resolve} in sql/core chooses it: 2 where the
-   * conversions fall back to Java and the long vector is 256 bits or wider, 3 where they are
-   * instructions. The chains of one lane hold no division and keep the bare defaults.
-   */
-  private static VarkaEmitOptions sessionOptions() {
-    VarkaHostIsa.Reading host = VarkaHostIsa.host();
-    if (host.conversionsFallBack()) {
-      return host.longBits() >= 256
-          ? VarkaEmitOptions.DEFAULTS.withUseAVX(2) : VarkaEmitOptions.DEFAULTS;
-    }
-    return host.conversionsAreInstructions()
-        ? VarkaEmitOptions.DEFAULTS.withUseAVX(3) : VarkaEmitOptions.DEFAULTS;
-  }
-
   /** The height {@code tree} compiles to under the mixed cap. */
   private static int compiledHeight(String label, Expression tree, Seq<Attribute> columns) {
     Seq<NamedExpression> project = seq(List.of(VarkaSqlResolve.named(tree, "out")));
-    VarkaEmitOptions raised = sessionOptions().withMaxChainDepth(MIXED_CAP);
+    VarkaEmitOptions raised = VarkaHostOptions.session().withMaxChainDepth(MIXED_CAP);
     CompiledVarkaProjection fused = VarkaExpressionCompiler.compile(project, columns, raised)
         .orElseThrow(() -> requirementFailed(label + ": the shape did not fuse: "
             + VarkaExpressionCompiler.declines(project, columns, raised)));
     return height(fused.outputs().get(0), new HashMap<>());
   }
 
-  /** {@code sql} as a plan holds it: {@code extract} is replaced, or Spark cannot run it. */
+  /**
+   * {@code sql} as a plan holds it: {@code extract} is replaced, or Spark cannot run it. The
+   * time zone is UTC, in which a kernel takes no zone.
+   */
   private static Expression resolved(String sql, Seq<Attribute> columns) {
-    return VarkaSqlResolve.replaced(VarkaSqlResolve.parse(sql, columns));
+    return inUtc(VarkaSqlResolve.replaced(VarkaSqlResolve.parse(sql, columns)));
+  }
+
+  private static Expression inUtc(Expression e) {
+    if (e instanceof MonthsBetween m) {
+      return (Expression) m.withTimeZone("UTC");
+    }
+    return e instanceof Subtract s && DataTypes.DoubleType.equals(s.dataType())
+        ? new Subtract(inUtc(s.left()), inUtc(s.right()), LEGACY) : e;
   }
 
   /** Builds {@code shape}, fills it up to its depth and emits it as the other rungs are. */
@@ -417,7 +432,7 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
       VarkaGeneratedClassLoader loader) {
     int depth = shape.depth();
     String label = ladder.title() + " depth " + depth;
-    Attribute x = VarkaSqlResolve.column("x", DataTypes.TimestampNTZType);
+    Attribute x = VarkaSqlResolve.column("x", ladder.first());
     Attribute y = VarkaSqlResolve.column("y", ladder.second());
     Seq<Attribute> columns = seq(List.of(x, y));
     Expression tree = resolved(shape.core(), columns);
@@ -429,8 +444,10 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
     for (int i = 0; i < depth - own; i++) {
       tree = fill(tree, i, y);
     }
-    Rung r = emitRung(label, depth, 0, List.of(), tree, columns, sessionOptions(), MIXED_CAP,
-        loader);
+    // A mixed chain divides a long by a day, so it takes a session's level. The chains of one lane
+    // hold no division and keep the bare defaults.
+    Rung r = emitRung(label, depth, 0, List.of(), tree, columns, VarkaHostOptions.session(),
+        MIXED_CAP, loader);
     var distinct = new HashMap<VarkaVectorIR, Integer>();
     height(r.fused().outputs().get(0), distinct);
     var nodes = new TreeMap<String, Integer>();
@@ -438,7 +455,7 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
       nodes.merge(n.getClass().getSimpleName(), 1, Integer::sum);
     }
     String note = "a shape of " + own + " levels and " + (depth - own) + " added; "
-        + r.fused().numLiterals() + " literals; emit level " + sessionOptions().useAVX()
+        + r.fused().numLiterals() + " literals; emit level " + VarkaHostOptions.session().useAVX()
         + "; distinct nodes " + nodes;
     return new MixedRung(r, note,
         shape.timestampDiff() ? Optional.of(timestampDiff()) : Optional.empty());
@@ -517,7 +534,7 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
    */
   private static Columns mixedColumns(Arena arena, MixedLadder ladder, int rows) {
     Columns c = Columns.of(arena, LANES.get(0), rows);
-    boolean timestamps = DataTypes.TimestampNTZType.equals(ladder.second());
+    boolean timestamps = ladder.first().equals(ladder.second());
     for (int i = 0; i < rows; i++) {
       long h = (i + 1) * 0x9E3779B97F4A7C15L;
       long g = (i + 1) * 0xC2B2AE3D27D4EB4FL;
@@ -851,7 +868,7 @@ public class VarkaChainDepthBenchmark extends VarkaBenchmarkBase {
         });
       }
       for (MixedLadder ladder : LADDERS) {
-        section("chain depth past the cap: INT and BIGINT lanes, " + ladder.title(), () -> {
+        section("chain depth past the cap: " + ladder.lanes() + " lanes, " + ladder.title(), () -> {
           Columns c = mixedColumns(arena, ladder, BUFFER_ROWS);
           for (MixedRung m : mixed.get(ladder)) {
             runMixed(ladder, m, c);

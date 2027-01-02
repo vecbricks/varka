@@ -28,9 +28,9 @@ import org.apache.spark.sql.util.QueryExecutionListener
 
 /**
  * The decline of a projection that fuses in part (VARKA-613), over the day-time baseline's table
- * and the probe's four shapes: (a) `extract(DAY)` fused beside three residual casts of the same
- * column on the row path, (b) the same with the three over another column, (c) three fused
- * arithmetic entries beside a residual cast of their column, and (d) the same three beside a
+ * and the probe's four shapes: (a) `extract(DAY)` fused beside three residual products of the
+ * same column on the row path, (b) the same with the three over another column, (c) three fused
+ * arithmetic entries beside a residual product of their column, and (d) the same three beside a
  * residual over other columns. The shapes whose residual entries outnumber their fused ones, a and
  * b, plan Spark's own projection, the plan of the session without Varka, under a row consumer and
  * under a columnar one, a `noop` write; c and d keep their kernel, as a `VarkaColumnarToRowExec`
@@ -51,11 +51,11 @@ class VarkaPartialDeclineSuite extends QueryTest with VarkaSharedSessions {
       }
 
   /**
-   * Beside two cheap residual casts, one fused entry of three operators: the entries
+   * Beside two cheap residual products, one fused entry of three operators: the entries
    * outnumber, two to one, but weigh less, 2 to 3, so the rule keeps it.
    */
-  private val heavyFusedOneEntry = "SELECT abs(-dt * 3) AS a, CAST(dt AS INTERVAL HOUR) AS b, " +
-    "CAST(dt AS INTERVAL MINUTE) AS c FROM " + VarkaDayTimeIntervalBaselineBenchmark.VIEW
+  private val heavyFusedOneEntry = "SELECT abs(-dt * 3) AS a, dt * i2 AS b, dt2 * i2 AS c " +
+    "FROM " + VarkaDayTimeIntervalBaselineBenchmark.VIEW
 
   private val allFused = "SELECT extract(DAY FROM dt) AS a, -dt AS b FROM " +
     VarkaDayTimeIntervalBaselineBenchmark.VIEW
@@ -180,8 +180,9 @@ class VarkaPartialDeclineSuite extends QueryTest with VarkaSharedSessions {
       val inner0 = projection(shapes(1)._2)
       val scan = inner0.child
       val outer0 = projection(shapes.head._2)
-      val dt = scan.output.find(_.name == "dt").get
-      val inner = ProjectExec(dt +: inner0.projectList, scan)
+      // The two columns the blend reads, forwarded.
+      val read = scan.output.filter(a => a.name == "dt" || a.name == "i2")
+      val inner = ProjectExec(read ++ inner0.projectList, scan)
       // Each query resolves its own copy of the view, so its columns are re-pointed by name.
       val byName = inner.output.map(a => a.name -> a).toMap
       val outer = ProjectExec(outer0.projectList.map(_.transform {
@@ -220,7 +221,7 @@ class VarkaPartialDeclineSuite extends QueryTest with VarkaSharedSessions {
           assert(reason.isPresent === declines, reason)
           if (declines) {
             assert(reason.get.contains("outnumber and outweigh its fused ones, " +
-              "3 entries of 3 operators to 1 of 1"), reason.get)
+              "3 entries of 5 operators to 1 of 1"), reason.get)
             // A test's forced decline runs the merge path, so the rule never declines under it.
             assert(!VarkaPartialDecline.reason(node.classification.get,
               node.projectList.asJava, options.withForceResidualAt(1)).isPresent)

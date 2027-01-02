@@ -269,8 +269,7 @@ under row 503's two-lane rule as it stands (`VARKA-359.md` 0 item 11).
   `MulHiDivide` sibling of VARKA-149 exact over the whole range (intrinsic on every x86 level,
   item 0.14). Both are measured (4), and the losing arm stays fuzzed in the option matrix.
 - **Edges:** `c = 1` is the dividend, `% 1` and `pmod(_, 1)` are 0; `c = -1` is a negation for
-  `div` (`IntNeg` WRAP under LEGACY; under ANSI at `BIGINT` declines at compile time until row 414
-  closes, item 0.10) and 0 for `%` and `pmod`; `c = Long.MIN_VALUE`, which `ConstDivide` refuses,
+  `div` (`IntNeg` WRAP under LEGACY and FAIL under ANSI, as `-l` is, since row 414 closed) and 0 for `%` and `pmod`; `c = Long.MIN_VALUE`, which `ConstDivide` refuses,
   is `IfElse(EQ(a, MIN), 1, 0)` for `div` and `IfElse(EQ(a, MIN), 0, a)` for `%`, and MathUtils'
   sequence over that for `pmod`; a literal zero declines at compile time with its reason (all
   null or all raising, a shape not worth a kernel).
@@ -289,8 +288,7 @@ Spark's error on the same row.
   guard (2.4), as `VALUE_RANGE`.
 - **Never a decline, LEGACY and `try_mod`:** a zero divisor narrows the node's validity word by
   `b != 0`, as a NULL-mode `IntArith` narrows its own (item 0.10).
-- **At compile time:** a literal zero divisor; `BIGINT div -1` under ANSI until 414; the
-  `DECLINE` arm on AVX2; the decimal and interval operands, naming their rows.
+- **At compile time:** a literal zero divisor; the `DECLINE` arm on AVX2; the decimal and interval operands, naming their rows.
 
 ### 2.6 Compiler, reference, cost, warm-up, census
 
@@ -427,8 +425,7 @@ lemma that the split equals binary32's rounding to nearest over the reciprocal's
 paper's form with a literal divisor's reciprocals folded to constants, a third whole-range literal
 arm beside 2.4's two.
 
-Declines that stay: a literal zero divisor; `BIGINT div -1`
-under ANSI until 414; on AVX2 the `DECLINE` arm if the measurement chooses it; the batch guards of
+Declines that stay: a literal zero divisor; on AVX2 the `DECLINE` arm if the measurement chooses it; the batch guards of
 2.5.
 
 ## 8. Questions for the owner
@@ -464,6 +461,240 @@ with master `6821ea3318b`) exited 0: at the default width, at 256 and at 128 bit
 the counts 1.3 expects after #1486. Both planted faults of 3 failed as stated and were reverted. The
 EPYC 7763 results at 256 and 128 bits are the owner's dispatch. Section 4's predictions are the
 kernel's, scored by 30a and 30b.
+
+**30a1, the node of the `INT` remainder and `pmod` by a value** (26 to 31 December 2026): 30a1
+built on `varka-30a1-remainder-r`. The IR node `IntDivide` (`REM`, `PMOD`) at the int lane divides
+through doubles (two halves of `I2D`, a divide, `D2I`, rejoined) with the divisor moved off `-1`.
+Nothing compiles to it in this part: the compiler's arm, the coverage rows and the baseline are part
+30a1b, on `varka-30a1b-remainder-queries`. Decisions, as taken in November:
+- The zero divisor is an `Overflow` mode: `NULL` (LEGACY, `try_mod`), `FAIL` (ANSI), which
+  declines the batch under `Refusal.DIVIDE_BY_ZERO` so that the row engine raises
+  `REMAINDER_BY_ZERO`, and `WRAP` for a non-zero literal.
+- `pmod` is `r`, `r + n` or `r + n + n` by two blends, with no second division.
+- `DivisorPrep` waits for the `BIGINT` form, where a shared reciprocal pays for a node.
+
+The range analysis claims nothing of the node, and `VarkaRangeProofsSuite` says so. Owed for the
+node: `int_divide.smt2` (3.3), a fuzz-grammar draw, the census cells (3.1), the cost refit.
+
+**30a1b, the queries of the `INT` remainder and `pmod`** (26 to 31 December 2026): 30a1b built on
+`varka-30a1b-remainder-queries`, stacked on 30a1, from which it was cut on 31 December for the size
+cap. `%`, `try_mod` and `pmod` over `INT` operands compile to the node.
+- A literal zero divisor declines at compile. Any other literal takes the value route; the constant
+  forms of 2.4 come later.
+- The suite's `rowPathAgrees` holds the compiled `Remainder` and `Pmod` to Spark's `eval` in all
+  three modes.
+- The integral division baseline lists the `INT` `%`, `try_mod` and `pmod` sections as fused: 22
+  `WHOLE` with the control.
+- `skips.tsv` gains six lines for the coverage rows over `y1` and `s1`: `validityByWidth=false`
+  bakes no lane count, so a narrow column cannot be widened and the row declines (VARKA-329).
+- The Varka suites' residual stand-in `i % 7` goes through `STRING` (`int(string(i)) % 7`), in a
+  pull request of its own that merges first (`varka-30a1-standins-r`).
+
+Owed: `VarkaIntegralDivisionBenchmark`, the baseline's results files, the generated files
+(`coverage.json`, the docs blocks, `VARKA-612-refused.txt`) and, with them, `int` claimed for `%`,
+`mod`, `pmod` and `try_mod` in `census_curated.txt`; `div`, the narrow types and the constant forms.
+A day offset such as `date_add(d, i % 7)` still declines.
+
+**30a2, `div` over `INT` operands, and 30a3, the census cells** (26 and 29 December 2026): 30a2 built
+on `varka-30a2-v2-r`, stacked on 30a1b. `DivKind.QUOT` is the int quotient through the same double
+route with the divisor kept at `-1`, so `Integer.MIN_VALUE / -1` saturates. The compiler's
+`IntegralDivide` arm strips the two casts to `BIGINT` (a narrow operand widened to the int lane,
+a long literal inside the int range read as an int slot), widens the quotient and adds
+`CondValue(a == MIN AND b == -1)`, so that pair answers `2^31`. A literal divisor other than
+`-1` needs no such term, a literal zero declines, and a `BIGINT` operand declines naming 30b.
+The census gains `int.DIV`, `long.DIV`, `double.D2F_count` and `float.F2D_count`.
+
+*Re-applied by hand from the November branches `varka-30a2-r` and, for three fixes to this part's
+own code, `varka-30a4-r`* (26 December 2026). What changed and why:
+- The weight and the cost kind are in `IntDivide.props()` (`QUOT` 9), not in
+  `VarkaEmitBudget`; `DivKind` and the node live in `VarkaDivisionNodes` and the IR.
+- From 30a4: the `div` arm reads its operands' types, not its `BIGINT` result's; a foldable
+  `BIGINT` divisor is read by its value, so an unoptimized `CAST(7 AS BIGINT)` is a literal; a
+  fold that raises declines instead of failing the compile.
+- 30a4 also declined an ANSI `div` in the compiler on a two-lane host. It is not ported:
+  `VarkaKernelPlan.hostRefusal` (30a1's `TWO_LANE_INT_DIVIDE_REASON`) already refuses it, as a
+  run of `VarkaKernelPlan.admit` over the compiled `div` showed.
+- The census's `float.DIV` and `double.DIV` are on master already (`floating arithmetic`), so
+  only the integral and lane-count-conversion cells are added.
+- The suite holds compiled `IntegralDivide` to Spark's `eval`, ANSI on and off, at three lane
+  counts, which November left to the coverage differential.
+- The integral division baseline lists `div` over `INT` as fused: 28 sections `WHOLE`, 24 where
+  64-bit conditions are refused.
+- `checkIntOverflow=false` needs no `skips.tsv` line: the zero test is the node's mode and the
+  `+ 1` wraps. `y1 div i` has two lines under each of `validityByWidth=false` and `lanesOverride=16`:
+  its kernel is driven at the long lane, neither configuration bakes a long lane count, and a narrow
+  column cannot be loaded there without one, so the row declines (VARKA-329, VARKA-332).
+- A kernel driven at a 64-bit lane (`div`, or `%` beside a long operand) divides the low half of
+  the int vectors only, where its rows are; the int-driven kernel divides both (26 December 2026,
+  from the review of this part). The node's weight counts both halves in either case.
+
+The fuzzer's `AIOOBE` over `QUOT` that November recorded was the draw of 30b2, which counted its
+lanes wrongly, not the kernel; that draw is not in this part.
+
+Owed for these two: the generated files (`coverage.json`, the docs blocks,
+`VARKA-612-refused.txt`, `operator_census.json`), the baseline's results files,
+`VarkaIntegralDivisionBenchmark`, `int_divide.smt2`, the cost refit, a fuzz-grammar draw, the
+narrow types, the constant forms and 30b.
+
+**30a4, the narrow types and the constant forms** (26 and 29 December 2026): 30a4 built
+on `varka-30a4-v2-r`, stacked on 30a2.
+- `%`, `try_mod` and `pmod` over two `TINYINT` or two `SMALLINT` operands are the int node over
+  both widened, narrowed back (`NarrowLane`).
+- Where both operands of the node are narrow values widened (`IntDivide.floatRoute()`), the
+  quotient takes the float route: `I2F`, one float divide and `F2I` at the int lane's own count,
+  exact below `2^24`. `div` over two narrow operands takes it too.
+- A literal divisor no longer reaches `IntDivide`. `%` and `pmod` take the forms of 2.4 built of
+  existing nodes (`ConstDivide`, an `AND` for a power of two, `IfElse` for `Integer.MIN_VALUE`);
+  `div` takes the widened `ConstDivide`, the dividend, its long negation or `a == MIN`.
+
+*Re-applied by hand from the November branch `varka-30a4-r`.* What changed and why:
+- The route's weight and cost kind (`/float/`, `/double/`) are in `IntDivide.props()`.
+- The long-lane null-test lift, the `div` arm's operand-type guard, the folded `BIGINT` literal and
+  the raising fold are on the base already. The two-lane compiler decline is not ported:
+  `VarkaKernelPlan.hostRefusal` covers these shapes, and a literal builds no `FAIL` node.
+- `div` by each literal is held to Spark's `eval` by `divRowPathAgrees`, which November left to
+  30b1's `VarkaEmitterLongDivideSuite`.
+- The baseline's `SMALLINT` sections fuse: 36 `WHOLE`, 32 where 64-bit conditions are refused.
+  November's literal sections of the baseline (its part 30a1b, not the 30a1b above) are not on this
+  base and not added.
+- `skips.tsv` gains 24 lines. Under `validityByWidth=false` a kernel that reads a narrow column
+  declines, so the coverage rows of this part that read one, the four new tests of
+  `VarkaEmitterNarrowArithSuite` and the harness's filter on `div` have 19, as those of row 329 do.
+  Under `lanesOverride=16` the `div` rows that read one and that filter have 5, since a kernel at
+  the long lane has no baked lane count there (31 December 2026).
+
+A constant division at the int lane divides through `ConstDivide`'s own lowering (multiply-high,
+or doubles with `mulHiDivide` off), which works on both halves in a long-driven kernel too; the
+one-half form of 30a2 is the value divisor's only. That is wasted work and not a wrong answer: the
+upper half of such an int vector holds no row, and a guard's mask, a word and a store keep the low
+half alone. It costs `i div 7` a second widening, multiply, shift and narrowing on the default
+multiply-high route. Dividing one half there changes the emitted bytes of kernels that are on
+master already, so it is owed as a change of its own, with its measurement (29 December 2026).
+
+The constant forms are deeper than the one `IntDivide` they replace: 3 levels for `%`, up to 8 for
+`pmod` by a negative literal. So a tree of mixed lanes that nests them, such as
+`pmod(pmod(i, -7), -5) + l`, can pass the automatic chain cap and stay on the row engine
+(29 December 2026, from the review; accepted, since the nesting is rare and the answers stay right).
+
+The census claims `%`, `mod`, `pmod` and `try_mod` for `byte`, `short`, `int` and in part `bigint`,
+and `div` for `bigint` alone, in part: Spark casts the operands of `div` to `BIGINT`, so its narrow
+forms are no cells of the census.
+
+Owed: the generated files (`coverage.json`, the docs blocks, `VARKA-612-refused.txt`), the four
+opt-in `SMALLINT` sweeps' times, the
+baseline's results files, `VarkaIntegralDivisionBenchmark`, `int_divide.smt2`, the cost refit, a
+fuzz-grammar draw and 30b.
+
+**The node's test follow-up** (31 December 2026), built on `varka-30-tests`, stacked on 30a4. It
+closes the fuzz-grammar draw that the parts above owe, and two gaps beside it:
+- The IR fuzzer draws `IntDivide` on a seed of its own (`drawIntDivideShape`): every kind and mode,
+  by a column or a literal and over two narrow columns, the operands often 0, 1, -1, a power of two
+  or an end of the lane. One zero declines a whole `FAIL` batch, so such a batch holds zeros one
+  time in four, and each body's status is then held to the guards' verdict. A model of the draw
+  puts the batches answered at about nine in ten of those emitted; the test prints the count.
+- `VarkaCompiledCheck`'s `quiet-guard` history puts a 0 in the divisor's column of a `FAIL`
+  division, and `VarkaIntDivideCompiledSuite` runs C2 code warmed on other values into a zero
+  divisor and `Integer.MIN_VALUE` by -1, for each kind. It has a JVM of its own, since C2 boxes
+  vectors once a JVM has met a second species, and it is cancelled where no try reaches C2's code.
+- The reach report names the two routes of a division by a value (`DIVIDE_VALUE_DOUBLE`,
+  `DIVIDE_VALUE_FLOAT`). The reach reports and `emitter.md` are generated and owed.
+
+The draw drives its kernels at the int lane only; a long-driven kernel's one-half division stays
+with `longDrivenKernelDividesOneHalf` and the coverage rows. Still owed by section 3 item 6: the
+Spark-level fuzzer's operators and the cross-mode property for `try_mod`.
+
+**30b1, `BIGINT` by a literal** (31 December 2026), built on `varka-30b1-r2`, stacked on the merge
+of row 604's two-lane option with the batch of 31 December. It replaces the unpushed part of
+23 November, whose content it keeps but for these points:
+- *No new node and no option.* `VarkaNodeCompiler.longDivide` builds 2.4's `GUARDED` form of
+  existing nodes, `ConstDivide` under a `GuardedRange` of `2^52` unless the lattice bounds the
+  dividend. The `MULHI` arm, exact over every long, and with it the option `longConstDivide`, are
+  left: until it is built a batch with a live dividend past the bound is the row engine's.
+  That batch takes its projection's other fused entries with it, so `year(d), id % 100` over
+  64-bit hashes, whose `year` had a kernel, now computes both on the row path (found by the
+  review; accepted as 2.4's planned default, to be measured with the arms). A third arm to weigh
+  beside `MULHI` is the split of `CAST(ts AS BIGINT)` (row 669): `l >> 20` divided first, then
+  its remainder with the low 20 bits, both below `2^52` for a divisor up to `2^32`, so exact over
+  every long with no guard, for two divisions.
+- *Powers of two take no guard.* They shift, which is exact over every long
+  (`long_literal_divide.smt2`); November's divided them under the guard.
+- *`pmod` by a negative literal is `%` itself* down to `-2^62`, since `r + n` wraps only below it
+  (proven); November's took two blends, 64-bit masks, for every one.
+- *`l div -1` fuses under ANSI*, as the checked negation of `l`. November's declined it for the
+  query context row 414 was waiting for, which SPARK-61352 has since fixed.
+- *A divisor of `2^52` and more takes the quotient 0*, so the constant division is built only for
+  the divisors `long_divide.smt2` proves with the divisor free ("any width").
+- *November's proof sections for 7 and -7 did not hold*: they state that the conversion form is
+  first wrong one below the first multiple of the divisor past `2^53`, and for 7 it is first wrong
+  at `2^53 + 17`. The division is guarded far below, so the check is not stated
+  for them; the solver found it.
+- *At two long lanes on x86 the guarded forms decline*, by VARKA-729's measurement of the same
+  guarded division, and so does a bounded dividend's where the conversions fall back too, as the
+  other long constant divisions do; the shifts fuse there.
+
+The baseline's ten `BIGINT` sections of `% 7` fuse, 46 `WHOLE` in all, 32 where 64-bit conditions
+are refused. Its `l` is past the guard in every batch, so `l % 7` measures a declined kernel; the
+four new sections of `shiftright(l, 11) % 7` measure the fused form.
+
+Predicted for them on the EPYC 7763 at 256 bits, before the run: `shiftright(l, 11) % 7` at 1.5x
+to 3x of the row path (one double division for four rows, the magic form, against one `idiv` a
+row), and `l % 7` at 0.8x to 1.0x. Owed: that run at both widths, with this branch's class, and
+the generated files (`coverage.json`, the docs blocks, `emitted_bytes.json`, `width_audit.json`,
+`VARKA-612-refused.txt`), without which `VarkaCoverageSuite` and `VarkaDivisorProofSuite` fail.
+
+**30b2, `BIGINT` by a column** (31 December 2026), built on `varka-30b2-r2`, stacked on 30b1. It
+replaces the unpushed part of 23 November.
+- *The node takes the long lane.* `IntDivide` over two longs divides by 2.2's sequence of Monniaux
+  and Pain (`VarkaLongDivideLowering`, 34 lane calls), exact for every pair with a divisor other
+  than 0; the zero test, `pmod`'s correction and the modes are the int lane's.
+- *No mask in the division.* The paper's and November's sequence blend three times: for a dividend
+  read unsigned, for a divisor of 1 and for one of `2^63`. The bounds need none of them
+  (`long_column_divide.smt2`, both solvers): `|(double) a|` is already `2^63` for
+  `Long.MIN_VALUE`, a divisor of 1 leaves a remainder under 4096, and `2^63` is a divisor as any
+  other. The correction and the answer's sign are shifts.
+- *`div` fuses under ANSI.* November's declined it for the query context of row 414. The node's
+  `FAIL` quotient condemns a batch on a live `Long.MIN_VALUE div -1` beside a zero divisor, under
+  the one `Refusal.DIVIDE_BY_ZERO`, and the row engine raises `ARITHMETIC_OVERFLOW`.
+- *It exists at emit level 3 only*: a host with AVX512DQ, or aarch64. Below it and at the unknown
+  level the kernel's plan refuses the node, and at two long lanes on x86 the compiler does, in
+  every mode, since each has a long mask. The AVX2 arm of 2.3 and the option `longColumnDivide`
+  are left, so **an EPYC 7763 fuses no `BIGINT` division by a column**.
+- *No coverage row.* The coverage records are credited at level 2, where the row declines. The
+  forms are held by `VarkaEmitterLongDivideSuite` against the reference and Spark's `eval`, at
+  every pair of corners and over drawn ones, and by the baseline's queries, which its suite plans
+  and answers at level 3; the fuzz draw and the compiled check are the follow-up's.
+- The reach report names the route `DIVIDE_VALUE_LONG`.
+
+The baseline's twenty `BIGINT` sections by a column fuse at level 3, 66 `WHOLE` in all, and are
+`NONE` elsewhere. Predicted for them on an AVX-512 host at 256 bits, before the run: 1.5x to 2.5x
+of the row path for `%` and `div`, one `idiv` a row there, and less for `pmod`. Owed: that run, on a host with AVX512DQ, at 512 and 256 bits, before a claim
+about the speed of this form is made; the default is on without it, by the mechanism alone, and
+the switch until then is `spark.sql.codegen.varka.emit.useAVX=2`. Owed too: the generated files
+(the emitted bytes, `emitter.md` and the reach reports, the docs blocks, `VARKA-612-refused.txt`).
+Owed as well: a run on an aarch64 host. NEON has two long lanes, no 64-bit multiply and no mask
+of its own, so the form's speed there is not the x86 host's; the row path may win.
+
+**30b2's test follow-up** (31 December 2026), built on `varka-30b2-tests-r2`, stacked on 30b2, as
+30a4's was:
+- The IR fuzzer draws the long lane's division on a seed of its own (`drawLongDivideShape`), at
+  emit level 3 and otherwise under drawn options: every kind and mode, by a column, a literal and
+  a widened `INT`. Each `FAIL` batch's status is held to the guards' verdict, the overflow of
+  `div` included.
+- `VarkaIntDivideCompiledSuite` runs its histories at both lanes, a test each, so C2 code warmed
+  on other values meets a zero divisor and `Long.MIN_VALUE` by -1; `quiet-guard` has that pair as
+  an edge of its own for the ANSI `div`. On a host without the conversions the long lane's answers
+  are compared and its tier is not waited for. The float route that a `TINYINT` or `SMALLINT`
+  division takes has no compiled check: the emitter suite holds its answers in kernels run once.
+- `VarkaIntegralDivisionBaselineQueriesSuite` plans every section at levels -1, 2 and 3. The shared
+  sessions leave the level unknown, so before this no `BIGINT` section by a column was planned
+  fused there. At level 3 the `BIGINT` sections' answers are compared as well.
+- `verify_long_column_divide.py` runs the sequence with each operation rounded as the lane rounds
+  it, over 633 corners squared and drawn pairs beside a multiple of the divisor, and catches the
+  reciprocal left unrefined and the last correction left out.
+
+**What is left of 30b**: the `MULHI` arm and the option `longConstDivide`, or 30b1's split in its
+place; the AVX2 arms of the column divisor and `longColumnDivide`; `DivisorPrep`, one reciprocal
+for two divisions by the same column.
 
 ## Build sheet (11 November 2026)
 

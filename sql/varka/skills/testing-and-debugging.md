@@ -594,9 +594,9 @@ arm pins the half of the claim nobody disputes.
 Janino's heap grows much faster than the method it compiles. `VarkaCodegenGiveUpSuite`'s G32
 compiles one projection method past 64KB so that the factory falls back to the interpreter, and
 its live heap after collection was measured at 363MB for 600 entries (still under 64KB), 473MB
-for 1000, 853MB for 1500 and about 3GB for 3000. Alone, 3000 entries pass. In CI's
-`sql - other tests` job every sql suite shares one 4GB test JVM, and a pull request that touches
-the build workflow runs that job; there G32 at 3000 ran the heap out, aborted the suite and hung
+for 1000, 853MB for 1500 and about 3GB for 3000. Alone, 3000 entries pass. In each of CI's
+`sql - shard k of 5` jobs every suite shares one 4GB test JVM, and a pull request that touches
+the build workflow runs those jobs; there G32 at 3000 ran the heap out, aborted the suite and hung
 the job until its timeout. The Varka suites job runs the suite in a JVM of its own, which is why
 the pull request that added the test passed.
 

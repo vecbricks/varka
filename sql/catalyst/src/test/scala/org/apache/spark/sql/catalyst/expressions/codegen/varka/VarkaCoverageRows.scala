@@ -72,13 +72,25 @@ object VarkaCoverageRows {
    */
   def readsDecimal(executable: String): Boolean = decimalColumn.findFirstIn(executable).isDefined
 
+  private val nanosValue =
+    "\\b([nz][789]b?|t9|timestamp_nanos)\\b|\\bTIMESTAMP_[NL]TZ\\([789]\\)".r
+
+  /**
+   * Whether an executable row reads or makes a nanosecond timestamp (VARKA-699). The composition
+   * fuzzer leaves these rows out for {@link #readsNarrow}'s reason: a value is the two children of
+   * an Arrow struct, which its batches and oracles do not build; the Spark-level fuzzer draws them.
+   */
+  def readsNanos(executable: String): Boolean = nanosValue.findFirstIn(executable).isDefined
+
   private val zonedColumn = "\\b(ltzy|ntzy|dy)\\b".r
 
   /**
    * Whether an executable row reads one of the columns `ltzy`, `ntzy` and `dy`, which are there for
-   * the rows that convert by the session time zone alone (VARKA-657, VARKA-690).
+   * the rows that convert by the session time zone alone (VARKA-657, VARKA-690), or is of the
+   * nanosecond timestamps ({@link #readsNanos}), whose columns lie in the same year.
    */
-  def readsZoned(executable: String): Boolean = zonedColumn.findFirstIn(executable).isDefined
+  def readsZoned(executable: String): Boolean =
+    zonedColumn.findFirstIn(executable).isDefined || readsNanos(executable)
 
   private val timeCast = "\\bCAST\\(t2? AS TIMESTAMP\\)".r
 
@@ -106,14 +118,17 @@ object VarkaCoverageRows {
    * is owned by exactly one filter (no row yet reads BOOLEAN beside another type). A row that
    * reads a narrow column beside a decimal one (an integral branch of a wide choice,
    * VARKA-359c) is the decimal filter's: the narrow filter names the rows that read a narrow
-   * column and no decimal one.
+   * column and no decimal one. A row of the nanosecond timestamps is that filter's, whether or not
+   * it reads a narrow column or converts by the session time zone.
    */
   val compositionFilters: Seq[Filter] = Seq(
     Filter("BOOLEAN", Some("VARKA-352"), readsBoolean),
     Filter("TINYINT or SMALLINT", Some("VARKA-352"),
-      e => readsNarrow(e) && !readsDecimal(e)),
+      e => readsNarrow(e) && !readsDecimal(e) && !readsNanos(e)),
     Filter("DECIMAL", Some("VARKA-352"), readsDecimal),
-    Filter("a TIMESTAMP in the session time zone", Some("VARKA-684"), convertsByZone))
+    Filter("a nanosecond timestamp", Some("VARKA-699"), readsNanos),
+    Filter("a TIMESTAMP in the session time zone", Some("VARKA-684"),
+      e => convertsByZone(e) && !readsNanos(e)))
 
   case class Table(columns: Seq[Attribute], projections: Seq[Row], predicates: Seq[Row])
 
