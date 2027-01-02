@@ -1,5 +1,5 @@
 # The arithmetic of the kernel of VARKA-908, checked in Python
-# Command: python3 results/to-number-check.py 10000   (1 January 2027, fixed seed)
+# Command: python3 results/VARKA-908-to-number-check.py 10000   (1 January 2027, fixed seed)
 # 18 fixed formats and 10,000 drawn ones, 200 texts each. 'declined' counts the formats with a sign
 # at both ends: the kernel does not take them, and for 200 texts each the copy of Spark must give
 # the number of the middle, negated once for each minus. 'good for Spark' counts the texts that

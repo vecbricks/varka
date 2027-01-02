@@ -61,7 +61,7 @@ row is withdrawn.** There is no option for an inexact one.
    zeros in front, and with an exponent. 0 differences from the exact value rounded once. The exact
    arm took the second product 65,738 times and the step for ties 9,781 times; 37,654 texts had an
    `f` over 18. Fifteen faults planted in the rounding and the exponent were all found; one of them,
-   the tie without its second test, by 2 texts of 20,000 (`results/number-text-check.txt`). The
+   the tie without its second test, by 2 texts of 20,000 (`results/VARKA-900-number-text-check.txt`). The
    script runs the steps of 3.1 for each type and each `f`, 0 too. Its first version took a shortcut
    for a `FLOAT` with `f` of 0, and so did not see that the plan left the way open to round twice
    there.

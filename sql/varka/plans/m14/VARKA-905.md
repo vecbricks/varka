@@ -54,7 +54,7 @@ the bar of G4 is met at 512 bits, or section 9 says why not and rows 906 and 907
 9. **The arithmetic was tried in Python**: 500,000 dates as text, and the column made from them with
    nulls and with odd values of 1 to 299 bytes: 0 differences in the bytes and the offsets. Faults
    planted in it were found: a wrong constant, a null with a length, and the length of an odd text
-   cut to a byte (`results/text-pattern-check.txt`).
+   cut to a byte (`results/VARKA-904-text-pattern-check.txt`).
 10. **The library** has the fields of a day (`CalendarFields`), and writes nothing. Its texts say
     "no formatting".
 

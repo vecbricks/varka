@@ -53,7 +53,7 @@ that part 908a writes is met at 512 bits, or section 9 says why not.
    texts each, some changed or 256 bytes too long. 1,513 have a sign at both ends and are declined.
    The oracle is a copy of `ToNumberParser`'s steps. 0 differences in the 1,701,000 texts of the
    others. 621,283 were accepted, and Spark's steps take 830,022. Thirteen faults planted in the
-   script were found (`results/to-number-check.txt`).
+   script were found (`results/VARKA-908-to-number-check.txt`).
 
 ## 3. The design
 

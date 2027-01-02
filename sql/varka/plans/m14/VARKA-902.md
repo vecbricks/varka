@@ -44,7 +44,7 @@ why not.
    150,000 texts each, half of them with bytes changed, as many with zeros in front, and as many
    again that are rounded, often at the middle or one unit beside it: 0 differences. Rounding past
    `2^53` and a bound tested before the rounding were planted, and found. With the bound taken out,
-   the check that a product is below `10^18` fails (`results/number-text-check.txt`).
+   the check that a product is below `10^18` fails (`results/VARKA-900-number-text-check.txt`).
 
 8. **What Spark writes.** Under ANSI a decimal is written in plain digits. Without ANSI it is
    `BigDecimal.toString` (`Cast.scala:1362`, `ToStringBase.scala:374-378`), which has an exponent

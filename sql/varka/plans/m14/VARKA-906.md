@@ -40,7 +40,7 @@ end cut as Spark cuts them; the algorithm was merged in vechrono first; and the 
    odd values of 1 to 299 bytes: 0 differences in the bytes, the offsets, and the zeros after the
    end. The planted faults were found: one zero too many cut, a point with no digit, bytes left
    after the end. Both forms of 3.2 were run on all 1,000,000 fractions
-   (`results/text-pattern-check.txt`).
+   (`results/VARKA-904-text-pattern-check.txt`).
 7. **The library** has the clock's fields (`ClockFields`) and, after row 905, the digits of a date.
 
 ## 3. The design

@@ -22,7 +22,7 @@ The calculation must take exactly the texts of the plan's list and give Spark's 
 Formats and texts are drawn with a fixed seed. A format with a sign at both ends is declined; for it
 the oracle alone is asked, whether it negates once for each minus.
 
-    python3 to-number-check.py [formats, 2000]
+    python3 VARKA-908-to-number-check.py [formats, 2000]
 """
 
 import random
