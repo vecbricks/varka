@@ -293,6 +293,11 @@ Each arm reads its decimal operand through `value()` and its int fields through 
 widened, in a long-driven kernel; "bad" lanes are folded into one condition per arm and disposed as
 Spark does.
 
+*1 January 2027:* SPARK-61087 changed what Spark answers for the first of these. It rounds the
+decimal half up to a microsecond, then checks the day, and no longer raises for digits past the
+nanosecond. So the rule below is Spark's only for `s <= 6`; for a greater scale the value is
+`HALF_UP(u / 10^(s - 6)) * 1000`, bad outside the day, and the inverse of `5^j` is not needed.
+
 - **`time_from_seconds(x)`**, `s` its scale, every disposal `FAIL` (Spark raises in every mode):
   - `s <= 9`: bad where `u < 0` or `u >= 86400 * 10^s`; the value `IntArith(MUL, WRAP, u,
     10^(9 - s))`, below `86400 * 10^9`, under `2^47`. On a pair, bad also where `hi != 0`.
