@@ -39,6 +39,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.Ca
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.HashStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRoundingNodes.CanonicalFloat;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.HashMix;
@@ -78,8 +79,9 @@ import org.apache.spark.sql.types.YearMonthIntervalType;
  * {@code hashLong}; a {@code FLOAT} or {@code DOUBLE} as the bits of its canonicalisation
  * ({@code -0.0} to 0, every NaN to the canonical one, which is {@code genHashFloat}'s and
  * {@code genHashDouble}'s rule); a decimal of precision 18 or less as its unscaled long. A
- * decimal above 18 hashes its byte array and is row 337b's; a null-typed child is skipped, as
- * Spark's empty step is.
+ * decimal above 18 hashes its byte array and is row 337b's; a nanosecond timestamp is two words,
+ * its microseconds through {@code hashLong} and the nanoseconds within one through
+ * {@code hashInt}; a null-typed child is skipped, as Spark's empty step is.
  */
 final class VarkaHashCompiler {
 
@@ -116,24 +118,15 @@ final class VarkaHashCompiler {
           || (child instanceof Literal l && l.value() == null)) {
         continue;
       }
-      Optional<VarkaVectorIR> word = word(whole, child, inputs, literals, sink);
-      if (word.isEmpty()) {
-        return word;
+      // A nanosecond timestamp's words are its microseconds, then its nanoseconds.
+      Optional<List<VarkaVectorIR>> words = VarkaTypes.isNanos(child.dataType())
+          ? VarkaNanosCompiler.hashWords(child, inputs, literals, sink)
+          : word(whole, child, inputs, literals, sink).map(List::of);
+      if (words.isEmpty()) {
+        return Optional.empty();
       }
-      VarkaVectorIR w = word.get();
-      if (xxh64) {
-        h = w.laneType() == LaneType.INT
-            ? new HashStep(HashMix.XXH64_INT, h, new WidenLane(w, LaneType.LONG))
-            : new HashStep(HashMix.XXH64_LONG, h, w);
-      } else if (w.laneType() == LaneType.INT) {
-        h = new HashStep(HashMix.MURMUR3_INT, h, w);
-      } else {
-        // hashLong: the low int, then the high one, (int) v and (int) (v >>> 32), both halves
-        // with the value's validity.
-        VarkaVectorIR low = new NarrowLane(w, LaneType.INT);
-        VarkaVectorIR high = new NarrowLane(
-            new BitOp(BitOpKind.USHR, w, sink.longSlot(Integer.SIZE)), LaneType.INT);
-        h = new HashStep(HashMix.MURMUR3_HIGH, new HashStep(HashMix.MURMUR3_LOW, h, low), high);
+      for (VarkaVectorIR w : words.get()) {
+        h = step(xxh64, h, w, sink);
       }
       any = true;
     }
@@ -142,6 +135,25 @@ final class VarkaHashCompiler {
           + "folds", whole);
     }
     return Optional.of(h);
+  }
+
+  /** The word {@code w} hashed into {@code h}: {@code hashInt} or {@code hashLong} by its lane. */
+  private static VarkaVectorIR step(
+      boolean xxh64, VarkaVectorIR h, VarkaVectorIR w, DeclineSink sink) {
+    if (xxh64) {
+      return w.laneType() == LaneType.INT
+          ? new HashStep(HashMix.XXH64_INT, h, new WidenLane(w, LaneType.LONG))
+          : new HashStep(HashMix.XXH64_LONG, h, w);
+    }
+    if (w.laneType() == LaneType.INT) {
+      return new HashStep(HashMix.MURMUR3_INT, h, w);
+    }
+    // hashLong: the low int, then the high one, (int) v and (int) (v >>> 32), both halves with
+    // the value's validity.
+    VarkaVectorIR low = new NarrowLane(w, LaneType.INT);
+    VarkaVectorIR high = new NarrowLane(
+        new BitOp(BitOpKind.USHR, w, sink.longSlot(Integer.SIZE)), LaneType.INT);
+    return new HashStep(HashMix.MURMUR3_HIGH, new HashStep(HashMix.MURMUR3_LOW, h, low), high);
   }
 
   /**
@@ -230,8 +242,9 @@ final class VarkaHashCompiler {
 
   /**
    * The families other than the hash family whose nodes {@code e}, a hash, builds for its
-   * children: the floating arithmetic family's canonicalisation of a floating child and the
-   * integral cast family's cast of a boolean one. Each is asked for its switch as it is built.
+   * children: the floating arithmetic family's canonicalisation of a floating child, the
+   * integral cast family's cast of a boolean one and the nanoseconds family's words. Each is
+   * asked for its switch as it is built.
    */
   static Set<VarkaFamily> childFamilies(Expression e) {
     var out = EnumSet.noneOf(VarkaFamily.class);
@@ -246,6 +259,8 @@ final class VarkaHashCompiler {
         out.add(VarkaFamily.FLOATING_ARITHMETIC);
       } else if (child.dataType() instanceof BooleanType && !(child instanceof Literal)) {
         out.add(VarkaFamily.INTEGRAL_CAST);
+      } else if (VarkaTypes.isNanos(child.dataType())) {
+        out.add(VarkaFamily.NANOS);
       }
     }
     return out;

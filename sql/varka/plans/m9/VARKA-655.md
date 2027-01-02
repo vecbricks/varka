@@ -3162,6 +3162,47 @@ Part C: the arithmetic and the zone functions classes; results pending. Built on
 note there. The commands that start a JVM, the planted faults among them, are CI's and the
 lead's: nothing was compiled or run on the laptop.
 
+*Part C's forms, 1 January 2027.* Read from the compiler on the fifth batch of 31 December; no
+JVM was run. The lists are the two classes' `forms()`: each row that fused a form set its line, and
+the queries suites hold each line to the plan in every Build, with the two-lane refusal off and
+on. Under Los Angeles, over a year in no order, at 256 bits and wider:
+
+| class | forms titled `TIMESTAMP` | fused | not fused |
+| :--- | ---: | :--- | :--- |
+| the arithmetic | 13 | all: the difference, `timestampdiff` by hour, day and month, the sums with a day, a month, an hour and an interval column, `timestampadd` by hour, day and month | none |
+| the zone functions | 10 | 7: `date_trunc` to a day, an hour and a month, `from_utc_timestamp`, `to_utc_timestamp`, `convert_timezone`, `make_timestamp` of a date and a time | 3: `months_between`, and `make_timestamp` and `try_make_timestamp` of six fields |
+
+- **`timestampadd(MONTH, q, ts)` is fused, but its kernel answers no batch: the row path does.**
+  Its sums pass 2100, where a zone's table ends, so the kernel declines each batch; with the
+  quantity `k`, within 12, it answers.
+- **`months_between` has a kernel** (row 670, part d) that this form does not reach: rounded and
+  in a zone with changes its tree is 25 levels deep, over the cap of 16 for three lanes. The line
+  turns to fused when that cap is raised (`VarkaZoneCompilerSuite`, "months_between is within the
+  chain cap ...", holds the depths). At two lanes on x86 it is refused by name under any cap, so
+  the form joins `TWO_LANE_REFUSED_DST` in the same change.
+- **`make_timestamp` of six fields** takes `DECIMAL` seconds: row 351, in milestone 10.
+- **At two 64-bit lanes on x86** eleven of the twenty fused forms are left to the row path
+  (`TWO_LANE_REFUSED_DST`): the sums with a day, a month and an interval column, the four
+  `timestampadd` by day or month, the three `date_trunc`, and `make_timestamp` of a date and a time.
+
+So a baseline of these classes cannot come from master. The owner's answer of 31 December 2026: the
+two classes run on the head of #2371, which is before the type's first kernel. Those runs are the
+part's results for 17 of the 23 forms. Rows 670 and 671 added the other six after that head:
+`timestampdiff` by hour, day and month, `timestampadd` by day and by month with `k`, and
+`make_timestamp(d, t)`. No run of that head has them, so their "before" is the arm `spark row path
+(varka off)` of the run that measures them. The two results files the classes already have, from a
+Xeon 8370C and an EPYC 9V45, were run with the kernels and are no baseline.
+
+The surface's list, `Timestamps`, is row 691's to turn (4.10), and is written on
+`varka-691b-surface`: all 16 entries are held to a kernel, but for seven that may stay on the row
+path at two lanes. So 4.10's first run, with every entry unfused, cannot be made from a tree that
+has the kernels. `VARKA-691.md` on that branch replaces it: the baseline is the arm
+`varka-cache-jdk25` of row 691's own run, Varka off over the same cache.
+
+The nanosecond classes of parts F and G go the same way: on the fifth batch most of their forms
+fuse, and on 680609c30e3, master of 1 January, only the `TIMESTAMP_NTZ` twins do. Their baseline is
+measured on that commit, or on master before the batch merges.
+
 Part F: the nanosecond zone-free and fields classes; results pending. Built on
 `varka-655f-nanos-baseline` from the text of 5.6, with the refresh note there. The Java and Scala
 were compiled on the laptop; the suites, the dry runs and the planted faults were not run there.

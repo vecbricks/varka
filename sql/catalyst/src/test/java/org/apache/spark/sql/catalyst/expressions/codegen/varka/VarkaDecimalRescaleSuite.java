@@ -42,9 +42,10 @@ import org.apache.spark.sql.types.DecimalType;
  * multiplied by {@code 10^k}, and, where {@code scale + range} passes 38, the scale cut so that
  * every integral digit stays, the operand of the finer scale rounded {@code HALF_UP} by
  * {@code 10^k} (Spark's {@code Decimal.changePrecision}). A comparison that Spark coerces itself
- * takes no cut, so the pairs with one are compared through casts to the common type. The rows are
- * the word edges of each column and, for each cut, the values on either side of every rounding
- * tie.
+ * is exact there: it holds the floor or the ceiling of the finer operand beside the rounded one.
+ * So a pair with a cut is compared as Spark coerces it, and again through casts to the common
+ * type, where the rounding alone decides. The rows are the word edges of each column and, for
+ * each cut, the values on either side of every multiple of {@code 10^k} and every rounding tie.
  */
 @VarkaSuite(ownJvm = true)
 public final class VarkaDecimalRescaleSuite {
@@ -70,9 +71,8 @@ public final class VarkaDecimalRescaleSuite {
 
   /**
    * {@code sql} with each operand cast to the common type of the two where that type cuts a
-   * scale. Spark compares such a pair exactly, by the floor and the ceiling of the finer operand,
-   * which no kernel holds (VARKA-810); the cast asks for the rounded comparison, whose cut the
-   * kernels do hold.
+   * scale, and {@code sql} itself elsewhere. Spark compares such a pair exactly, by the floor and
+   * the ceiling of the finer operand; the cast asks for the rounded comparison alone.
    */
   private static String atCommonType(String sql, DecimalType ta, DecimalType tb) {
     DecimalType common = DecimalPrecisionTypeCoercion$.MODULE$.widerDecimalType(ta, tb);
@@ -183,7 +183,49 @@ public final class VarkaDecimalRescaleSuite {
       for (DecimalType[] p : PAIRS) {
         List<Row> rows = rows(p[0], p[1]);
         for (String sql : CONDITIONS) {
-          check(atCommonType(sql, p[0], p[1]), p[0], p[1], rows, VarkaDecimalPairSuite.DEEP);
+          for (String form : new LinkedHashSet<>(
+              List.of(sql, atCommonType(sql, p[0], p[1])))) {
+            check(form, p[0], p[1], rows, VarkaDecimalPairSuite.DEEP);
+          }
+        }
+      }
+    });
+  }
+
+  /**
+   * An 18-digit operand cut by one digit, whose divisions on the long are guarded: the rows
+   * inside both guards, {@code |a| < 2^52}, are served and answer as Spark's.
+   */
+  @Test
+  @DisplayName("an exact comparison whose long divisions are guarded answers as Spark's inside "
+      + "the guard")
+  void insideTheGuard() {
+    var a = new DecimalType(18, 18);
+    var b = new DecimalType(38, 17);
+    BigInteger inside = BigInteger.ONE.shiftLeft(52);
+    var rows = new ArrayList<Row>();
+    for (Row r : rows(a, b)) {
+      if (r.a() == null || r.a().abs().compareTo(inside) < 0) {
+        rows.add(r);
+      }
+    }
+    inModes(() -> {
+      for (String sql : CONDITIONS) {
+        check(sql, a, b, rows, VarkaDecimalPairSuite.DEEP);
+      }
+    });
+  }
+
+  @Test
+  @DisplayName("one value past the guard of the long divisions sends its batch to the row engine")
+  void pastTheGuard() {
+    var a = new DecimalType(18, 18);
+    Row small = new Row(BigInteger.ONE, BigInteger.ONE);
+    inModes(() -> {
+      for (BigInteger past : List.of(bound(a), bound(a).negate())) {
+        for (String sql : List.of("a = b", "a < b", "a >= b")) {
+          VarkaDecimalPairSuite.checkDeclines(sql, a, new DecimalType(38, 17),
+              List.of(small, new Row(past, BigInteger.ONE), small), VarkaDecimalPairSuite.DEEP);
         }
       }
     });
@@ -196,8 +238,10 @@ public final class VarkaDecimalRescaleSuite {
       for (DecimalType[] p : PAIRS) {
         List<Row> rows = rows(p[0], p[1]);
         for (String sql : OUTPUTS) {
-          checkStored(atCommonType(sql, p[0], p[1]), p[0], p[1], rows,
-              VarkaDecimalPairSuite.DEEP);
+          for (String form : new LinkedHashSet<>(
+              List.of(sql, atCommonType(sql, p[0], p[1])))) {
+            checkStored(form, p[0], p[1], rows, VarkaDecimalPairSuite.DEEP);
+          }
         }
       }
     });

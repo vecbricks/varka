@@ -171,6 +171,8 @@ For each batch:
     the epilogues; they call `EN/vector/VarkaVectorSupport` for validity words.
 17. `EX/varka/VarkaFallbackAccounting`: a non-zero status or a failure is counted under its
     reason, and that batch is answered by Spark's row code (the ghost fallback).
+18. `EX/VarkaBlockRowWriter`, where the consumer reads rows and one kernel computes every entry:
+    writes the output vectors as `UnsafeRow`s, a block of rows at a time.
 
 ## 3. What each class over 500 lines owns
 
@@ -236,7 +238,8 @@ change how outputs are grouped into methods, the `run` dispatch or the class fil
 - `VarkaConjunctOrder` 746: which fused conjuncts of a split filter would change Spark's errors.
 - Under 500 lines, same form: `VarkaDecimalCastCompiler`, `VarkaRoundingCompiler`,
   `VarkaIntegralCastCompiler`, `VarkaFloatingCompiler`, `VarkaMathCompiler`, `VarkaZoneCompiler`,
-  `VarkaHashCompiler`, `VarkaFloatingCastCompiler`.
+  `VarkaHashCompiler`, `VarkaFloatingCastCompiler`, `VarkaNanosCompiler` (a nanosecond
+  timestamp's two words; `EX/varka/VarkaInputVectors` finds them in the batch's struct).
 
 Which file holds one expression's arm: take the row's `catalyst` class from
 `sql/varka/coverage.json` and run `grep -ln '<Class>' CG/Varka*Compiler.java` with `CG/` spelled

@@ -22,6 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigInteger;
+import java.time.ZoneId;
+import java.time.zone.ZoneOffsetTransition;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -34,6 +36,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs.Program;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.AddDays;
@@ -45,11 +48,15 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.Co
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTermReference.Answer;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTermReference.Cell;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneKernels.Points;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneKernels.Run;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
  * The two sides of a kernel's proof that no solver checks (VARKA-684 part 4): what a tree means,
- * held here to {@link VarkaReference}, which row 276 holds to Spark, and the contract of
- * {@link VarkaKernelBatch}, which has to be true of the batches a kernel is given.
+ * held here to {@link VarkaReference}, which row 276 holds to Spark, or for a local time to
+ * {@code java.time}, and the contract of {@link VarkaKernelBatch}, which has to be true of the
+ * batches a kernel is given.
  */
 @VarkaSuite
 public final class VarkaTermReferenceSuite {
@@ -173,6 +180,89 @@ public final class VarkaTermReferenceSuite {
 
   private static int[] narrow(long[] values) {
     return Arrays.stream(values).mapToInt(Math::toIntExact).toArray();
+  }
+
+  @Test
+  @DisplayName("a local time's terms give java.time's answers, from arguments whose changes rise")
+  void localTimes() {
+    int batches = 0;
+    for (String id : List.of("America/New_York", "Europe/London", "Australia/Lord_Howe",
+        "Africa/Casablanca")) {
+      // Every change from 1970 to January 2038.
+      List<ZoneOffsetTransition> changes =
+          VarkaZoneKernels.changes(ZoneId.of(id).getRules(), 0, 1L << 31);
+      for (Kernel k : VarkaKernelProofs.KERNELS) {
+        if (!(k.outputs().get(0) instanceof ToLocal) || k.shape().lanes() != 2) {
+          continue;
+        }
+        int steps = k.options().zoneForm().steps();
+        for (int c = 0; c < changes.size(); c += VarkaZoneKernels.RUN) {
+          Run run = Run.of(VarkaZoneKernels.TO_LOCAL, Points.EDGES,
+              changes.subList(c, Math.min(c + VarkaZoneKernels.RUN, changes.size())));
+          int[] bounds = run.batches(VarkaZoneKernels.TO_LOCAL, steps);
+          for (int b = 1; b < bounds.length; b++) {
+            localTimes(k, id, Arrays.copyOfRange(run.x(), bounds[b - 1], bounds[b]));
+            batches++;
+          }
+        }
+      }
+    }
+    assertTrue(batches > 500, batches + " batches");
+  }
+
+  /** One batch, with the arguments production writes for it. */
+  private static void localTimes(Kernel k, String id, long[] x) {
+    Program program = k.programs().get(0);
+    long[] args = new long[k.longs()];
+    String what = k.name() + " in " + id + " from " + x[0];
+    assertTrue(VarkaZoneKernels.fill(program, VarkaZoneKernels.data(id), k.options().zoneForm(),
+        x[0], x[x.length - 1], args), what);
+    assertTrue(rise(k, args), what);
+    VarkaVectorIR tree = k.outputs().get(0);
+    for (long at : x) {
+      for (VarkaTerm valid : List.of(VarkaTerm.TRUE, VarkaTerm.FALSE)) {
+        var cells = List.of(new Cell(valid, VarkaTerm.of(64, at)));
+        Answer answer =
+            VarkaTermReference.of(tree, cells, constants(args, false), k.programs());
+        assertEquals(is(valid), is(answer.valid()), what);
+        assertFalse(is(answer.mustDecline()) || is(answer.mayDecline()), what);
+        assertEquals(BigInteger.valueOf(VarkaZoneKernels.TO_LOCAL.expected(ZoneId.of(id), at)),
+            answer.value().value(Map.of()), what + " at " + at);
+        assertEquals(1, VarkaTermReference.cases(tree, cells, constants(args, false),
+            k.programs()).values().stream().filter(VarkaTermReferenceSuite::is).count(), what);
+      }
+    }
+  }
+
+  /** Whether the changes in a kernel's arguments rise, as its contract asks. */
+  private static boolean rise(Kernel k, long[] args) {
+    var values = new HashMap<String, BigInteger>();
+    for (int at = 0; at < args.length; at++) {
+      values.put("longs." + at, BigInteger.valueOf(args[at]));
+    }
+    return new VarkaKernelBatch(k).changesRise().stream()
+        .allMatch(t -> t.value(values).signum() != 0);
+  }
+
+  @Test
+  @DisplayName("a batch with no live row has changes that rise, and a pair out of order is seen")
+  void changesThatRise() {
+    for (Kernel k : VarkaKernelProofs.KERNELS) {
+      if (!(k.outputs().get(0) instanceof ToLocal)) {
+        continue;
+      }
+      long[] args = new long[k.longs()];
+      VarkaBatchArgs.neutral(k.programs().get(0), args);
+      assertTrue(rise(k, args), k.name());
+      int steps = k.options().zoneForm().steps();
+      assertEquals(Math.max(0, steps - 1), new VarkaKernelBatch(k).changesRise().size(), k.name());
+      for (int step = 0; step + 1 < steps; step++) {
+        long[] swapped = args.clone();
+        // The change of the step after this one comes a microsecond before this one's.
+        swapped[2 * step + 3] = swapped[2 * step + 1] - 1;
+        assertFalse(rise(k, swapped), k.name() + " at step " + step);
+      }
+    }
   }
 
   /** Whether the contract holds for a batch of two columns, the first with some nulls. */

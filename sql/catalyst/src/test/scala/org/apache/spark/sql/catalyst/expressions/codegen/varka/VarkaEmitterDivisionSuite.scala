@@ -458,6 +458,14 @@ class VarkaEmitterDivisionSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
   }
 
   /**
+   * The options the tests of the two corrected forms start from. The host's level chooses between
+   * those two, so the form with no mask, which the matrix runs too, is pinned off;
+   * `VarkaLongDivideFormSuite` holds that one.
+   */
+  private def corrected: VarkaEmitOptions =
+    VarkaMatrix.base.withLongDivide(VarkaEmitOptions.LongDivide.CORRECTED)
+
+  /**
    * The dividends worth driving a division by `d` over: zero, both signs of the divisor's own
    * neighbourhood - where truncation and floor differ and where a reciprocal would fail at an
    * exact multiple - and both ends of the range the lowering is exact over. Derived from the
@@ -480,7 +488,7 @@ class VarkaEmitterDivisionSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     // without this the test would check the conversion form on an AVX-512 host and the magic
     // form on every other - covering one lowering twice and the other never, on a machine
     // nobody chose. The magic form has its own test below, at its own pinned level.
-    val converting = VarkaMatrix.base.withUseAVX(3)
+    val converting = corrected.withUseAVX(3)
     val divisors = Seq(
       3_600_000_000_000L,   // hour(t), nanos per hour
       60_000_000_000L,      // minute(t) step 1
@@ -508,7 +516,7 @@ class VarkaEmitterDivisionSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     // forms could disagree, so they are driven over the same dividends and required to agree
     // with the same reference. The option is set explicitly rather than inherited: the
     // arithmetic is correct on any machine, and it is the lowering that is under test.
-    val avx2 = VarkaMatrix.base.withUseAVX(2)
+    val avx2 = corrected.withUseAVX(2)
     val divisors = Seq(3_600_000_000_000L, 1_000_000_000L, 1_000L, 86_400_000_000L, 60L, -60L)
     for (d <- divisors; lanes <- Seq(2, 8)) {
       val root = Seq[VarkaVectorIR](
@@ -528,7 +536,7 @@ class VarkaEmitterDivisionSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     val int32 = Seq[VarkaVectorIR](new ConstDivide(new ColumnRef(0, LaneType.INT), 12))
     def converts(roots: Seq[VarkaVectorIR], options: VarkaEmitOptions): Int =
       convertShapes(emitMulti(roots, 1, 0, options)._2)
-    val defaults = VarkaMatrix.base
+    val defaults = corrected
     assert(converts(long64, defaults.withUseAVX(2)) === 0, "AVX2 emits no conversion")
     assert(converts(long64, defaults.withUseAVX(3)) === 2, "AVX-512 converts in and out")
     // A machine that reports no level has told us nothing against its converts, so it keeps
@@ -561,7 +569,7 @@ class VarkaEmitterDivisionSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     // 64-bit lane pairs one to one.
     // Both levels are named. `DEFAULTS.useAVX` is whatever the machine reports, so emitting
     // with it would assert the conversion form's shape against whichever form the host picked.
-    val converting = VarkaMatrix.base.withUseAVX(3)
+    val converting = corrected.withUseAVX(3)
     val long64 = Seq[VarkaVectorIR](
       new ConstDivide(new ColumnRef(0, LaneType.LONG), 1000, ConstDivide.EXACT_DIVIDEND_BOUND))
     val int32 = Seq[VarkaVectorIR](new ConstDivide(new ColumnRef(0, LaneType.INT), 12))
@@ -600,8 +608,8 @@ class VarkaEmitterDivisionSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     // The level selects the form, so the conversion arm keeps the default level whatever the
     // option matrix's configuration sets it to.
     val forms = Seq(
-      ("conversion", VarkaMatrix.base.withUseAVX(VarkaEmitOptions.DEFAULTS.useAVX)),
-      ("magic", VarkaMatrix.base.withUseAVX(2)))
+      ("conversion", corrected.withUseAVX(VarkaEmitOptions.DEFAULTS.useAVX)),
+      ("magic", corrected.withUseAVX(2)))
     // A region is [base, 2 * base): the ends, the first multiple boundary, one deep inside.
     def region(base: Long, d: Long): Seq[Long] = {
       val m = math.abs(d)

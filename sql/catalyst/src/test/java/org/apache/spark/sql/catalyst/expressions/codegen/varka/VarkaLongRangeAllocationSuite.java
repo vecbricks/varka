@@ -41,21 +41,24 @@ import org.junit.jupiter.api.TestMethodOrder;
  * every operation of every lane group. A warmed call, with and without nulls, stays within the
  * allowance the kernel warm-up's sampler grants ({@link VarkaAllocationSampler#suspect}). The one
  * exception is the form that makes a mask where {@link LongRangeOps#NO_MASK} holds, on x86 at two
- * long lanes and on every other architecture: C2 is not known to lower it there, the pass never
- * takes it there by itself, and it is not held to the allowance. Off x86 its allocation is
- * printed, on a line that starts with {@code VARKA-ALLOCATION-READING}.
+ * long lanes and on every other architecture: C2 is not known to lower it on every such host, the
+ * pass never takes it there by itself, and it is not held to the allowance. Off x86 its allocation
+ * is printed, on a line that starts with {@code VARKA-ALLOCATION-READING}; a Neoverse N2 read 0
+ * bytes.
  *
  * <p>The allowance is no reading of one machine: it is production's own, 4096 bytes a call and
  * one a row, 8192 for the 4096 rows here. One heap vector a lane group is over it at any width
  * the suites run: an array of {@code n} longs is more than {@code 8 * n} bytes for {@code n} rows,
- * so more than 8 a row. The mixed batches are held to a bound that no width moves either. So both
- * tests ask the same on every architecture, and an Arm host runs them at its own two long lanes.
+ * so more than 8 a row. The mixed batches and words are held to a bound that no width moves
+ * either. So the tests ask the same on every architecture, and an Arm host runs them at two long
+ * lanes, its own or the ones {@code MaxVectorSize} cuts it to.
  *
  * <p>The public entry is held to more: it runs once a batch, so it allocates nothing at all.
  *
  * <p>Batches of different kinds, one after the other, come first: C2 may leave a call, and an
- * object with it, in the path of a batch unlike the ones it compiled the pass for, and the other
- * test then reads the forms of a JVM that has had such a mix.
+ * object with it, in the path of a batch unlike the ones it compiled the pass for, and the test of
+ * the forms then reads a JVM that has had such a mix. The default pass over words comes last, in a
+ * JVM that has run every form.
  *
  * <p>Its own JVM at 128 bits, under AVX2 on x86, the runners' narrow setting, with the template
  * warm-up pinned on; the parent's flags come first, these last. Off x86 {@code UseAVX} is no flag
@@ -221,9 +224,7 @@ public class VarkaLongRangeAllocationSuite {
   @DisplayName("the default pass allocates nothing over words all live, all null and mixed")
   void defaultFormsAllocateNothing() {
     assumeTrue(VarkaAllocationSampler.supported(), "no per-thread allocation counter");
-    assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch", "")), "UseAVX is an x86 flag");
-    assumeTrue(LongVector.SPECIES_PREFERRED.length() == lanes(),
-        "the preferred species is not of " + lanes() + " long lanes; the JVM flags did not take");
+    assumeWidth();
     try (Arena arena = Arena.ofConfined()) {
       MemorySegment data = arena.allocate(ROWS * 8L, 64);
       MemorySegment validity = arena.allocate(ROWS / 8L, 64);

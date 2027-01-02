@@ -43,7 +43,8 @@ import java.util.stream.Collectors;
  * overflow decision of the int and interval arithmetic, the pick fold {@code greatest} and
  * {@code least} borrow from the condition family, the validity test {@code coalesce} folds onto -
  * runs under the switch of the node it serves. A column or literal read, and a cast of one that
- * lowers to the bare read, is no family's.
+ * lowers to the bare read, is no family's, but for a nanosecond timestamp's, which the nanoseconds
+ * family reads out of two vectors: its switch covers every read of one, a null test's among them.
  */
 public enum VarkaFamily {
   /** {@code VarkaChronoCompiler}. */
@@ -55,8 +56,9 @@ public enum VarkaFamily {
       + " months"),
   /** {@code VarkaIntervalCompiler}. */
   INTERVAL("interval", "interval", "year-month and day-time interval arithmetic, negation and"
-      + " abs, make_ym_interval, the year and month extractions, extract(DAY) of a day-time"
-      + " interval, the multiply by an int and the casts between year-month intervals and ints"),
+      + " abs, make_ym_interval, make_dt_interval, the year and month extractions,"
+      + " extract(DAY) of a day-time interval, the multiply by an int and the casts between"
+      + " year-month intervals and ints"),
   /** {@code VarkaTimeCompiler}. */
   TIME("time", "time", "the TIME functions (hour, minute, second, time_trunc, time_diff, the"
       + " conversions to and from micros and millis, a time plus a day-time interval), the"
@@ -79,6 +81,8 @@ public enum VarkaFamily {
   INT_ARITHMETIC("int arithmetic", "intArithmetic", "+, -, * and unary minus over int,"
       + " bigint, tinyint and smallint operands and abs over bigint and the narrow two, checked"
       + " under ANSI,"
+      + " %, try_mod, pmod and div over int, bigint, tinyint and smallint operands, a zero"
+      + " divisor null or raised by the row engine,"
       + " greatest and least, the casts between int and bigint, and a tinyint or smallint"
       + " widened to int"),
   /** {@code VarkaFloatingCompiler}. */
@@ -109,11 +113,12 @@ public enum VarkaFamily {
       + " tinyint, smallint, int, bigint, boolean, double (to precision 15, or at scale 0) and"
       + " float (to precision 7, or at scale 0), and into such a decimal from another, from an"
       + " integral type and from boolean, rounding half up where the scale drops (checked under"
-      + " ANSI, null on overflow under LEGACY and TRY), from a year-month interval, checked"
+      + " ANSI, null on overflow under LEGACY and TRY), between a decimal and an interval, checked"
       + " under LEGACY as under ANSI, and between a decimal and a TIMESTAMP;"
       + " the widening rescale between two decimals"
       + " that type coercion puts under a comparison is not the family's, its cast of an integral"
-      + " operand into a decimal is"),
+      + " operand into a decimal is, and so are the cut, the floor and the ceiling it puts over an"
+      + " operand where the common type drops fraction digits"),
   /** {@code VarkaRoundingCompiler}. */
   ROUNDING("rounding", "rounding", "rint over a double; floor, ceil and ceiling over double,"
       + " bigint and int operands; factorial over an int; and round, bround and truncate over"
@@ -127,22 +132,40 @@ public enum VarkaFamily {
       + " fuses only as its fdlibm port, behind its emit flag, on by default, and otherwise"
       + " declines naming why"),
   /** {@code VarkaZoneCompiler}. */
-  ZONE("zone", "zone", "hour, minute and second of a TIMESTAMP and the cast of a TIMESTAMP to"
-      + " DATE, which the calendar fields of a TIMESTAMP read, each in the session time zone, and"
-      + " the cast of a TIMESTAMP_NTZ or of a DATE to TIMESTAMP, and a TIMESTAMP plus or minus an"
-      + " interval, and the difference of two TIMESTAMPs, and timestampadd of a TIMESTAMP and"
-      + " timestampdiff of two, under every zone; and from_utc_timestamp and"
-      + " to_utc_timestamp of a TIMESTAMP, each in the literal zone it is given, and"
-      + " convert_timezone of a TIMESTAMP_NTZ between two literal zones, and date_trunc of a"
-      + " TIMESTAMP to a literal unit, and make_timestamp and its forms of a date and a time, and"
-      + " the cast of a TIME to TIMESTAMP, and extract(SECOND) of a TIMESTAMP, and time_bucket of a"
-      + " TIMESTAMP by a day-time width under a day or of whole days"),
+  ZONE("zone", "zone", "hour, minute and second of a TIMESTAMP and the cast of a TIMESTAMP to DATE,"
+      + " which the calendar fields of a TIMESTAMP read, and to TIMESTAMP_NTZ and TIME, each in the"
+      + " session time zone, and the cast of a TIMESTAMP_NTZ or of a DATE to TIMESTAMP, and a"
+      + " TIMESTAMP plus or minus an interval, and the difference of two TIMESTAMPs, and"
+      + " timestampadd of a TIMESTAMP and timestampdiff of two, under every zone, and"
+      + " months_between of two with no rounding under UTC; and"
+      + " from_utc_timestamp and to_utc_timestamp of a TIMESTAMP, each in the literal zone it is"
+      + " given, and convert_timezone of either timestamp between two literal zones, and date_trunc"
+      + " of a TIMESTAMP to a literal unit, and make_timestamp and its forms of a date and a time,"
+      + " and the cast of a TIME to TIMESTAMP, and extract(SECOND) of a TIMESTAMP, and time_bucket"
+      + " of a TIMESTAMP by a day-time width under a day or of whole days, or by a"
+      + " year-month width"),
+  /** {@code VarkaNanosCompiler}. */
+  NANOS("nanoseconds", "nanos", "every kernel that reads a TIMESTAMP_NTZ or TIMESTAMP_LTZ column"
+      + " of precision 7 to 9: its IS NULL and IS NOT NULL, its comparisons, IN and BETWEEN, its"
+      + " extract(SECOND), its casts to the microsecond timestamps, to TIME and to DATE, one of"
+      + " which the clock and calendar fields read, unix_seconds, unix_millis, unix_micros and"
+      + " unix_nanos of it, hash and xxhash64 of it,"
+      + " and what makes one: the casts from a timestamp, a DATE and a"
+      + " TIME, timestamp_nanos of an integral count, its sum with an interval, timestampadd,"
+      + " date_trunc, time_bucket from an origin on a microsecond, from_utc_timestamp,"
+      + " to_utc_timestamp and convert_timezone, coalesce, ifnull and nvl of such columns, and if,"
+      + " CASE, nullif, nvl2, greatest and least of such values; the predicate family holds the"
+      + " null tests and the comparisons too, the condition family the choices, the int arithmetic"
+      + " family greatest and least, the hash family the hashes, the zone family what reads a"
+      + " time zone, and the family of the microsecond type's own form what is computed from the"
+      + " first word"),
   /** {@code VarkaHashCompiler}. */
   HASH("hash", "hash", "hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float,"
-      + " double, date, timestamp, timestamp_ntz, time, the interval types and a decimal of"
-      + " precision 18 or less, Spark's seed folded through the children and a null child"
-      + " skipped; a float or double child is canonicalised by the floating arithmetic family"
-      + " and a boolean child cast to int by the integral cast family, whose switches it asks too");
+      + " double, date, timestamp and timestamp_ntz of any precision, time, the interval types and"
+      + " a decimal of precision 18 or less, Spark's seed folded through the children and a null"
+      + " child skipped; a float or double child is canonicalised by the floating arithmetic"
+      + " family, a boolean child cast to int by the integral cast family and a timestamp of"
+      + " precision 7 to 9 read by the nanoseconds family, whose switches it asks too");
 
   /** The prefix every family's switch shares. */
   public static final String SWITCH_PREFIX = "spark.sql.codegen.varka.family.";

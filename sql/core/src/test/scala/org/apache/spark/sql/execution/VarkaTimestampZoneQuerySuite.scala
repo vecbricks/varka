@@ -184,7 +184,7 @@ class VarkaTimestampZoneQuerySuite
     withBothConf("spark.sql.codegen.varka.declineTwoLaneConditions", "true") {
       val query = "SELECT i, ts + INTERVAL '1' DAY AS a, hour(ts) AS h FROM varka_zone_week"
       for ((zone, want) <- Seq(
-          losAngeles -> "a: residual (a local time resolved by the gap's end or by the kept offset",
+          losAngeles -> "a: residual (a local time resolved to an instant by the offset it had",
           "UTC" -> "a: fused")) {
         withBothConf(zoneKey, zone) {
           val actual = varkaSpark.sql(query)
@@ -296,13 +296,22 @@ class VarkaTimestampZoneQuerySuite
       "one and answers the same") {
     val query = "SELECT i, hour(ts) AS h, second(ts2) AS s, CAST(ntz AS TIMESTAMP) AS c, " +
       "hour(ts + INTERVAL '1' HOUR) AS n FROM varka_zone_week"
+    val ofDate = "SELECT i, CAST(d AS TIMESTAMP) AS c FROM varka_zone_week"
+
+    def reads(query: String, on: Boolean): Unit =
+      withBothConf(SQLConf.VARKA_CACHED_RANGE_ENABLED.key, on.toString) {
+        val (carried, passes) = (VarkaColumnRange.fromStatistics(), VarkaColumnRange.passes())
+        served(query)
+        assert((VarkaColumnRange.fromStatistics() > carried) === on, query)
+        assert((VarkaColumnRange.passes() > passes) === !on, query)
+      }
+
     withBothConf(zoneKey, losAngeles) {
       for (on <- Seq(true, false)) {
-        withBothConf(SQLConf.VARKA_CACHED_RANGE_ENABLED.key, on.toString) {
-          val (carried, passes) = (VarkaColumnRange.fromStatistics(), VarkaColumnRange.passes())
-          served(query)
-          assert((VarkaColumnRange.fromStatistics() > carried) === on)
-          assert((VarkaColumnRange.passes() > passes) === !on)
+        reads(query, on)
+        // An x86 host of two long lanes would leave the date's conversion to the row engine.
+        withBothConf("spark.sql.codegen.varka.declineTwoLaneConditions", "false") {
+          reads(ofDate, on)
         }
       }
     }

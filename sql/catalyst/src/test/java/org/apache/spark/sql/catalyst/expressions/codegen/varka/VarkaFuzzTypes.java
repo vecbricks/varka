@@ -351,14 +351,6 @@ public final class VarkaFuzzTypes {
     return new FuzzType(id, ir, spark, values, List.of(tlpShapes));
   }
 
-  /** The registry's decision for a declined type, which no fuzzer draws. */
-  private static <T> Site<T> declined(VarkaTypeId id) {
-    if (VarkaTypes.info(id).admission() instanceof VarkaTypes.Admission.Declined d) {
-      return new NotApplicable<>("declined: " + d.decision());
-    }
-    throw new IllegalStateException(id + " is not declined in the registry");
-  }
-
   /** The entry of {@code id}. Adding a type to {@link VarkaTypeId} fails to compile here. */
   public static FuzzType of(VarkaTypeId id) {
     return switch (id) {
@@ -415,8 +407,10 @@ public final class VarkaFuzzTypes {
       case TIMESTAMP -> entry(id, new Present<>(ZONE_LEAF),
           columns(derived("ts", "TIMESTAMP"), derived("ts2", "TIMESTAMP")),
           new Present<>(LTZ_VALUES));
+      // A value is two words and a fuzzer's cell is one: the sites come with the conformance
+      // suites' values, which are pairs.
       case TIMESTAMP_NTZ_NANOS, TIMESTAMP_LTZ_NANOS ->
-          entry(id, declined(id), declined(id), declined(id));
+          entry(id, new Owed<>("699"), new Owed<>("699"), new Owed<>("699"));
     };
   }
 

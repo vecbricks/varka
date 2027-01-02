@@ -64,7 +64,9 @@ import org.apache.spark.sql.catalyst.expressions.If$;
 import org.apache.spark.sql.catalyst.expressions.Literal$;
 import org.apache.spark.sql.catalyst.expressions.Multiply$;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
+import org.apache.spark.sql.catalyst.expressions.Pmod$;
 import org.apache.spark.sql.catalyst.expressions.Quarter;
+import org.apache.spark.sql.catalyst.expressions.Remainder$;
 import org.apache.spark.sql.catalyst.expressions.Subtract$;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus$;
 import org.apache.spark.sql.catalyst.expressions.Year;
@@ -96,6 +98,12 @@ import org.apache.spark.sql.types.ShortType;
  * arm, and the `SMALLINT` sweeps run a 2^24-row slice on every build and all 2^32 pairs as
  * opt-in tests. A `LEGACY` chain `(b1 + b2) * b3 - b4` is checked as a root and under
  * consumers that are not ring operations, which is where the deferred wrap is emitted.
+ *
+ * <p>The integral division family over narrow operands (VARKA-30) is held here too, on the same
+ * harness: `%` and `pmod` over every `TINYINT` pair and the `SMALLINT` corners, through the
+ * float route, a zero divisor null or declining by mode, and the constant forms over every
+ * `SMALLINT` and the `INT` corners by each literal divisor; `div`, a `BIGINT`, is held by
+ * `VarkaEmitterIntDivideSuite.divRowPathAgrees` and the coverage rows.
  *
  * <p>In its own JVM: the native arm needs a narrow species beside the int one, and the
  * `SMALLINT` sweeps keep one class loaded across thousands of batches.
@@ -311,6 +319,9 @@ public final class VarkaEmitterNarrowArithSuite {
       case "+" -> Add$.MODULE$.apply(left, right, mode);
       case "-" -> Subtract$.MODULE$.apply(left, right, mode);
       case "*" -> Multiply$.MODULE$.apply(left, right, mode);
+      // The integral division family (VARKA-30), whose `%` and `pmod` keep the operands' type.
+      case "%" -> Remainder$.MODULE$.apply(left, right, mode);
+      case "pmod" -> Pmod$.MODULE$.apply(left, right, mode);
       default -> throw new IllegalArgumentException(op);
     };
   }
@@ -767,6 +778,142 @@ public final class VarkaEmitterNarrowArithSuite {
           assertEquals(!checked, allAnswered, where + ": the kernel "
               + (allAnswered ? "answered" : "declined") + " the whole range, and Spark "
               + (checked ? "raises on its minimum" : "wraps it"));
+        }
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // The integral division family (VARKA-30)
+  // -------------------------------------------------------------------------------------------
+
+  /**
+   * The division operators whose answer keeps the operands' narrow or int type. `div`, a
+   * `BIGINT`, is a 64-bit-lane kernel, which this harness's int entry point does not run.
+   */
+  private static final String[] DIVISIONS = {"%", "pmod"};
+
+  /** {@link #byteSquare} with each zero divisor moved to 1, so that no row raises under ANSI. */
+  private static Batch nonZeroByteSquare() {
+    Batch b = byteSquare();
+    int[] divisors = b.data()[1];
+    for (int i = 0; i < b.length(); i++) {
+      if (divisors[i] == 0) {
+        divisors[i] = 1;
+      }
+    }
+    return b;
+  }
+
+  @Test
+  @DisplayName("every TINYINT pair for % and pmod answers Spark in LEGACY on both arms, and % in "
+      + "TRY")
+  public void everyTinyintPairDividesAsSparkDoes() {
+    for (Arm arm : ARMS) {
+      for (String op : DIVISIONS) {
+        for (Mode mode : List.of(LEGACY, TRY)) {
+          // TRY is try_mod's alone: Spark has no try_pmod or try_div over these types, and a
+          // TRY Pmod raises as an ANSI one does.
+          if (mode == TRY && !op.equals("%")) {
+            continue;
+          }
+          String where = "TINYINT " + op + " " + mode.name() + " " + arm.name();
+          EmittedClass emitted = byteRoot(op, mode, arm.options(), where);
+          assertTrue(answered(emitted, byteSquare(), where),
+              where + ": the kernel declined a square whose zero divisors are null rows");
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a zero TINYINT divisor declines % and pmod under ANSI, and a square with none "
+      + "answers")
+  public void zeroTinyintDivisorDeclinesUnderAnsi() {
+    for (Arm arm : ARMS) {
+      for (String op : DIVISIONS) {
+        String where = "TINYINT " + op + " ANSI " + arm.name();
+        EmittedClass emitted = byteRoot(op, ANSI, arm.options(), where);
+        assertFalse(answered(emitted, byteSquare(), where + ", the square"),
+            where + ": the kernel answered a square with a zero divisor");
+        assertTrue(answered(emitted, nonZeroByteSquare(), where + ", no zero divisor"),
+            where + ": the kernel declined a square with no zero divisor");
+      }
+    }
+  }
+
+  /** The SMALLINT corners: the extremes, the small values and each side of a power of two. */
+  private static final int[] SHORT_CORNERS = {Short.MIN_VALUE, Short.MIN_VALUE + 1, -256, -255,
+      -129, -128, -127, -8, -7, -3, -2, -1, 0, 1, 2, 3, 7, 8, 127, 128, 255, 256,
+      Short.MAX_VALUE - 1, Short.MAX_VALUE};
+
+  @Test
+  @DisplayName("every pair of SMALLINT corners for % and pmod answers Spark, both arms")
+  public void smallintCornersDivideAsSparkDoes() {
+    int n = SHORT_CORNERS.length * SHORT_CORNERS.length;
+    var data = new int[2][n];
+    for (int i = 0; i < n; i++) {
+      data[0][i] = SHORT_CORNERS[i / SHORT_CORNERS.length];
+      data[1][i] = SHORT_CORNERS[i % SHORT_CORNERS.length];
+    }
+    Batch corners = new Batch(n, new boolean[2][n], data, false);
+    for (Arm arm : ARMS) {
+      for (String op : DIVISIONS) {
+        String where = "SMALLINT " + op + " LEGACY " + arm.name();
+        EmittedClass emitted = emitArm(new Named(op, op, 0, 0).expression(SHORT_COLS,
+            EvalMode.LEGACY()), SHORT_COLS, LaneType.SHORT, arm.options(), where);
+        assertTrue(answered(emitted, corners, where), where + ": the kernel declined");
+      }
+    }
+  }
+
+  /** The literal divisors of the constant forms: the edges, a power of two and odd ones. */
+  private static final int[] LITERAL_DIVISORS = {1, -1, 2, 7, -7, 8, -8, 3, -3, 100};
+
+  @Test
+  @DisplayName("every SMALLINT over a literal divisor for % and pmod answers Spark in LEGACY "
+      + "and ANSI, both arms")
+  public void everySmallintOverALiteralDivisorAnswers() {
+    List<Attribute> one = List.of(SHORT_COLS.get(0));
+    Batch every = new Batch(ALL_SHORTS.length, new boolean[1][ALL_SHORTS.length],
+        new int[][] {ALL_SHORTS}, false);
+    for (Arm arm : ARMS) {
+      for (String op : DIVISIONS) {
+        for (int c : LITERAL_DIVISORS) {
+          for (Mode mode : List.of(LEGACY, ANSI)) {
+            String where = "SMALLINT " + op + " " + c + " " + mode.name() + " " + arm.name();
+            Expression expr = binary(op, one.get(0), Literal$.MODULE$.apply((short) c),
+                mode.evalMode());
+            EmittedClass emitted = emitArm(expr, one, LaneType.SHORT, arm.options(), where);
+            // A literal divisor other than zero never raises, so even ANSI answers every row.
+            assertTrue(answered(emitted, every, where), where + ": the kernel declined");
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("an INT corner over each literal divisor for % and pmod answers Spark, its edges "
+      + "Integer.MIN_VALUE and -1 included")
+  public void intCornersOverALiteralDivisorAnswer() {
+    int[] dividends = VarkaEmitterIntDivideSuite.CORNERS;
+    Batch corners = new Batch(dividends.length, new boolean[1][dividends.length],
+        new int[][] {dividends}, false);
+    var divisors = new ArrayList<Integer>();
+    for (int c : LITERAL_DIVISORS) {
+      divisors.add(c);
+    }
+    divisors.addAll(List.of(Integer.MIN_VALUE, Integer.MAX_VALUE, 1 << 30, -(1 << 30), 65537));
+    for (String op : DIVISIONS) {
+      for (int c : divisors) {
+        for (Mode mode : List.of(LEGACY, ANSI)) {
+          String where = "INT " + op + " " + c + " " + mode.name();
+          Expression expr = binary(op, INT_COLS.get(0), Literal$.MODULE$.apply(c),
+              mode.evalMode());
+          EmittedClass emitted = emitArm(expr, INT_COLS, LaneType.INT,
+              VarkaMatrixRuns.BASE, where);
+          assertTrue(answered(emitted, corners, where), where + ": the kernel declined");
         }
       }
     }
@@ -1367,6 +1514,33 @@ public final class VarkaEmitterNarrowArithSuite {
 
   // The 2^32 sweeps stay one method each: dev/varka_sweeps.py's shards select an opt-in test by
   // the display name in the source, which a template's generated names are not.
+
+  @Test
+  @DisplayName("every SMALLINT pair for % in LEGACY on the widened arm "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everySmallintPairForRemainderInLegacyOnTheWidenedArm() {
+    fullSweep(LEGACY, "%", WIDENED_ARM);
+  }
+
+  @Test
+  @DisplayName("every SMALLINT pair for % in LEGACY on the native arm (opt-in: -Dvarka.sweep=true)")
+  public void everySmallintPairForRemainderInLegacyOnTheNativeArm() {
+    fullSweep(LEGACY, "%", NATIVE_ARM);
+  }
+
+  @Test
+  @DisplayName("every SMALLINT pair for pmod in LEGACY on the widened arm "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everySmallintPairForPmodInLegacyOnTheWidenedArm() {
+    fullSweep(LEGACY, "pmod", WIDENED_ARM);
+  }
+
+  @Test
+  @DisplayName("every SMALLINT pair for pmod in LEGACY on the native arm "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everySmallintPairForPmodInLegacyOnTheNativeArm() {
+    fullSweep(LEGACY, "pmod", NATIVE_ARM);
+  }
 
   @Test
   @DisplayName("every SMALLINT pair for + in LEGACY on the widened arm "

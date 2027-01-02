@@ -554,14 +554,14 @@ public class VarkaKernelEvaluator extends VarkaEvaluatorBase {
   /**
    * Allocates one destination Arrow vector, the one {@link VarkaLaneArrow} names for the output's
    * type: a {@code DateDayVector} for a date output, an {@code IntVector} for a {@code datediff}
-   * day count, a {@code TinyIntVector} for a tinyint. The fused loop writes its validity and data
-   * buffers directly (zero copy), and every valid row's bit is set exactly once per batch however
-   * the kernel gets there: an output whose validity is a pure AND or OR of the input bitmaps has
-   * its whole bitmap written by the driver's bitmap pass, and the outputs that keep the per-group
-   * write have their validity zeroed by the driver first. Null lanes of the data buffer are
-   * undefined either way, matching the engine contract.
+   * day count, a {@code TinyIntVector} for a tinyint, a struct for a nanosecond timestamp. The
+   * fused loop writes its validity and data buffers directly (zero copy), and every valid row's bit
+   * is set exactly once per batch however the kernel gets there: an output whose validity is a pure
+   * AND or OR of the input bitmaps has its whole bitmap written by the driver's bitmap pass, and
+   * the outputs that keep the per-group write have their validity zeroed by the driver first. Null
+   * lanes of the data buffer are undefined either way, matching the engine contract.
    */
-  private BaseFixedWidthVector allocateVector(
+  private ValueVector allocateVector(
       DataType dataType, int ordinal, int len, BufferAllocator allocator) {
     // The lane's table names the vector a type is written to (VARKA-474 2.2): the long lane's
     // types from the Arrow field Spark's own writer builds, so the row path and the cache
@@ -572,13 +572,17 @@ public class VarkaKernelEvaluator extends VarkaEvaluatorBase {
     if (vector == null) {
       throw VarkaErrors.illegalState("no Varka output vector for " + dataType);
     }
-    var fixed = (BaseFixedWidthVector) vector;
     try {
-      fixed.allocateNew(len);
+      if (vector instanceof BaseFixedWidthVector fixed) {
+        fixed.allocateNew(len);
+      } else {
+        vector.setInitialCapacity(len);
+        vector.allocateNew();
+      }
     } catch (Throwable e) {
       vector.close();
       throw e;
     }
-    return fixed;
+    return vector;
   }
 }

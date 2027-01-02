@@ -24,6 +24,7 @@ import java.util.jar.JarFile
 import scala.jdk.CollectionConverters._
 
 import org.apache.spark.{SparkException, SparkFunSuite, SparkRuntimeException, SparkThrowable}
+import org.apache.spark.sql.AnalysisException
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.expressions.codegen.GenerateUnsafeProjection
 import org.apache.spark.sql.catalyst.optimizer.NormalizeNaNAndZero
@@ -390,8 +391,8 @@ class ExprUtilsSuite extends SparkFunSuite with SQLHelper {
         cast(AttributeReference("x", from)(), to, mode)), (from, to, mode))
     }
     // Not from or to a decimal of a negative scale (`spark.sql.legacy.allowNegativeScaleOfDecimal`)
-    // outside TRY mode, nor from a string in TRY mode, which runs the LEGACY cast: `Decimal.toLong`
-    // raises for one.
+    // outside TRY mode, nor from a string in TRY mode, which runs the LEGACY cast: these casts are
+    // left out conservatively.
     withSQLConf(SQLConf.LEGACY_ALLOW_NEGATIVE_SCALE_OF_DECIMAL_ENABLED.key -> "true") {
       val negativeScale = DecimalType(3, -2)
       Seq[(Expression, DataType)]((AttributeReference("n", negativeScale)(), LongType),
@@ -413,8 +414,12 @@ class ExprUtilsSuite extends SparkFunSuite with SQLHelper {
         evalEach(from, Seq(-unscaled, unscaled).map(Decimal.createUnsafe(_, from.precision,
           from.scale)))(cast(_, to, mode))
       }
-      intercept[ArrayIndexOutOfBoundsException](cast(BoundReference(0, negativeScale, true),
-        LongType, EvalMode.LEGACY).eval(InternalRow(Decimal.createUnsafe(123L, 3, -2))))
+      // A LEGACY cast of one to a LONG, although not accepted, converts it (SPARK-62122), without
+      // and with code generation.
+      val toLong = cast(BoundReference(0, negativeScale, true), LongType, EvalMode.LEGACY)
+      val row = InternalRow(Decimal.createUnsafe(123L, 3, -2))
+      assert(toLong.eval(row) === 12300L)
+      assert(GenerateUnsafeProjection.generate(Seq(toLong))(row).getLong(0) === 12300L)
       // The accepted TRY casts do not raise.
       evalEach(negativeScale, Seq(Decimal.createUnsafe(123L, 3, -2)))(
         cast(_, LongType, EvalMode.TRY))
@@ -737,7 +742,8 @@ class ExprUtilsSuite extends SparkFunSuite with SQLHelper {
     always.foreach(c => assert(!Modifier.isAbstract(c.getModifiers), c))
     assert(always.map(_.getSimpleName).sorted === Seq(
       "AbsOrNull", "And", "Coalesce", "Collate", "CollationKey", "Contains", "CreateArray",
-      "CreateNamedStruct", "DayName", "DayOfMonth", "DayOfWeek", "DayOfYear", "EndsWith",
+      "CreateNamedStruct", "CreateSqlObject", "DayName", "DayOfMonth", "DayOfWeek", "DayOfYear",
+      "EndsWith",
       "EqualNullSafe", "EqualTo", "GetArrayStructFields", "GetMapValue", "GetStructField",
       "GreaterThan", "GreaterThanOrEqual", "Hour", "In", "InSet", "InferredFilter", "IsNaN",
       "IsNotNull", "IsNull",
@@ -786,6 +792,25 @@ class ExprUtilsSuite extends SparkFunSuite with SQLHelper {
       }
       // Decoding persisted schemas is not gated.
       assert(DataType.fromJson(obj.json) === obj)
+    }
+  }
+
+  test("SPARK-62156: evalTypeExpr checks OBJECT attribute names in JSON schema strings") {
+    val mixed = SqlObjectType(Array(StructField("a", IntegerType), StructField("A", IntegerType)))
+    val schema = StructType(Seq(StructField("s", ArrayType(mixed))))
+    withSQLConf(
+        SQLConf.OBJECT_TYPE_ENABLED.key -> "true",
+        SQLConf.CASE_SENSITIVE.key -> "true") {
+      assert(ExprUtils.evalTypeExpr(Literal(schema.json)) === schema)
+    }
+    withSQLConf(
+        SQLConf.OBJECT_TYPE_ENABLED.key -> "true",
+        SQLConf.CASE_SENSITIVE.key -> "false") {
+      checkError(
+        exception = intercept[AnalysisException](ExprUtils.evalTypeExpr(Literal(schema.json))),
+        condition = "OBJECT_DUPLICATE_ATTRIBUTE",
+        parameters = Map(
+          "attributeName" -> "`A`", "objectType" -> "\"OBJECT<a: INT, A: INT>\""))
     }
   }
 }

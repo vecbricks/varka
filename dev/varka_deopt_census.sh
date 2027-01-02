@@ -122,7 +122,7 @@ provenance() {
   dirty=$(git diff --quiet HEAD -- sql dev || echo ' (dirty)')
   echo "commit:  $(git rev-parse --short=11 HEAD)$dirty"
   echo "jdk:     $(java -version 2>&1 | head -1)"
-  echo "cpu:     $(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //')"
+  echo "cpu:     $(dev/varka_datapath.sh --cpu)"
   echo "load:    $(cut -d' ' -f1-3 /proc/loadavg) at start"
   echo "args:    $*"
 }

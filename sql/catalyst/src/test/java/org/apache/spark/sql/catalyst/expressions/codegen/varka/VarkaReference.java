@@ -87,6 +87,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.CanonicalBits;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.HashStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
@@ -113,6 +115,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.To
 import org.apache.spark.sql.catalyst.optimizer.NormalizeFloatingNumbers$;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils$;
+import org.apache.spark.sql.catalyst.util.MathUtils;
 import org.apache.spark.sql.catalyst.util.SQLOrderingUtil;
 import org.apache.spark.unsafe.hash.Murmur3_x86_32;
 
@@ -264,6 +267,9 @@ public final class VarkaReference {
       case MakeDate m -> makeDate(m, row, isNull, lits);
       case IntArith n when n.laneType() == LaneType.FLOAT -> floatArith(n, row, isNull, lits);
       case IntArith n -> intArith(n, row, isNull, lits);
+      case IntDivide n -> intDivide(n, row, isNull, lits);
+      case PairRemainder n ->
+          throw new IllegalArgumentException("a pair remainder is on the long lane: " + n);
       // Java's float negation and Math.abs, which flip and clear the sign bit, NaN included.
       case IntNeg n when n.laneType() == LaneType.FLOAT -> map(n.child(), row, isNull, lits,
           v -> Float.floatToRawIntBits(n.abs() ? Math.abs(Float.intBitsToFloat(v))
@@ -425,6 +431,53 @@ public final class VarkaReference {
     } catch (DateTimeException e) {
       return OptionalInt.empty();
     }
+  }
+
+  /**
+   * An {@link IntDivide} by Java's own {@code /} and {@code %} and Spark's
+   * {@code MathUtils.pmod}, the definitions the row engine evaluates, not the double route the
+   * emitter takes. A zero divisor is null in every mode: under {@code FAIL} the kernel declines
+   * the batch instead, which the suites check apart, and {@code WRAP} is a non-zero literal's.
+   */
+  private static OptionalInt intDivide(IntDivide n, int[] row, boolean[] isNull, int[] lits) {
+    var l = value(n.dividend(), row, isNull, lits);
+    if (l.isEmpty()) {
+      return l;
+    }
+    var r = value(n.divisor(), row, isNull, lits);
+    if (r.isEmpty() || r.getAsInt() == 0) {
+      return OptionalInt.empty();
+    }
+    int a = l.getAsInt();
+    int b = r.getAsInt();
+    return OptionalInt.of(switch (n.kind()) {
+      // D2I's saturation at the one quotient past the int range (DivKind).
+      case QUOT -> a == Integer.MIN_VALUE && b == -1 ? Integer.MAX_VALUE : a / b;
+      case REM -> a % b;
+      case PMOD -> MathUtils.pmod(a, b);
+    });
+  }
+
+  /** {@link #intDivide} at the long lane, where {@code Long.MIN_VALUE / -1} wraps as Java's. */
+  private static OptionalLong longDivide(IntDivide n, long[] row, boolean[] isNull, long[] lits) {
+    if (n.laneType() != LaneType.LONG) {
+      throw VarkaErrors.illegalArgument("an int-lane division read at the long lane: " + n);
+    }
+    var l = longValue(n.dividend(), row, isNull, lits);
+    if (l.isEmpty()) {
+      return l;
+    }
+    var r = longValue(n.divisor(), row, isNull, lits);
+    if (r.isEmpty() || r.getAsLong() == 0) {
+      return OptionalLong.empty();
+    }
+    long a = l.getAsLong();
+    long b = r.getAsLong();
+    return OptionalLong.of(switch (n.kind()) {
+      case QUOT -> a / b;
+      case REM -> a % b;
+      case PMOD -> MathUtils.pmod(a, b);
+    });
   }
 
   /**
@@ -731,6 +784,31 @@ public final class VarkaReference {
             mathDouble(n.fn(), Double.longBitsToDouble(c.getAsLong()))));
       }
       case Fma n -> doubleFma(n, row, isNull, lits);
+      case IntDivide n -> longDivide(n, row, isNull, lits);
+      // Spark's Remainder and Pmod over the two pairs' values, one BigInteger remainder and the
+      // (r + n) % n of arithmetic.scala's pmod. A null operand word or a zero divisor is null: a
+      // FAIL divisor of zero declines the batch, which the guard specs say.
+      case PairRemainder n -> {
+        long[] w = new long[4];
+        VarkaVectorIR[] in = VarkaVectorIR.childrenOf(n);
+        for (int i = 0; i < 4; i++) {
+          var v = longValue(in[i], row, isNull, lits);
+          if (v.isEmpty()) {
+            yield v;
+          }
+          w[i] = v.getAsLong();
+        }
+        BigInteger y = new DecimalWords(w[2], w[3]).value();
+        if (y.signum() == 0) {
+          yield OptionalLong.empty();
+        }
+        BigInteger r = new DecimalWords(w[0], w[1]).value().remainder(y);
+        if (n.kind() == VarkaVectorIR.DivKind.PMOD && r.signum() < 0) {
+          r = r.add(y).remainder(y);
+        }
+        DecimalWords answer = DecimalWords.of(r);
+        yield OptionalLong.of(n.word() == VarkaVectorIR.Word.LOW ? answer.lo() : answer.hi());
+      }
       case FloatRemainder n -> doubleRemainder(n, row, isNull, lits);
       case TableLookup n -> {
         // The entry's bits at the index, null where the index is (or a dead lane's, outside

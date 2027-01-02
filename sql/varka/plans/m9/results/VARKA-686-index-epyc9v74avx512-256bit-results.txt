@@ -1,0 +1,45 @@
+================================================================================================
+check, settle and warm-up
+================================================================================================
+
+4 longs a vector (256-bit), 4096 rows a batch, 512 depths of each helper, 4 passes
+one zone, ten years, SPILL: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=3}
+one zone, ten years, MAP: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, runDense=4}
+one zone, 1900 to 2100, SPILL: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=3}
+one zone, 1900 to 2100, MAP: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=4}
+two zones, ten years, SPILL: settled after 8 drives, loops C2 {loopDense0=true, loopDense1=true}, kernel code {epilogueDense0=4, epilogueDense1=3, loopDense0=4, loopDense1=4, run=4, runDense=3}
+two zones, ten years, MAP: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+two zones, 1900 to 2100, SPILL: settled after 8 drives, loops C2 {loopDense0=true, loopDense1=true}, kernel code {epilogueDense0=4, epilogueDense1=3, loopDense0=4, loopDense1=4, run=4, runDense=3}
+two zones, 1900 to 2100, MAP: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+one zone, ten years, SPILL: every row equals the table's, 640 bytes allocated in 16384 rows
+one zone, ten years, MAP: every row equals the table's, 0 bytes allocated in 16384 rows
+one zone, 1900 to 2100, SPILL: every row equals the table's, 0 bytes allocated in 16384 rows
+one zone, 1900 to 2100, MAP: every row equals the table's, 0 bytes allocated in 16384 rows
+two zones, ten years, SPILL: every row equals the table's, 0 bytes allocated in 16384 rows
+two zones, ten years, MAP: every row equals the table's, 0 bytes allocated in 16384 rows
+two zones, 1900 to 2100, SPILL: every row equals the table's, 0 bytes allocated in 16384 rows
+two zones, 1900 to 2100, MAP: every row equals the table's, 0 bytes allocated in 16384 rows
+
+================================================================================================
+local time by where the gathers' indices are written
+================================================================================================
+
+| kernel | median ns/row | least | greatest | slow depths |
+| one zone, ten years, SPILL | 1.5594 | 1.5563 | 1.5823 | 0 |
+| one zone, ten years, MAP | 1.1568 | 1.1553 | 1.1669 | 0 |
+| one zone, 1900 to 2100, SPILL | 1.6821 | 1.6693 | 1.6991 | 0 |
+| one zone, 1900 to 2100, MAP | 1.4290 | 1.4231 | 1.4465 | 0 |
+| two zones, ten years, SPILL | 3.0220 | 3.0015 | 3.0374 | 0 |
+| two zones, ten years, MAP | 2.1913 | 2.1883 | 2.2034 | 0 |
+| two zones, 1900 to 2100, SPILL | 3.3423 | 3.3171 | 3.3892 | 0 |
+| two zones, 1900 to 2100, MAP | 2.3206 | 2.3035 | 2.3623 | 0 |
+
+================================================================================================
+the map's median over the spill's
+================================================================================================
+
+one zone, ten years: 0.742
+one zone, 1900 to 2100: 0.850
+two zones, ten years: 0.725
+two zones, 1900 to 2100: 0.694
+

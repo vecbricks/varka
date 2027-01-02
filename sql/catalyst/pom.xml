@@ -176,6 +176,17 @@
       <version>0.3.3</version>
       <scope>test</scope>
     </dependency>
+    <!--
+         The vectorized java.time library, the reference and test oracle of Varka's zone kernels
+         (VARKA-679.md 2.3): a test compares an emitted kernel's answers with it, and no kernel
+         calls it at run time, so it is test scope. Published on Maven Central.
+    -->
+    <dependency>
+      <groupId>io.github.vecbricks</groupId>
+      <artifactId>vechrono</artifactId>
+      <version>0.2.0</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
   <build>
     <outputDirectory>target/scala-${scala.binary.version}/classes</outputDirectory>

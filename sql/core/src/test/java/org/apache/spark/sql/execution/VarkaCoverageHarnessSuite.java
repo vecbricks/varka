@@ -69,7 +69,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCoverageRows
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFusedKernel;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaGuardSpecs;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHostIsa;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalWord;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.WordConst;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
@@ -280,6 +282,29 @@ public final class VarkaCoverageHarnessSuite {
           assertTrue(outcome.answered > 0, "the kernel answered no batch of " + row.sql()
               + " on any fixture (" + outcome.declined + " declined)");
         }));
+  }
+
+  @Test
+  @DisplayName("a filter on div over a narrow column emits, and matches the row engine in both "
+      + "modes")
+  void narrowDivFilterEmits() {
+    // The optimizer infers isnotnull(y1) beside (y1 div i) = l2. The byte column's null test
+    // lifts to the int lane, where the quotient's operands are, then to the long lane, where the
+    // comparison is; it once read the column through two widenings, which the emitter refuses,
+    // and the query failed at emission instead of running (VARKA-30). A host whose 64-bit masks
+    // fall back declines a long-lane condition, so there only the answers are held.
+    boolean twoLane = VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host());
+    for (boolean ansi : List.of(false, true)) {
+      SQLConf conf = conf(ansi);
+      for (String sql : List.of("y1 div i", "i div s1", "s1 div s2")) {
+        Row row = new Row(sql, "(" + sql + ") = l2", "Integral division", "predicate",
+            Optional.empty());
+        VarkaExpressionHarness.Outcome outcome = withConf(conf, () -> checkUnder(row, conf));
+        assertTrue(outcome.ok(), "ANSI " + ansi + ", " + String.join("\n", outcome.findings));
+        assertTrue(twoLane || outcome.answered > 0, "ANSI " + ansi + ": the kernel answered no "
+            + "batch of " + row.executable() + " (" + outcome.declined + " declined)");
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------------------------

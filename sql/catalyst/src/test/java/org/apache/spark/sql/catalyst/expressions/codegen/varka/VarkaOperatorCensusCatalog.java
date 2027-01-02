@@ -55,6 +55,7 @@ public record VarkaOperatorCensusCatalog(String name, String family, String loop
   private static final String FLOAT_COMPARES = "floating compares";
   private static final String FMA = "fused multiply-add";
   private static final String FLOAT_ARITH = "floating arithmetic";
+  private static final String DIVISION = "division";
   private static final String MATH = "math";
   private static final String UNSIGNED = "unsigned long compares";
   private static final String DEINTERLEAVE = "the de-interleave";
@@ -138,6 +139,13 @@ public record VarkaOperatorCensusCatalog(String name, String family, String loop
       of("int", "I2F", CONVERSIONS, "conv.I2F", "convert", "343, 344"),
       of("float", "F2I", CONVERSIONS, "conv.F2I", "convert", "343, 344"),
       of("double", "D2I", CONVERSIONS, "conv.D2I", "convert", "343, 344"),
+      // The conversions between a double species and the float species of its lane count, half
+      // its width: the float reciprocal of the BIGINT division (VARKA-30 2.2 item 3) in a kernel
+      // of two lane counts (VARKA-343 2.2). Named apart from D2F and F2D, which change the count.
+      new VarkaOperatorCensusCatalog("double.D2F_count", CONVERSIONS, "conv.D2F.count", "D2F",
+          "convert", "30, 343", 0, Integer.MAX_VALUE),
+      new VarkaOperatorCensusCatalog("float.F2D_count", CONVERSIONS, "conv.F2D.count", "F2D",
+          "convert", "30, 343", 0, Integer.MAX_VALUE),
       wide("int", "B2I_load", WIDENING, "load.b2i", "convert", "329, 330", 256),
       between("int", "B2I_load64", WIDENING, "load.b2i64", "convert", "329, 330", 0, 256),
       of("int", "B2I_load128", WIDENING, "load.b2i128", "convert", "329, 330"),
@@ -172,6 +180,11 @@ public record VarkaOperatorCensusCatalog(String name, String family, String loop
       of("double", "NEG", FLOAT_ARITH, "un.double", "unaryOp", "342"),
       of("double", "ABS", FLOAT_ARITH, "un.double", "unaryOp", "342"),
       of("double", "FMA", FMA, "fma.double", "ternaryOp", "30, 346, 366"),
+      // The integral divides the integral division family goes around (VARKA-30 0 items 12 and
+      // 13): C2 has no vector node for them, so the Vector API's Java loop runs. The floating
+      // divides of its routes are in the floating arithmetic above.
+      of("int", "DIV", DIVISION, "bin.int", "binaryOp", "30"),
+      of("long", "DIV", DIVISION, "div.long", "binaryOp", "30"),
       of("double", "EXP", MATH, "un.double", "libraryUnaryOp", "345, 356 to 358"),
       of("double", "LOG", MATH, "un.double", "libraryUnaryOp", "345, 356 to 358"),
       of("double", "LOG10", MATH, "un.double", "libraryUnaryOp", "345, 356 to 358"),

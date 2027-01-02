@@ -202,6 +202,12 @@ public final class VarkaCatalystGrammar {
     out.add(new Production(i, "($0 + $1)", List.of(i, i), 2));
     out.add(new Production(i, "($0 - $1)", List.of(i, i), 2));
     out.add(new Production(i, "($0 * 2)", List.of(i), 1));
+    // The checked multiply of two values (VARKA-95), and the remainder by a literal. The product
+    // that raises under ANSI is by a month: one of any two values overflows on the safe pool too,
+    // where a raised error leaves no row to compare. The nulling one takes any two.
+    out.add(new Production(i, "($0 * month($1))", List.of(i, d), 1));
+    out.add(new Production(i, "try_multiply($0, $1)", List.of(i, i), 1));
+    out.add(new Production(i, "($0 % 7)", List.of(i), 1));
     out.add(new Production(i, "(- $0)", List.of(i), 1));
     choices(out, i, i, 1);
     // BIGINT: an INT beside a BIGINT in every position that widens, then the long lane's own.
@@ -252,9 +258,13 @@ public final class VarkaCatalystGrammar {
     out.add(new Production(x, "($0 - $1)", List.of(x, x), 1));
     out.add(new Production(x, "(- $0)", List.of(x), 1));
     out.add(new Production(x, "abs($0)", List.of(x), 1));
+    // A divisor of no day, and the count of one interval in another, null or raising at zero.
+    out.add(new Production(x, "($0 / 7)", List.of(x), 1));
+    out.add(new Production(l, "($0 div $1)", List.of(y, y), 1));
     // The day count of any interval: a DAY field only exists from DAY, so the operand widens first.
     out.add(new Production(i, "extract(DAY FROM CAST($0 AS INTERVAL DAY TO SECOND))", List.of(x),
         1));
+    out.add(new Production(x, "make_dt_interval($0, $1, $2, 1.5)", List.of(i, i, i), 1));
     // The difference of two TIMESTAMP_NTZ values, and of one and a DATE, which the analyzer casts
     // to TIMESTAMP_NTZ (VARKA-339).
     out.add(new Production(x, "($0 - $1)", List.of(n, n), 2));
@@ -265,9 +275,9 @@ public final class VarkaCatalystGrammar {
     out.add(new Production(y, "($0 - $1)", List.of(y, y), 3));
     out.add(new Production(y, "abs($0)", List.of(y), 1));
     out.add(new Production(y, "make_ym_interval($0, $1)", List.of(i, i), 1));
-    // No `<ym> * k`: an overflowing interval multiply raises a bare ArithmeticException in every
-    // mode, which reaches the fuzzer as the job's SparkException and no condition, a class the
-    // expected-errors list cannot hold without excusing every task failure (VARKA-298.md 9).
+    // No `<ym> * k` and no `<dt> * k`: the INT position draws columns as well as literals, and a
+    // column factor declines. The literal forms are the coverage rows, `ym * 3` among them; a
+    // production with the literal written in would redraw every recorded seed.
     choices(out, y, y, 2);
     // The fields of a TIMESTAMP_NTZ (VARKA-340): the date fields through its date, the weekday
     // forms, the time of day, and the casts to TIME at a precision below and at the micros.
@@ -284,8 +294,8 @@ public final class VarkaCatalystGrammar {
     // A TIME to TIMESTAMP_NTZ (VARKA-340), over a date literal: the form CAST(t AS TIMESTAMP_NTZ)
     // compiles as. Not the cast itself, whose date is each session's own CURRENT_DATE and so
     // differs between the two sides of a comparison that spans midnight; and not over a date
-    // column, which past the long raises a bare ArithmeticException, a class the expected-errors
-    // list cannot hold (see `<ym> * k`).
+    // column, most of whose hostile days are past the long and raise, which leaves little to
+    // compare.
     out.add(new Production(n, "make_timestamp_ntz(DATE'2021-06-01', $0)", List.of(t), 1));
     // TIMESTAMP_NTZ: plus and minus a day-time interval of any fields (VARKA-339), and choice.
     out.add(new Production(n, "($0 + $1)", List.of(n, x), 3));

@@ -34,7 +34,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.{
   PairMul, ScaleDown, WideMul, WidenDecimal}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
-  BoundedDivide, ConstDivide, FloatRemainder}
+  BoundedDivide, ConstDivide, FloatRemainder, IntDivide, PairRemainder}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.{
   DecimalStore, ZoneForm, ZoneIndex, ZoneStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.{
@@ -396,6 +396,8 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     val monthStep = monthStepOps(VarkaMatrix.base)
     // The long lane's division weighs its larger form, the magic one AVX2 hosts emit.
     val avx2 = VarkaMatrix.base.withUseAVX(2)
+      .withLongDivide(VarkaEmitOptions.LongDivide.CORRECTED)
+    val avx512 = VarkaMatrix.base.withUseAVX(VarkaEmitOptions.AVX512_LEVEL)
     // The weight of a per-lane call is its lane form's extracts and inserts, which the scalar strip
     // (on by default, VARKA-784c) does not emit; the strip's re-walks are priced apart.
     val laneForm8 = VarkaMatrix.base.withLanesOverride(8).withStripCalls(false)
@@ -424,6 +426,19 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new MathUnary(MathFn.SIN, dc), 1, 0, laneForm8),
       (new Fma(dc, dc, dc), 1, 0, VarkaMatrix.base),
       (new FloatRemainder(dc, dc), 1, 0, VarkaMatrix.base),
+      // The int division by a value through doubles (VARKA-30), with and without a zero test.
+      (new IntDivide(DivKind.REM, Overflow.WRAP, c, c1), 2, 0, VarkaMatrix.base),
+      (new IntDivide(DivKind.REM, Overflow.NULL, c, c1), 2, 0, VarkaMatrix.base),
+      (new IntDivide(DivKind.PMOD, Overflow.FAIL, c, c1), 2, 0, VarkaMatrix.base),
+      // The long lane's, through two reciprocals, at the one level that admits it.
+      (new IntDivide(DivKind.REM, Overflow.WRAP, lc, lc1), 2, 0, avx512),
+      (new IntDivide(DivKind.PMOD, Overflow.NULL, lc, lc1), 2, 0, avx512),
+      (new IntDivide(DivKind.QUOT, Overflow.FAIL, lc, lc1), 2, 0, avx512),
+      // One word of a pair remainder emits the whole computation (VARKA-577).
+      (new PairRemainder(DivKind.REM, Overflow.WRAP, lc, lc1, lc1, lc, Word.LOW), 2, 0,
+        VarkaMatrix.base),
+      (new PairRemainder(DivKind.PMOD, Overflow.NULL, lc, lc1, lc1, lc, Word.HIGH), 2, 0,
+        VarkaMatrix.base),
       // A lookup gathers at four lanes or more: the spill and the load, and a clamp of a guarded
       // index (VARKA-772).
       (VarkaMathNodes.TableLookup.of(new NarrowLane(new BitOp(BitOpKind.AND, lc,
@@ -515,12 +530,16 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new ReinterpretLane(new IntNeg(Overflow.WRAP, lc), LaneType.DOUBLE), 1, 0,
         VarkaMatrix.base),
       (new CrossLane(new Compare(CompareOp.LT, c, c1), LaneType.LONG), 2, 0, VarkaMatrix.base),
-      // A local time under each count of steps, under the other form of a step (VARKA-682), and by
-      // its zone's table (VARKA-686).
+      // A local time under each count of steps, under the other forms of a step (VARKA-682,
+      // VARKA-689), and by its zone's table (VARKA-686).
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.ONE)),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_8)),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneStep(ZoneStep.MASKED_ADD)),
+      (new ToLocal(lc, 0), 1, 0,
+        VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_2).withZoneStepMask(false)),
+      (new ToLocal(lc, 0), 1, 0,
+        VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_8).withZoneStepMask(false)),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.TABLE)
         .withZoneIndex(ZoneIndex.MAP)),
       (new ToLocal(lc, 0), 1, 0, VarkaMatrix.base.withZoneForm(ZoneForm.TABLE)
@@ -558,12 +577,14 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new VarkaDecimalNodes.InterleaveDecimal(new DecimalWord(0, Word.LOW, 38),
         new DecimalWord(0, Word.HIGH, 38)), 1, 0, VarkaMatrix.base)) ++
       // A local time to an instant by each rule, under each count of steps and form of a step
-      // (VARKA-690), and by its zone's table (VARKA-693).
+      // (VARKA-690, VARKA-689), and by its zone's table (VARKA-693).
       (for {
         options <- VarkaZoneLadderSuite.STEP_FORMS.asScala.toSeq
             .map(VarkaMatrix.base.withZoneForm) :+
           VarkaMatrix.base.withZoneForm(ZoneForm.TABLE) :+
-          VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_2).withZoneStep(ZoneStep.MASKED_ADD)
+          VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_2).withZoneStep(ZoneStep.MASKED_ADD) :+
+          VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_2).withZoneStepMask(false) :+
+          VarkaMatrix.base.withZoneForm(ZoneForm.STEPS_8).withZoneStepMask(false)
         (node, inputs) <- Resolve.values.toSeq.map(r => (new ToInstant(lc, 0, r), 1)) :+
           ((new ToInstantKept(lc, lc1, 0), 2))
       } yield (node, inputs, 0, options))
