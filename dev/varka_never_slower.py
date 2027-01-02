@@ -71,7 +71,7 @@ median's, `0.60/0.45`, with `1/0.04` for a row that is slow by its median alone.
   * a listed row that got worse than its line: the median plus the band, here a tenth of the listed
     ratio at least, is under that ratio;
   * a row slow by its median that is not listed with a median ratio, or whose median ratio plus the
-    spread of its JVMs', a tenth of it at least, is under that one;
+    spread of its JVMs', a tenth of the listed one at least, is under that one;
   * a suspect with fewer than MIN_READINGS readings, since its repeats were lost;
   * a row with status `fallback` or `error`, or with a different status in two JVMs, unless it is
     listed with the ratio `-`;
@@ -381,12 +381,14 @@ def judge(readings, entry):
     slow = median + band < 1
     if slow and at is None:
         return verdict("slow")
-    if slow and median + max(band, LISTED_BAND * at) < at:
+    # A ratio of 1 says that the row's best run wins, so it leaves no loss to allow for.
+    if slow and median + (band if at == 1 else max(band, LISTED_BAND * at)) < at:
         return verdict("fell further")
     if by_median < MEDIAN_FLOOR:
-        spread = max(LISTED_BAND * by_median, max(medians) - min(medians))
         covered = at is not None and entry.by_median is not None
-        covered = covered and by_median + spread >= entry.by_median
+        if covered:
+            spread = max(LISTED_BAND * entry.by_median, max(medians) - min(medians))
+            covered = by_median + spread >= entry.by_median
         return verdict("listed" if covered else BY_MEDIAN)
     return verdict("listed" if slow else "unsettled" if median < 1 else "passes")
 
@@ -690,7 +692,12 @@ def selftest():
         assert late(0.01, 0.01, 0.01, entry=line(1, 0.04))[0] == BY_MEDIAN
         assert late(0.45, 0.45, 0.45, best=0.6, entry=line(0.6, 0.45))[0] == "listed"
         assert late(0.3, 0.4, 0.48, best=0.6, entry=line(0.6, 0.45))[0] == "listed"
+        # The median too has to lose a tenth of what is listed.
+        for now, kind in ((0.452, "listed"), (0.44, "fell further")):
+            assert late(now, now, now, best=now, entry=line(0.5, 0.5))[0] == kind
+        assert late(0.44, 0.44, 0.44, best=0.6, entry=line(0.6, 0.5))[0] == BY_MEDIAN
         # A line for the late compile does not cover a kernel that is slow once compiled.
+        assert late(0.04, 0.04, 0.04, best=0.92, entry=line(1, 0.04))[0] == "fell further"
         assert late(0.04, 0.04, 0.04, best=0.06, entry=line(1, 0.04))[0] == "fell further"
 
         first = files([row("i + 1", 0.9, consumer="max"), row("i + 1", 3)])

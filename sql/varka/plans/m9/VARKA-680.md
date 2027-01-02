@@ -116,7 +116,8 @@ larger of its best and its median ratio, row path over Varka, so a row is slow o
 3. The **band** is the spread of a row's readings, largest less smallest, and at least **0.03**.
    A row is slow when its median reading plus the band is under 1.0X.
 4. A slow row that is not listed fails the gate. A listed row fails when its median plus the band
-   is under its listed ratio. That band is a tenth of the listed ratio at least (part 680h, 9.4).
+   is under its listed ratio. That band is a tenth of the listed ratio at least, but for a listed
+   ratio of 1, whose row wins by its best run (part 680h, 9.4).
 5. A median under 1.0X within the band is reported as unsettled and passes.
 6. A row with fewer than three readings that is under 1.30 fails as not repeated: a job that lost
    its reruns must not pass.
