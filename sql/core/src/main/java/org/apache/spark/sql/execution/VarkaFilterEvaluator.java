@@ -343,8 +343,9 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
             && acv.getValueVector() instanceof BaseFixedWidthVector src
             && src.getValueCount() == len) {
           // getTransferPair conjures an empty vector of the source's own type, so these two copies
-          // serve every fixed-width Arrow type.
-          var dst = (BaseFixedWidthVector) src.getTransferPair("varka" + j, taskAllocator())
+          // serve every fixed-width Arrow type. It takes the source's field, whose metadata can be
+          // part of the type: a UUID may be a 16-byte binary that only a tag tells from any other.
+          var dst = (BaseFixedWidthVector) src.getTransferPair(src.getField(), taskAllocator())
               .getTo();
           columns[j] = src.getTypeWidth() == 4 || src.getTypeWidth() == 8
               ? compactLanes(dst, src, selection, len, count, owned)
@@ -523,7 +524,7 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
       for (int first = 0; first < len; first += Long.SIZE) {
         long kept = VarkaSelectionBitmap.word(selection.mask(), first, len);
         for (; kept != 0; kept &= kept - 1) {
-          long row = first + Long.numberOfTrailingZeros(kept);
+          long row = (long) first + Long.numberOfTrailingZeros(kept);
           to.setShort(pos++ * SmallIntVector.TYPE_WIDTH,
               from.getShort(row * SmallIntVector.TYPE_WIDTH));
         }

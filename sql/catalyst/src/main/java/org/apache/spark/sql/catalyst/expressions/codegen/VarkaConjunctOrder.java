@@ -95,7 +95,8 @@ import org.apache.spark.sql.types.StringType;
  * checks run, and the residual filter, which orders its own conjuncts the same way, places them
  * by the residual conjuncts alone: a fused conjunct that put a null check ahead of a raising
  * residual conjunct is demoted too, unless the fused conjuncts drop the same null rows anyway.
- * {@link #codegenOrder} is a port of that algorithm and has to follow it.
+ * {@link #codegenOrder} is a port of that algorithm, {@code
+ * GeneratePredicateHelper.evaluationOrder}, and has to follow it.
  *
  * <p>A NULL conjunct does not stop Spark either: the interpreted {@code And} goes on to the next
  * conjunct, and so does whole-stage codegen (SPARK-60315), unless
@@ -343,9 +344,10 @@ public final class VarkaConjunctOrder {
             continue;
           }
           // A null test Spark runs before r is pulled there by the conjunct it is placed just
-          // before: one that reads its column, or, after a NULL conjunct, one that may raise and
-          // so takes the null tests written before it along (precedingNotNullChecks). The second
-          // puller need not read the column at all.
+          // before: one that reads its column, or one that takes the null tests written before it
+          // along (precedingNotNullChecks): after a NULL conjunct, where it may raise, and
+          // otherwise where it holds the raising expression of a null test written after them. The
+          // second puller need not read the column at all.
           int placedBefore = side == 0 ? placedBefore(full, step, conjuncts) : -1;
           boolean demoted = false;
           for (int f = 0; f < conjuncts.size(); f++) {
@@ -472,7 +474,11 @@ public final class VarkaConjunctOrder {
     return conjunct instanceof IsNotNull n && isNullIntolerant(n.child()) ? n.child() : null;
   }
 
-  /** Whether codegen places the null test of {@code tested} just before {@code conjunct}. */
+  /**
+   * Whether {@code conjunct} is one that codegen can place the null test of {@code tested} just
+   * before. For an expression that may raise, the written order decides too ({@link
+   * #codegenOrder}).
+   */
   private static boolean pulls(Expression conjunct, Expression tested) {
     if (tested instanceof Attribute column) {
       return references(conjunct, column);
@@ -523,7 +529,10 @@ public final class VarkaConjunctOrder {
    * {@code childOutput}, under {@code spark.sql.legacy.filterShortCircuitOnNullConjunct} or not:
    * each conjunct that is not a null test as written, preceded by the null tests of the columns it
    * reads, the null checks codegen adds of the columns a larger null test implies, and the null
-   * tests of the larger expressions it contains; then the null tests left over.
+   * tests of the larger expressions it contains; then the null tests left over. The null test of a
+   * larger expression that {@link #mayRaise} is placed so only where it is written before the
+   * conjunct, and then together with the null tests written before it (SPARK-60377); written after
+   * the conjunct, it is left over.
    *
    * <p>Outside the legacy setting, codegen keeps a row past a NULL conjunct when some conjunct can
    * be NULL, bound over {@code childOutput} with the columns the null tests cover not null, and a
@@ -590,6 +599,30 @@ public final class VarkaConjunctOrder {
             order.add(new Conjunct(n));
           }
         }
+      } else {
+        // The last null test written before the conjunct whose expression may raise and is in the
+        // conjunct. It is placed here, and so is each one written before it, so that it is not
+        // evaluated on a row that one of them drops.
+        int lastRequired = -1;
+        for (int p = 0; p < preceding.get(k); p++) {
+          int n = notNull.get(p);
+          Expression tested = Objects.requireNonNull(nullTested(conjuncts.get(n)));
+          if (!placed[n] && !(tested instanceof Attribute) && mayRaise(tested)
+              && pulls(conjunct, tested)) {
+            lastRequired = p;
+          }
+        }
+        for (int p = 0; p <= lastRequired; p++) {
+          int n = notNull.get(p);
+          if (!placed[n]) {
+            placed[n] = true;
+            order.add(new Conjunct(n));
+            if (nullTested(conjuncts.get(n)) instanceof Attribute column) {
+              // Its column needs no check of its own below.
+              checked.add(column);
+            }
+          }
+        }
       }
       nullableSeen |= nullable[k];
       // Spark looks up the first null test of each column the conjunct reads, and places it
@@ -616,7 +649,8 @@ public final class VarkaConjunctOrder {
       if (!afterNullable) {
         for (int n : notNull) {
           Expression tested = Objects.requireNonNull(nullTested(conjuncts.get(n)));
-          if (!placed[n] && !(tested instanceof Attribute) && pulls(conjunct, tested)) {
+          if (!placed[n] && !(tested instanceof Attribute) && !mayRaise(tested)
+              && pulls(conjunct, tested)) {
             placed[n] = true;
             order.add(new Conjunct(n));
           }

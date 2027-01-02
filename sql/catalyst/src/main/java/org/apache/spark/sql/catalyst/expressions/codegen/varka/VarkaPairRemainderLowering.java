@@ -143,6 +143,9 @@ final class VarkaPairRemainderLowering {
   }
 
   /** The emission's small instructions over the block of locals {@code t}, each returning it. */
+  // An array on purpose: no Asm is ever compared or used as a key. A RemainderLocal's ordinal is
+  // its place in the block of locals.
+  @SuppressWarnings({"ArrayRecordComponent", "EnumOrdinal"})
   private record Asm(CodeBuilder cb, int[] t) {
 
     Asm ld(RemainderLocal local) {

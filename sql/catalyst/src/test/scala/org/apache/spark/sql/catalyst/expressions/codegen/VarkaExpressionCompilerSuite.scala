@@ -4560,8 +4560,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
   }
 
-  test("signum, the ANSI cast of a double to int, ym * x and time_from_seconds(x) decline on a " +
-      "two-lane host") {
+  test("signum, the ANSI cast of a double to int and ym * x decline on a two-lane host, and " +
+      "time_from_seconds(x) on every host") {
     // The 128-bit baseline read signum at 0.2 times the row path, the ANSI cast of a DOUBLE to
     // an INT at 0.97 and 0.66 and ym * x at 0.69 and 0.58 (VARKA-798): each is built from
     // double-lane masks, which C2 does not lower at two 64-bit lanes. The forms no run timed keep
@@ -4591,15 +4591,13 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(!reasons(e, twoLane).contains(VarkaKernelPlan.TWO_LANE_FLOATING_GUARD_REASON), e)
     }
     assert(reasons(Cast(x, IntegerType, None, EvalMode.LEGACY), twoLane).isEmpty)
-    // time_from_seconds over a DOUBLE or a FLOAT, widened first: its guard on the product is the
-    // same masks, and over a DOUBLE it read 0.84 and 0.53 times the row path at 128 bits
-    // (VARKA-796).
+    // Spark rounds the shortest decimal of a DOUBLE, or of a FLOAT widened to one, to a
+    // microsecond, which no kernel computes.
     for (arg <- Seq(x, f)) {
       val seconds = org.apache.spark.sql.catalyst.expressions.TimeFromSeconds(arg)
-      assert(reasons(seconds, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_TIME_FROM_SECONDS_REASON),
-        arg)
-      assert(reasons(seconds, VarkaAdmission.NO_HOST_REFUSAL).forall(
-        _ != VarkaKernelPlan.TWO_LANE_TIME_FROM_SECONDS_REASON), arg)
+      for (admission <- Seq(twoLane, VarkaAdmission.NO_HOST_REFUSAL)) {
+        assert(reasons(seconds, admission) === Seq(VarkaTimeCompiler.FLOATING_SECONDS_REASON), arg)
+      }
     }
   }
 

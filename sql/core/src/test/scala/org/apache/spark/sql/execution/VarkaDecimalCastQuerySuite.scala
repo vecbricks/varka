@@ -160,7 +160,8 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
   /**
    * Seconds wider than 18 digits: `w20` and `w28`, whose microseconds wrap a long, at the ends of
    * one and of the types; `w34`, with digits past the microsecond at both sides of zero; and `p34`
-   * and `p35`, a digit short of a whole second, which 35 nines reach in a product of 34 digits.
+   * and `p35`, a digit short of a whole second, which 35 nines would reach in a product rounded
+   * to 34 digits.
    */
   private def cacheWideView(): Unit = {
     val columns = Seq(
@@ -539,7 +540,7 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
   }
 
   test("a decimal of 19 to 34 digits into a TIMESTAMP is the same product, exact in every digit, " +
-      "and one of 35 digits, whose product Spark's interpreter rounds, is the row engine's") {
+      "and one of 35 digits is the row engine's") {
     // The quotient's chain is past the cap of two long lanes, which a host may have, and may be
     // past a cap or a budget that a matrix run sets.
     val defaults = VarkaEmitOptions.DEFAULTS
