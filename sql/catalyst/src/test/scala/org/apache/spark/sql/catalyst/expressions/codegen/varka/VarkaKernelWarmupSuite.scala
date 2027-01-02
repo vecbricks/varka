@@ -30,6 +30,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmth
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmupProbe._
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmupProbe.Nulls
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.C2Code
+import org.apache.spark.sql.varka.execution.VarkaFusedProjection_wAllocating
 
 /**
  * The kernel warm-up (`VARKA-212.md` 10): the copy of a batch it runs on, its verdict on a
@@ -362,25 +363,38 @@ class VarkaKernelWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(settledAt(Iterator.tabulate(6 * steady)(k => 1000L + k % 2), 0) === (None, 0))
   }
 
+  test("a loop method runs as C2's code by its own code or inlined into a newer caller's") {
+    import VarkaKernelWarmup.KernelCode
+    val loop = "loopMasked0([J[J)I"
+    def compiled(codes: KernelCode*): Boolean =
+      VarkaKernelWarmup.loopCompiled(codes.asJava, loop, false)
+    def code(id: Long, tier: Int, state: Int, name: String): KernelCode =
+      new KernelCode(id, tier.toString, state.toString, name + "([J[J)I")
+    // What `try_cast(s1 AS TINYINT)` had on an EPYC 7763 at 128 bits, a minute after its last
+    // compile: `run` holds the loop, whose own code is not entrant (`VARKA-680.md` 9.5).
+    val inlined = Seq(code(37026, 4, 1, "loopMasked0"), code(37429, 4, 0, "run"),
+      code(37286, 4, 1, "run"), code(37316, 4, 0, "runMasked"), code(37327, 4, 1, "loopMasked0"),
+      code(37317, 4, 0, "epilogueMasked0"))
+    assert(compiled(inlined: _*))
+    assert(compiled(code(5, 4, 0, "loopMasked0")), "its own code is in use")
+    assert(compiled(code(5, 4, 1, "loopMasked0"), code(6, 4, 0, "runMasked")))
+    assert(compiled(code(5, 4, 1, "loopMasked0"), code(6, 4, 0, "stageMasked1")))
+    // C2 never compiled the loop: it refused it, or nothing asked. A caller's code says nothing.
+    assert(!compiled(code(6, 4, 0, "run"), code(7, 4, 0, "runMasked")))
+    assert(!compiled(code(5, 3, 0, "loopMasked0"), code(6, 4, 0, "run")), "C1's code alone")
+    // No caller's code that is C2's, in use, newer than the loop's and of the loop's side.
+    assert(!compiled(code(5, 4, 1, "loopMasked0")))
+    assert(!compiled(code(5, 4, 1, "loopMasked0"), code(4, 4, 0, "run")))
+    assert(!compiled(code(5, 4, 1, "loopMasked0"), code(6, 4, 1, "run")))
+    assert(!compiled(code(5, 4, 1, "loopMasked0"), code(6, 3, 0, "run")))
+    assert(!compiled(code(5, 4, 1, "loopMasked0"), code(6, 4, 0, "runDense")))
+    assert(!compiled(code(5, 4, 1, "loopMasked0"), code(6, 4, 0, "epilogueMasked0")))
+  }
+
   test("a kernel that allocates for good is released as settled, long before its deadline",
       C2Code) {
     assume(VarkaKernelWarmup.canWarm(), "this JVM cannot warm kernels")
-    // Stands in for a kernel C2 compiles and leaves allocating, which depends on the CPU: each
-    // call makes two arrays that escape, so its allocation never changes. The loop method runs
-    // twice a call, so that C2 is asked for it before it is asked for the caller it inlines into.
-    class Boxing extends VarkaFusedKernel {
-      @volatile var box: Array[Byte] = _
-      def loopDense0(): Unit = box = new Array[Byte](50000)
-      def loopMasked0(): Unit = box = null
-      override def run(srcData: Array[Long], srcValidity: Array[Long], srcNullCount: Array[Int],
-          dstData: Array[Long], dstValidity: Array[Long], scalarArgs: Array[Int],
-          length: Int): Int = {
-        loopDense0()
-        loopDense0()
-        0
-      }
-    }
-    val boxing = new Boxing
+    val boxing = new VarkaFusedProjection_wAllocating
     assert(!VarkaKernelWarmup.loopsCompiled(boxing.getClass, false), "nothing has called it")
     assert(!VarkaKernelWarmup.loopsCompiled(classOf[VarkaFusedKernel], false), "it has no loop")
     val warmth = new VarkaKernelWarmth
@@ -401,7 +415,7 @@ class VarkaKernelWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
     // No input is nullable, so the warm-up calls no masked loop and waits for none.
     assert(VarkaKernelWarmup.loopsCompiled(boxing.getClass, false))
     assert(!VarkaKernelWarmup.loopsCompiled(boxing.getClass, true), "its masked loop never ran")
-    // Eight arrays of fifty thousand bytes over 4096 rows, and their headers.
+    // Four arrays of a hundred thousand bytes over 4096 rows, and their headers.
     assert(outcome.lastProbeBytesPerRow() === 98L, outcome)
     assert(VarkaKernelWarmup.lastReleaseJitState().startsWith("JIT: "))
   }

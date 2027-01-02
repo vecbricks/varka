@@ -685,6 +685,11 @@ reliable (`VARKA-212.md` 10).
   (`m9/VARKA-680.md` 9.3). Unchanged bytes while C2 is idle end such a warm-up
   (`VarkaKernelWarmup.Settling`). Unchanged bytes alone do not show it: an interpreted loop that
   waits in C2's queue allocates the same in each probe too.
+* **A loop method with no code in use can still run as C2's.** When a caller is compiled with it
+  inlined and its own code is thrown away, nothing calls it by itself, so it is never compiled again
+  (`m9/VARKA-680.md` 9.5). Under C1's code an inlined method is not even asked for once: the
+  invocation event is the outer method's. So a stand-in for a warmed kernel needs a name that the
+  warm-up's compiler directive matches.
 * **A count is not a verdict.** Crossing a threshold queues a compile; it lands when a compiler
   thread reaches it, and under the tier-2 trap above it never does. Measure the kernel, then
   switch.

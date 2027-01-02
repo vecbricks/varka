@@ -516,14 +516,13 @@ one leaves the cast's box as the cause.
 
 - *The warm-up* releases a kernel once C2 is done with it, `VarkaKernelWarmup.Settling`: its
   probes allocate the same to the byte for about a second that begins and ends with C2 idle, and each
-  of its loop methods has C2's code in use, which a method that C2 refused has not. That is
+  of its loop methods runs as C2's code (`loopCompiled`, 9.5), which a method that C2 refused does not. That is
   some 2 s after the warm-up's 16,000 calls and not at 60 s. Until C2 is idle, or where its queue cannot
   be read, the deadline stands. Answers do not depend on it, as both paths give Spark's. What it costs:
   a kernel slower than Spark begins to serve a minute sooner, as it would have for the rest of the
   JVM's life. What it gives: the winners and the shapes waiting behind them get that minute.
 - *The gate* times such a kernel, and its line ends with the bytes a row. Its ratio judges it. `cold` is
-  left for a warm-up that reached the deadline without settling, or failed. By the listings one shape of
-  the 211 may still be named so at times, `try_cast(s1 AS TINYINT)`, whose loop had lost its own code.
+  left for a warm-up that reached the deadline without settling, or failed. 9.5 has the one shape that was named so.
 
 **The minutes at 128 bits, by estimate.** From the run's own times a kernel row costs 5.3 s, a declined
 one 0.3 s, a cold one over 60 s, and the setup 150 s. A cold row that settles costs about 8 s:
@@ -582,7 +581,8 @@ bits too (run 53233456344), so masks are not all of their loss: `CAST(dy AS TIME
 
 - The five checks of plain columns beside computed ones, 3 under `max` and 2 under `count`. The run's
   branch lacks row 914, whose writer should cure them; they fail until a run shows that.
-- `try_cast(s1 AS TINYINT)` under `count`, not warmed, which no line can excuse (rule 10).
+- `try_cast(s1 AS TINYINT)` under `count`, not warmed, which no line can excuse (rule 10). 9.5 mends the
+  rule that named it, and the next run times it.
 - The 49 unsettled checks, which do not fail (rule 5).
 
 **How much worse is worse.** The smallest band, 0.03, is less than a kernel's median moves from run to
@@ -593,3 +593,26 @@ those kernels did change speed by a fifth, over two commits. So a listed row fai
 than a tenth.
 For the same reason a line holds the median ratio too where that is under 0.56: a tenth less is under
 the 0.5 of rule 9.
+
+### 9.5 A loop that lives in its caller's code (680i)
+
+*2 January 2027.* 680g's rule asked for C2's code in use under each loop method's own name. Batch 10's
+matrix failed a test of it in every finished configuration that ran it but `mathPortPow=true`, and a real
+kernel broke the rule too.
+
+**The test's stand-in was wrong.** It was a class of the test's own name, so the directive that keeps C1
+away from warmed kernels did not reach it. C1 compiled `run` with the small loop method inlined. HotSpot
+counts an inlined call, but its invocation event asks for the outer method alone
+(`CompilationPolicy::method_invocation_event`), so C2 got `run` and never the loop: `loopDense0` at tier
+2 or 3 and `run` at tier 4, in each failure. It passed where C2 was asked for the loop first. The
+stand-in now has a warmed kernel's name and a loop over the rows, whose back edges have C2 asked for it
+long before `run`, as in the 418 listings of 9.3, where C2 had compiled a loop method of every kernel.
+
+**The rule was wrong too, for one of those 418.** `try_cast(s1 AS TINYINT)` under `count` had both compiles
+of `loopMasked0` thrown away, the last numbered 37327, and `run` in use, numbered 37429. C2 was idle and
+the loop's row count went on, so `run` must hold it: a loop that is still called by itself is asked for
+again. The gate named it not warmed in runs 53216909286 and 53233948050.
+
+**The rule now:** a loop method runs as C2's code when its own is in use, or when C2 compiled it once and a
+method above it on its side has C2's code in use that is newer. One that C2 refused has no code of C2's at
+all, so it still waits for the deadline.
