@@ -502,9 +502,17 @@ public final class VarkaKernelWarmup {
   }
 
   /** One compile of a method, which its name and descriptor give; on JDK 25 state 0 is in use. */
-  private record KernelCode(String id, String tier, String state, String method) {
+  record KernelCode(long id, String tier, String state, String method) {
     boolean inUse() {
       return "0".equals(state);
+    }
+
+    boolean byC2() {
+      return "4".equals(tier);
+    }
+
+    String name() {
+      return method.substring(0, method.indexOf('('));
     }
   }
 
@@ -519,7 +527,7 @@ public final class VarkaKernelWarmup {
       // "<id> <tier> <state> <class>.<method><descriptor> [<addresses>]"
       String[] fields = line.strip().split(" ", 5);
       if (fields.length >= 4 && fields[3].startsWith(prefix)) {
-        found.add(new KernelCode(fields[0], fields[1], fields[2],
+        found.add(new KernelCode(Long.parseLong(fields[0]), fields[1], fields[2],
             fields[3].substring(prefix.length())));
       }
     }
@@ -532,19 +540,14 @@ public final class VarkaKernelWarmup {
   }
 
   /**
-   * Whether each loop method that a kernel's warm-up calls has C2's code in use: an idle C2 may as
-   * well have refused one, or have been switched off by a full code cache. With no input
-   * {@code nullable} the warm-up calls the dense loops alone, where the kernel has any. False where
-   * the code cannot be listed, and for a kernel with no loop method.
+   * Whether C2's code runs each loop method that a kernel's warm-up calls ({@link #loopCompiled}):
+   * an idle C2 may as well have refused one, or have been switched off by a full code cache. With
+   * no input {@code nullable} the warm-up calls the dense loops alone, where the kernel has any.
+   * False where the code cannot be listed, and for a kernel with no loop method.
    */
   static boolean loopsCompiled(Class<?> kernelClass, boolean nullable) {
     try {
-      var compiled = new TreeSet<String>();
-      for (KernelCode code : kernelCode(kernelClass)) {
-        if (code.inUse() && "4".equals(code.tier())) {
-          compiled.add(code.method());
-        }
-      }
+      List<KernelCode> codes = kernelCode(kernelClass);
       var dense = new ArrayList<String>();
       var masked = new ArrayList<String>();
       for (var m : kernelClass.getDeclaredMethods()) {
@@ -555,11 +558,45 @@ public final class VarkaKernelWarmup {
         }
       }
       boolean callsMasked = nullable || dense.isEmpty();
-      return !(dense.isEmpty() && masked.isEmpty()) && compiled.containsAll(dense)
-          && (!callsMasked || compiled.containsAll(masked));
+      return !(dense.isEmpty() && masked.isEmpty())
+          && dense.stream().allMatch(loop -> loopCompiled(codes, loop, true))
+          && (!callsMasked || masked.stream().allMatch(loop -> loopCompiled(codes, loop, false)));
     } catch (Exception | LinkageError e) {
       return false;
     }
+  }
+
+  /**
+   * Whether C2's code runs the loop method {@code loop}, given by name and descriptor, of the side
+   * {@code dense}. Its own code does where it is in use. It can also have been thrown away after a
+   * method above it was compiled with the loop inlined. Nothing calls the loop by itself then, so
+   * HotSpot never compiles it again. That is so where C2 did compile the loop once, which it has
+   * not for one it refuses, and the code in use of a method above is newer than the loop's last. A
+   * newer caller that did not inline it would go on calling it, and its calls would ask C2 for it
+   * again. The code cache forgets discarded code in time; the answer is then no.
+   */
+  static boolean loopCompiled(List<KernelCode> codes, String loop, boolean dense) {
+    long last = -1;
+    for (KernelCode code : codes) {
+      if (code.byC2() && code.method().equals(loop)) {
+        if (code.inUse()) {
+          return true;
+        }
+        last = Math.max(last, code.id());
+      }
+    }
+    if (last < 0) {
+      return false;
+    }
+    for (KernelCode code : codes) {
+      String name = code.name();
+      boolean above = name.equals(VarkaMethodNames.DISPATCH)
+          || name.equals(VarkaMethodNames.driver(dense)) || VarkaMethodNames.isStage(name, dense);
+      if (above && code.byC2() && code.inUse() && code.id() > last) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Kernel code entries the state lists at most; a wide kernel has dozens of methods. */
@@ -586,7 +623,7 @@ public final class VarkaKernelWarmup {
         if (listed++ < MAX_CODE_ENTRIES) {
           entries.append(code.id()).append(" L").append(code.tier()).append(" s")
               .append(code.state()).append(' ')
-              .append(code.method(), 0, code.method().indexOf('(')).append(", ");
+              .append(code.name()).append(", ");
         }
       }
       var noCode = new TreeSet<String>();
