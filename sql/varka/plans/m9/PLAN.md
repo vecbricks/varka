@@ -597,7 +597,8 @@ is not enough.
 *27 November 2026:* `VARKA-653.md` is the plan. The three generated JSON files stay where a reader
 opens them, as views that git ignores, and what is committed is one record a row; the coverage table
 and the skip list keep what they hold and take a new entry as a file; the docs' row tables are
-rendered in a commit of their own. By the owner's word the census's files are row 696's.
+rendered in a commit of their own. By the owner's word the census's files are row 696's,
+in milestone 10.
 
 ### 2.7 The cheaper models' work (rows 658 and 659)
 
@@ -810,7 +811,7 @@ The table is one file a row under `rows/`, named by the row's number; `dev/varka
 | G2 every zone | 679, 678, 657, 684, 686, 693, and the tests of 668 to 671 |
 | G3 remaining features | 30, 89, 95, 103, 664 to 666, 672, 873 for the two parts 672 left, 681 for the upstream they wait on (351, 364 and 366 moved to milestone 10 on 21 December 2026), and 911 for `time_from_seconds` of a floating value after SPARK-61087 |
 | G4 nanoseconds | 660 to 662, 673 to 675, 681 and 699 (its three other forms moved to milestone 10, row 878, on 1 January 2027) |
-| G5 delivery from task plans (cheaper models until 29 December 2026, decision 3) | 653, 696, 658, 659, 590, the fan-out rows (667 to 669, 672 to 674 and part c of 873), the library's functions (679), and 642 and 646 under them; 801 to 805, from the review at milestone 8's close; 807 and 808; 810 |
+| G5 delivery from task plans (cheaper models until 29 December 2026, decision 3) | 653, 658, 659, 590, the fan-out rows (667 to 669, 672 to 674 and part c of 873), the library's functions (679), and 642 and 646 under them; 801 to 805, from the review at milestone 8's close; 807 and 808; 810 |
 | G6 the posts | 869 (`TIMESTAMP` with microseconds), 676 (the nanosecond timestamps, at the end) |
 | G7 speed | 655, 678, 657, 685 to 687, 689, 691, 692, 680, 712 for the Arm host's answers, 713 for the two-lane shapes' speed on Arm, 870 for the copy a filter makes of 8-byte columns and 915 of the other widths, 871, 872 and 914 for the handover of a projection's rows, 874 for what row 809 cost `date_add`, and a benchmark section in every `TIMESTAMP_LTZ` row |
 
@@ -879,8 +880,8 @@ request that runs Spark's matrix can time out in the catalyst job.
 **Wave 2.** Behind row 807, rows 682 and 683, then row 657, and behind it rows 684 to 690; the pilot
 (row 659); then the fan-out that reads no zone: row 672, row 667 and the first 16 pairs of row 669.
 *29 December 2026:* the first 16 pairs of row 669 start beside the pilot, not behind it (2.7).
-Row 696 (the census's files, split from row 653), behind rows 654, 656 and 653, and before the
-pilot's second round where it is ready by then.
+Row 696 (the census's files, split from row 653) moved to the start of milestone 10 on 2 January
+2027, by the owner's word.
 
 **Wave 3.** Behind the zone: the fan-out rows 668 and 669, and the full-strength rows 670, 671 and
 664 to 666; rows 669 to 671 wait for row 690. Rows 691 and 692, the zone's measurement, and row 693
