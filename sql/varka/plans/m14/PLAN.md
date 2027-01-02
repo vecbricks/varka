@@ -60,7 +60,10 @@ this bar for a type before its kernel is built. It may not lower it.
 - **G4. Text out.** *Done when* the same bar holds for each query of row A that turns a date, a
 timestamp or a time into text, with the strings read by the consumer.
 - **G5. Never slower.** *Done when* no query of row A "loses" (`m12/PLAN.md` 6.1) against the row
-  path at 512, 256 and 128 bits, with 0%, 1%, 10% and 100% odd rows, and on long strings.
+  path at 512, 256 and 128 bits, and no kernel does in its own benchmark with 0%, 1%, 10% and 100%
+  odd rows. Each row that brings a kernel runs the four shares for at least one of its functions.
+  Long strings are run once, in row C's benchmark, since all parsers share one load and one way to
+  give up.
 - **G6. One load and one writer.** *Done when* every parser here reads its bytes through
   `StringLoadOps` of row 820, every string column is written by row S's class, and a test fails for
   a second one of either.
@@ -481,7 +484,7 @@ Methods only. No code is copied; a borrowed method is written again and named in
 
 | from | licence | what is taken |
 | :--- | :--- | :--- |
-| Lemire, "Parsing time stamps faster with SIMD instructions" (2023) and his blog's code | none stated for the code, so the method alone | the test of a layout by a saturating subtraction; through `m5/PLAN.md` item 8 |
+| Lemire, "Parsing time stamps faster with SIMD instructions" (2023) and their blog's code | none stated for the code, so the method alone | the test of a layout by a saturating subtraction; through `m5/PLAN.md` item 8 |
 | StarRocks, `time_types.cpp` | Apache 2.0 | a date's layout as one mask of its digits |
 | ClickHouse, `formatDateTime` | Apache 2.0 | the pattern prepared once; the output filled with a template; through `m10/SCOPE.md` item 10 |
 | QuestDB, `DateFormatCompiler.java` | Apache 2.0 | a pattern is compiled once; there, for one text at a time |
@@ -511,7 +514,7 @@ row. This document names a row by its letter; the letters and the numbers are:
 | A | 896 | **Where the time goes**, in whole queries on the newest Spark release and on Varka: text to six types, three types to text, two patterns each way; over cached columns and over Parquet | 0 | 920 | the milestone open |
 | B | 897 | **The load for parsers**: a third and a fourth word in `StringLoadOps`; the trial of a wide read with a shuffle; the missing run at 256 bits | 250 | 400 | part 820a |
 | C | 898 | **One odd row leaves**: the patch; derived inputs wider than an int; the error bitmap as a guard, qualified by `AND`, `OR` and a filter; the give-up; the metric; with a stand-in kernel for dates | 0 | 3,440 | B |
-| D | 899 | **Dates from text**; in the library also the change of its three texts, and the shape of a parser | 950 | 1,050 | C for the Varka part |
+| D | 899 | **Dates from text**; in the library also the change of its five texts, and the shape of a parser | 950 | 1,050 | C for the Varka part |
 | E | 900 | **Timestamps and times from text**: seconds, a fraction, `Z` | 1,060 | 1,730 | D |
 | F | 901 | **Integers**, with the library's package for numbers; **booleans**, in Varka alone | 920 | 1,290 | C |
 | G | 902 | **Decimals from text**, up to 18 digits | 620 | 930 | F |
@@ -550,7 +553,7 @@ its proof, would otherwise be written in Varka.
 - **D. Is a date three times faster in a query at 512 bits?** *Prediction:* the cast takes under 3
   ns a row there, load and nulls included, and the query at least halves. At 256 bits it "is
   faster". *Stop:* a width where the query is not faster keeps the row path.
-- **E. The same for 8 to 27 bytes.** *Prediction:* the local time to an instant costs less than the
+- **E. The same for 8 to 32 bytes.** *Prediction:* the local time to an instant costs less than the
   parse; this plan first said more, and the library's own runs say less (`VARKA-900.md` 6.1).
   *Stop:* as D. A fraction or a `Z` that no query of row A needs is not built.
 - **F. Do digits of changing length still pay?** The shift by the length is the new cost.

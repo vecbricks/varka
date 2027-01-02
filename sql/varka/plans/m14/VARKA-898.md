@@ -400,6 +400,7 @@ batch went back where none should.
 | `max`, the same shares | `CAST` under ANSI; `2026-1-5` alone | row path, kernel |
 | `max`, 0% | `CAST` under ANSI | the kernel with the walk over odd rows, and with none |
 | `max`, a third each `2026-01-05`, `2026-01-05 10:15:30`, `2026-1-5` in turn | `CAST` under ANSI; the last two are odd | row path, kernel |
+| `max`, long strings: odd texts of 200 bytes, at 10 and 100% | `TRY_CAST` | row path, kernel |
 | `max(d)` over `s <> '' AND CAST(s AS DATE) > d` | `CAST` under ANSI; a tenth of the texts empty, none odd beside them | row path, kernel, kernel with reach `ARMS` |
 | `max(v)` over the cast `WHERE i < k`, keeping 1, 50 and 99% | `CAST` under ANSI; none | row path, 3.7 on, 3.7 off |
 | `SELECT s .. WHERE i < k`, by `toRdd().count()`, so that each string is read into a row | no cast | the same three |
@@ -409,8 +410,8 @@ The two last sections are `VarkaFilterStringsBenchmark`, which 898d brings and r
 
 **The rule of the row** (`PLAN.md` section 4, C). At 1% and 10% the query's extra time is at most
 what Spark's function takes for those rows, by the 100% section, plus 10%. At 100% it does not
-"lose". Both hold for both casts. If one fails on a CPU, no kernel of rows 899 to 904 is built on
-this and the lead gets the numbers.
+"lose". Both hold for both casts, and the section of long strings "loses" at neither share. If one
+fails on a CPU, no kernel of rows 899 to 904 is built on this and the lead gets the numbers.
 
 **The rule of 3.7:** if the last section "loses" on a CPU, the narrow form is taken.
 
