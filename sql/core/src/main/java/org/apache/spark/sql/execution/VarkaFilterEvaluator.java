@@ -32,6 +32,7 @@ import scala.jdk.javaapi.CollectionConverters;
 import org.apache.arrow.memory.ArrowBuf;
 import org.apache.arrow.vector.BaseFixedWidthVector;
 import org.apache.arrow.vector.BigIntVector;
+import org.apache.arrow.vector.BitVector;
 import org.apache.arrow.vector.SmallIntVector;
 import org.apache.arrow.vector.complex.StructVector;
 
@@ -301,7 +302,8 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
    *
    * <p>Columns whose input is a fixed-width Arrow vector with exactly the batch's rows compact by a
    * typed copy into a fresh Arrow vector of the same type (keeping them kernel-servable upstream
-   * of the next Varka node), the 4-byte and 8-byte ones by {@link SelectionVectorOps}. So does the
+   * of the next Varka node), by {@link SelectionVectorOps}, which has the width of every one that
+   * an {@code ArrowColumnVector} reads. So does the
    * struct of a nanosecond timestamp, into a struct of the same field. Every other column goes
    * through one per-row pass with the standard row-to-column converter, the same machinery as the
    * projection residuals.
@@ -341,15 +343,13 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
       for (int j = 0; j < width; j++) {
         if (input.column(j) instanceof ArrowColumnVector acv
             && acv.getValueVector() instanceof BaseFixedWidthVector src
-            && src.getValueCount() == len) {
+            && src.getValueCount() == len && copiesWidth(src)) {
           // getTransferPair conjures an empty vector of the source's own type, so these two copies
           // serve every fixed-width Arrow type. It takes the source's field, whose metadata can be
           // part of the type: a UUID may be a 16-byte binary that only a tag tells from any other.
           var dst = (BaseFixedWidthVector) src.getTransferPair(src.getField(), taskAllocator())
               .getTo();
-          columns[j] = src.getTypeWidth() == 4 || src.getTypeWidth() == 8
-              ? compactLanes(dst, src, selection, len, count, owned)
-              : compactFixed(dst, src, selection, len, count, owned);
+          columns[j] = compactWidth(dst, src, selection, len, count, owned);
         } else if (input.column(j) instanceof ArrowColumnVector acv
             && VarkaInputVectors.isNanosStruct(acv.getValueVector(), len)) {
           columns[j] = compactNanos(
@@ -398,22 +398,41 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
   }
 
   /**
-   * The compaction of fixed-width Arrow vectors of 4 bytes a value ({@code compactInts}) and of 8
-   * ({@code compactLongs}); every other width keeps the per-row typed copy below. It is a width
-   * check rather than a type check on purpose: the copy moves bits, so it serves any Arrow type of
-   * the right width.
-   *
-   * <p>The destination is allocated with one whole lane group of slack past {@code count} so that
-   * {@link SelectionVectorOps} can store unmasked - a masked store costs 2.3x-2.9x and
-   * this would otherwise pay one per lane group - and {@code setValueCount(count)} afterwards is
-   * what makes the slack invisible to every consumer.
+   * Whether {@link #compactWidth} copies the vector's values. Arrow gives a bitmap the width 0, so
+   * that one is asked for by its class.
    */
-  private ColumnVector compactLanes(BaseFixedWidthVector dst, BaseFixedWidthVector src,
+  private static boolean copiesWidth(BaseFixedWidthVector src) {
+    int width = src.getTypeWidth();
+    return width == SelectionVectorOps.BIT_WIDTH
+        ? src instanceof BitVector
+        : width == 4 || width == 8 || SelectionVectorOps.copiesFixed(width);
+  }
+
+  /** The rows past {@code count} a copy of values of {@code width} bytes may store to. */
+  private static int slack(int width) {
+    return switch (width) {
+      case 4 -> SelectionVectorOps.intLanes();
+      case 8 -> SelectionVectorOps.longLanes();
+      default -> 0;
+    };
+  }
+
+  /**
+   * The compaction of fixed-width Arrow vectors of 4 bytes a value ({@code compactInts}), of 8
+   * ({@code compactLongs}), and of one bit, 1, 2 or 16 bytes ({@code compactFixed}). A vector of
+   * another width would take the generic pass. It is a width check rather than a type check on
+   * purpose: the copy moves bits, so it serves any Arrow type of the right width.
+   *
+   * <p>For the first two the destination is allocated with one whole lane group of slack past
+   * {@code count} so that {@link SelectionVectorOps} can store unmasked - a masked store costs
+   * 2.3x-2.9x and this would otherwise pay one per lane group - and {@code setValueCount(count)}
+   * afterwards is what makes the slack invisible to every consumer.
+   */
+  private ColumnVector compactWidth(BaseFixedWidthVector dst, BaseFixedWidthVector src,
       VarkaSelection selection, int len, int count, List<ColumnVector> owned) {
-    boolean longs = src.getTypeWidth() == 8;
+    int width = src.getTypeWidth();
     try {
-      dst.allocateNew(
-          count + (longs ? SelectionVectorOps.longLanes() : SelectionVectorOps.intLanes()));
+      dst.allocateNew(Math.max(count + slack(width), 1));
     } catch (Throwable e) {
       closeQuietly(dst, "a Varka compaction vector after a failed allocation");
       throw e;
@@ -421,7 +440,8 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
     var wrapped = new VarkaOwnedArrowColumnVector(dst);
     owned.add(wrapped);
     if (count > 0) {
-      copyLanes(longs, src.getDataBuffer(), src.getNullCount() > 0 ? src.getValidityBuffer() : null,
+      copyValues(width, src.getDataBuffer(),
+          src.getNullCount() > 0 ? src.getValidityBuffer() : null,
           dst.getDataBuffer(), dst.getValidityBuffer(), selection, len, count);
     }
     dst.setValueCount(count);
@@ -429,11 +449,11 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
   }
 
   /**
-   * The selected rows of {@code srcData}, 8-byte values where {@code longs} and else 4-byte ones,
-   * to the front of {@code dstData}, and their validity to {@code dstValidity}. The source's
-   * validity is null where no row is null.
+   * The selected rows of {@code srcData}, values of {@code width} bytes, to the front of
+   * {@code dstData}, and their validity to {@code dstValidity}. The source's validity is null
+   * where no row is null.
    */
-  private static void copyLanes(boolean longs, ArrowBuf srcData, @Nullable ArrowBuf srcValidity,
+  private static void copyValues(int width, ArrowBuf srcData, @Nullable ArrowBuf srcValidity,
       ArrowBuf dstData, ArrowBuf dstValidity, VarkaSelection selection, int len, int count) {
     boolean hasNulls = srcValidity != null;
     // The memory sanitizer's window for the compaction, over its own four buffers.
@@ -448,13 +468,15 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
         VarkaMemorySanitizer.register("compaction output validity", 0, dstValidity);
       }
       long validity = hasNulls ? srcValidity.memoryAddress() : 0L;
-      if (longs) {
-        SelectionVectorOps.compactLongs(srcData.memoryAddress(), validity, hasNulls,
+      switch (width) {
+        case 4 -> SelectionVectorOps.compactInts(srcData.memoryAddress(), validity, hasNulls,
             selection.mask(), len, count, dstData.memoryAddress(), dstData.capacity(),
             dstValidity.memoryAddress(), dstValidity.capacity());
-      } else {
-        SelectionVectorOps.compactInts(srcData.memoryAddress(), validity, hasNulls,
+        case 8 -> SelectionVectorOps.compactLongs(srcData.memoryAddress(), validity, hasNulls,
             selection.mask(), len, count, dstData.memoryAddress(), dstData.capacity(),
+            dstValidity.memoryAddress(), dstValidity.capacity());
+        default -> SelectionVectorOps.compactFixed(width, srcData.memoryAddress(), validity,
+            hasNulls, selection.mask(), len, count, dstData.memoryAddress(), dstData.capacity(),
             dstValidity.memoryAddress(), dstValidity.capacity());
       }
     } finally {
@@ -463,36 +485,7 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
   }
 
   /**
-   * Allocates {@code dst} for {@code count} rows, copies the selected rows from {@code src}, and
-   * wraps it; the vector joins {@code owned} as soon as it can leak.
-   */
-  private ColumnVector compactFixed(BaseFixedWidthVector dst, BaseFixedWidthVector src,
-      VarkaSelection selection, int len, int count, List<ColumnVector> owned) {
-    try {
-      dst.allocateNew(Math.max(count, 1));
-    } catch (Throwable e) {
-      closeQuietly(dst, "a Varka compaction vector after a failed allocation");
-      throw e;
-    }
-    var wrapped = new VarkaOwnedArrowColumnVector(dst);
-    owned.add(wrapped);
-    // Nothing selected means nothing to scan for: the bitmap walk below is O(len) whatever it
-    // finds, and at 0% selectivity that walk was the whole cost of the column.
-    if (count > 0) {
-      int pos = 0;
-      for (int i = 0; i < len; i++) {
-        if (VarkaSelectionBitmap.isSet(selection.mask(), i)) {
-          dst.copyFromSafe(i, pos, src);
-          pos++;
-        }
-      }
-    }
-    dst.setValueCount(count);
-    return wrapped;
-  }
-
-  /**
-   * {@link #compactLanes} for the struct of a nanosecond timestamp. The microseconds are copied as
+   * {@link #compactWidth} for the struct of a nanosecond timestamp. The microseconds are copied as
    * a bigint column is, under the struct's own bitmap, and the nanoseconds a kept row at a time;
    * the bitmap that the first copy makes is the struct's and both inner vectors'. The source's
    * inner bitmaps are not read, since they may call a row valid that the struct says is null. The
@@ -514,7 +507,7 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
     if (count > 0) {
       var dstMicros = (BigIntVector) dst.getChildByOrdinal(0);
       ArrowBuf validity = dst.getValidityBuffer();
-      copyLanes(true, src.getChildByOrdinal(0).getDataBuffer(),
+      copyValues(8, src.getChildByOrdinal(0).getDataBuffer(),
           src.getNullCount() > 0 ? src.getValidityBuffer() : null, dstMicros.getDataBuffer(),
           validity, selection, len, count);
       var dstNanos = (SmallIntVector) dst.getChildByOrdinal(1);

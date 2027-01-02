@@ -73,7 +73,7 @@ bits. Both arms answer alike, so a wrong choice costs time only.
 
 ### 3.2 What is deliberately unchanged
 
-- Columns of 1, 2 and 16 bytes keep the copy of a row at a time.
+- Columns of 1, 2 and 16 bytes keep the copy of a row at a time (until row 915, section 10).
 - **Columns the projection drops are still copied.** `SELECT ts ... WHERE ts < ts2` copies `ts2`
   for nothing. Skipping it needs the filter to know what its consumer reads, and is a later pull
   request of this row.
@@ -430,3 +430,40 @@ reaches the bar (1), and the pair has no projection that moves by a tenth by bot
 **What is left.** By these readings the clauses of "Done when" are met but for two things: the
 long-lane file at 128 bits, which the gate refuses, and `hash(ntz)` at 128 bits, whose second run
 settles whether it is slower. The copy of the columns the projection drops (3.2) is no clause.
+
+## 10. Row 915: the columns of a bit and of 1, 2 and 16 bytes
+
+`SELECT i, c FROM t WHERE k >= 10` with a `DECIMAL` `c` copied the kept values of `c` through
+Arrow's `copyFromSafe`: a test of the selection and a call for each row.
+
+**The admission check.** `VarkaFilterNarrowingBenchmark`, 5,000,000 rows, 90% of them kept at
+random, run 53236983175 (EPYC 7763, 256 bits) and run 53228397977 (EPYC 9V45, 512 bits), one run
+each. The cost is a column's copy beyond the copy of a `BIGINT` in its place, in ns a row; the share
+is of the whole query. The rule, written before the runs: build it at 2 ns and 15% or more. The
+files are `results/VARKA-915-filter-epyc7763.txt` and `results/VARKA-915-filter-epyc9v45.txt`, each
+with its provenance beside it; a time is taken from the rate, which has more digits.
+
+| column | EPYC 7763 | share | EPYC 9V45 | share |
+|---|---:|---:|---:|---:|
+| `DECIMAL(18,2)` | 8.19 | 49% | 5.12 | 54% |
+| `BOOLEAN` | 8.26 | 52% | 5.36 | 60% |
+| `SMALLINT` | 15.08 | 66% | 8.26 | 70% |
+
+At 1% kept the cost is about 1 ns or less on both. No query there is slower than Spark's row path.
+
+**What is built.** `SelectionVectorOps.compactFixed` reads 64 bits of the selection at a time and
+copies one value for each set bit, in a loop for each width. A `BOOLEAN` column's data is a bitmap
+and is packed as the validity is, 64 rows at a time. The validity takes the pass of 3.3. That is
+every fixed width Spark reads from Arrow, so the copy of a row at a time is gone.
+
+There is no vector form. x86 has `compress` for lanes of 1 and 2 bytes only with AVX-512 VBMI2, and
+a 256-bit vector holds two decimals. If the run after shows a cost left at 512 bits, that form is
+the next step for `SMALLINT` and `TINYINT`.
+
+**Predictions, registered before the run.** At 90% kept, on both CPUs:
+
+1. Each of the three queries is within 2 ns a row of the one with the `BIGINT`.
+2. At 1% kept none is slower than before by a tenth.
+3. The `INT` and `BIGINT` sections do not move by a tenth: their copies are unchanged.
+
+*Outcome, 2 January 2027: written, not measured, and not compiled on the laptop.*
