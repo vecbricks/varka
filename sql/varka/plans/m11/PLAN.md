@@ -3,15 +3,16 @@
 *Written 28 December 2026, while milestone 9 runs. The owner set the theme on 27 December 2026:
 `m10/SCOPE.md` item 174. The decisions in section 1 are fixed; this plan works inside them. No row
 starts, and no spike starts early, before milestones 9 and 10 close. The owner answered the
-questions of section 8 on 1 January 2027; decisions 11 to 17 say what the answers changed.*
+questions of section 8 on 1 January 2027; decisions 11 to 17 say what the answers changed. Question
+14 came after that and was answered the same day.*
 
 The rows have letters, and since 28 December 2026 the numbers 827 (A) to 852 (Z); 876 (AA) and 877
 (AB) were added on 1 January 2027. Section 5 has both. Varka was read at master `255d642d054`, and
 line numbers are of that commit. Most files named are in `sql/catalyst`, package
 `org.apache.spark.sql.catalyst.expressions.codegen` and its subpackage `varka`. jegg was read at its
-commit `2e13186`, and milestone 12's plan at commit `b0139a7e928` of its own branch; neither is in
-this tree. Milestones 9 and 10 will add nodes and move lines, so each row counts again before it
-starts.
+commit `2e13186`, which is not in this tree, and milestone 12's plan at commit `b0139a7e928`; it has
+merged since and has changed. Milestones 9 and 10 will add nodes and move lines, so each row counts
+again before it starts.
 
 Words used below:
 
@@ -73,6 +74,19 @@ default; section 8 has every answer:
 16. **A trial comes early: three nodes are described once**, and the vector code, the scalar code
     and the solver's form are made from that one description (row AA, section 3.7).
 17. **No trial of an "inventor"** that looks for new rules at night.
+
+**Decided for milestone 9 on 2 January 2027**, and assumed here:
+
+18. **Expressions slower than Spark at 128 bits stay in Varka as known losses**, on the list of the
+    never-slower gate (row 680) with their ratios; milestone 10 is to make them faster. So no row
+    here takes such an expression out, and none may count on its being gone. This plan's own gate
+    does not change: N2 compares the graph's kernel with today's and not with Spark's, so a listed
+    shape may not get slower at 128 bits either. The other gate fails a listed row that has lost
+    more than a tenth. Where the graph makes one faster, its line is corrected or goes.
+19. **The option `nanosForm` stays in the code, switched off.** Its default `PARTS` copies by
+    vectors; `SCALAR`, a plain loop for the cast of a nanosecond timestamp, lost its benchmark. Both
+    forms and their tests are carried through parts 1 and 2 as any emit option is. The form is no
+    member of a class and gets no price, and G6 does not count it.
 
 Decided later, and in no row here: whether scalar code of Varka's replaces Catalyst's code
 generation, and whether Varka is used outside Spark.
@@ -411,6 +425,11 @@ a proof for each node shows that no parent reads it (`VARKA-838.md` 3.1). *The o
    - `datediff(date_add(d, k), d)` is `k` only where `d` is not null and `date_add` cannot
      overflow. With a nullable `d` the right side is "`k`, null where `d` is null".
    - Swapping and grouping as above, for integers only, so NaN and `-0.0` do not arise.
+   - *Added on 1 January 2027.* One date split, or one division by a constant, above an `IF` in
+     place of one in each arm, where both days are in the split's range (`VARKA-840.md` 3.5). After
+     the gate: of two bounds on one value the one that its range always meets goes (`VARKA-847.md`
+     3.5). Both are kept only if they fire in K1, K3 or K4, and the first only if its measured pair
+     gains as well.
 
 **Proofs.** For each rule a file under `sql/varka/proofs` is generated: the pattern variables are
 free, the side condition is assumed, and the solver looks for an input where the outcomes differ.
@@ -430,6 +449,25 @@ then is correct too. A kernel that already has over 250 rows does not start.
 **Beside today's compiler.** An internal option, off by default, puts the graph between the
 compilers and the emitter. In tests a comparing mode builds both kernels, runs both, and compares
 their answers with each other and with Spark. Nothing old is removed before the gate.
+
+**What other engines taught** (read on 1 January 2027: the rewrite rules and cost models of DuckDB,
+DataFusion, Halide, Cranelift, Herbie, ClickHouse, Polars, Velox, Trino, StarRocks and Spark).
+
+| point | taken? |
+| :--- | :--- |
+| `year(d)` or `trunc(d, part)` against a literal as a range of days | nothing is built here. Spark does it for `year` (SPARK-62680), and the next sync brings it; the rest is decided in milestone 12 (`m12/PLAN.md` 2.12) |
+| one heavy step above an `IF` | taken: `VARKA-840.md` 3.5, part 840c |
+| a bound that always holds goes | taken: `VARKA-847.md` 3.5, part 847c |
+| a comparison that two ranges decide as TRUE or FALSE | rejected: right only without nulls, and the graph does not know that a column is never null |
+| a quotient divided again; a remainder of a small value | rejected: the one chain is a time's minute and second, where 849a's multiply by a constant takes the second division; no small value has a remainder taken. 849a counts what is left (`VARKA-849.md` 3.2) |
+| four more planted false rules | taken: three in `VARKA-838.md` 5, the one on division in `VARKA-849.md` 3.2 |
+| draws at a comparison's literal and beside it | taken: `VARKA-838.md` 5 |
+| an alarm for two constants in one class | taken: `VARKA-841.md` 3.1 |
+| a second pattern before a general swap | taken: `VARKA-838.md` 3.4 |
+| Cranelift's limits of five | rejected: our kernels are compiled once and run many times; `VARKA-844.md` 3.3 names them as a way out |
+| a dense `IN` list as a range | rejected: whether the values are dense would be part of the shape, and no list written out in K3 is |
+| Spark's repair of casts around a clock change (SPARK-63330) | nothing to build: it came with the sync of 1 January 2027 |
+| `IF` in `IF`, two comparisons as one, a `CASE` of TRUE and FALSE | rejected: `VARKA-840.md` 3.6 |
 
 **Not once per task.** Since tasks compile again (2.4), the graph's result is kept in a bounded map
 of the JVM: from the compiled rows, the options and the literal values that conditions read, to the
@@ -638,6 +676,11 @@ timed, or 300 drawn with a fixed seed if there are more, K2 and K4 first. K2 is 
 K3 come from different sources, but a fuzz shape may repeat another or be a coverage row, so 2,259
 and 1,099 are counts of entries; row S counts the distinct shapes.
 
+Six rows of K3 compare a year with 2021. Once a sync has brought SPARK-62680, Spark turns that into
+compares of the day before Varka sees it, while K3 compiles the row without Spark's optimizer. They
+are still timed, and a slower one still fails N2; a gain on them is no gain for a user, and the
+verdict says so (`sql/varka/UPSTREAM.md`, entry 13).
+
 **Go on only if all of these hold:**
 
 - **N1, answers.** No mismatch in the corpora and in seven nights of fuzzing.
@@ -787,12 +830,14 @@ other row may add a node kind. That is one more reason to start after milestones
 **AB and the close.** Row Z does not wait for AB, since no user sees it. The milestone closes after
 both.
 
-**Who builds.** A strong model plans A, J, L, Q and U, builds AA and reviews every rule. B to I and
-most of AB are mechanical and tightly checked, so a cheaper model can build them.
+**Who builds.** Agents of Claude Opus build every row (2 January 2027). The lead plans A, J, L, Q
+and U and reviews every rule. That B to I and most of AB are mechanical and tightly checked no
+longer chooses the model; it says where a review can be short.
 
 **From milestone 9**: the zone nodes with users (rows 682 to 690), the ranges of a batch (688), and
-the gate that nothing is slower than Spark (680), which N2 does not replace. **From milestone 10**:
-its queries for K4, and the aggregate's nodes, which are then kinds like the others.
+the gate that nothing is slower than Spark but the listed losses at 128 bits (680, decision 18),
+which N2 does not replace. **From milestone 10**: its queries for K4, and the aggregate's nodes,
+which are then kinds like the others.
 
 ## 7. Risks
 
@@ -825,9 +870,9 @@ its queries for K4, and the aggregate's nodes, which are then kinds like the oth
 
 ## 8. Questions for the owner
 
-Each has the recommended answer first. **The owner answered all of them on 1 January 2027.** The
-answer stands under each question. Where it is not (a), the options are left as they were written,
-and the answer says what changed.
+Each has the recommended answer first, but question 14, which says which one it was. **The owner
+answered them on 1 January 2027.** The answer stands under each question. Where it is not (a), the
+options are left as they were written, and the answer says what changed.
 
 **1. What does "no worse on compile time" mean at the gate?**
 - (a) *As N4 and N5*: the first run at most 10% longer, a repeated shape no slower, a new shape at
@@ -978,3 +1023,15 @@ planned. Item 174 of `m10/SCOPE.md` names it among the choices that one cost sho
 **Answer (1 January 2027): (a).** `decimalIntLane` stays an option. The comparisons of 3.6 on the
 narrow lane of a base plus offsets are no exception: the choice there is of a condition's lane,
 which row 839 has, and not of a value's.
+
+**14. Does Varka itself turn the comparisons with a year or a truncated date that Spark leaves into
+ranges of days?** New on 1 January 2027, from the reading of other engines. Spark merged SPARK-62680
+on the same day: its optimizer does this for `year(d) = 2021` and the four inequalities, everywhere
+in a plan. The forms it leaves would cost about 730 counted lines.
+- (a) Measure by hand first, and build it here if it gains 10% at 512 bits.
+- (b) Decide in milestone 12, with the skipping of blocks.
+- (c) Never in Varka. This was the plan's recommendation.
+
+**Answer (1 January 2027): (b).** This milestone takes Spark's rule with the next sync and builds
+nothing for these forms: no row, part or line here is theirs. What Spark covers, what is left, the
+design and its test stand in `m12/PLAN.md` 2.12, and its question 15 is the open decision.

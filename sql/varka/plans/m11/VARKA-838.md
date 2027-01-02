@@ -3,7 +3,8 @@
 *Planned on 28 December 2026. The plan stands alone: a builder needs this file, sections 3.4 and 3.5
 of `VARKA-836.md` (patterns, a rule) and the repository's `AGENTS.md` files. Row L of `PLAN.md`; the
 design is that plan's 3.3. Code was read at `3e7f493d8c8`; nothing was compiled or run but two
-solvers on small files. Tests are under `sql/catalyst/src/test`.*
+solvers on small files. Tests are under `sql/catalyst/src/test`. Changed on 1 January 2027 after a
+reading of the rewrite rules of other engines: three more planted rules, the draws at a literal.*
 
 Two parts. A rule of Varka becomes a Java value: a name, two forms, a condition, and a proof or the
 reason why there is none. A generator writes each proof from the two forms, so the rule that is
@@ -190,6 +191,13 @@ chosen because they need no new template and show each shape of proof:
 each on the int and on the long lane. The last two are made with `anyPayload`; their check reads the
 bounds from `table.side(matches.node(i))`, and the generator gives `lo` and `hi` as free constants.
 
+**Write a second pattern before a swap that applies everywhere.** A rule that should also meet its
+operands the other way round gets a second pattern, as the two sides of row 847's `drop-idle-bound`.
+A general swap adds a row for every sum of the kernel; Cranelift's authors advise against it for
+the same reason (`cranelift/codegen/src/opts/README.md:47` at 85de7f2). Row 840's four swaps are
+general, and are kept only if their count shows that they unite two rows of a kernel. If a swap goes
+there, the second pattern is what to try.
+
 ### 3.5 `VarkaRuleProofs` (test tree)
 
 For a rule with `Generated` it renders both sides: rows to records (`VarkaNodeRows.record` of row
@@ -261,6 +269,24 @@ directory that none of its lists names; add to no list. New classes are annotate
   suite asks for exactly these `expect sat` beyond the checks of point 2. 838b adds a fourth,
   *range*: `Add(x, y, FAIL) = Add(x, y, WRAP)` under the condition on `x.lo`, `x.hi` in place of
   `x.l`, `x.h`, check 3 `sat`.
+- **three false rules that other engines shipped or came near to** (a), in the same file:
+
+  | name | false rule | checks that are `sat` | an input that shows it |
+  | :--- | :--- | :--- | :--- |
+  | *null-safe* | `a = b OR (a IS NULL AND b IS NULL)` is `NullSafeEqual(a, b)` | 4 | `a` 0, `b` null: null, and not false |
+  | *lost branch* | `CondIf(p, FALSE, CondIf(q, TRUE, FALSE))` is `CondIf(q, TRUE, FALSE)` | 3 and 5 | 3: `p` declines and the right side does not read it; 5: both true: false, and not true |
+  | *moved constant* | `Compare(LT, Add(x, c, FAIL), k)` is `Compare(LT, x, Sub(k, c, WRAP))` | 3 and 5 | 3: `x` the greatest int, `c` 1; 5: `x` 0, `c` 1, `k` the least int, where `k - c` wraps |
+
+  They come from DuckDB (bc32073585), Trino (c11c2588f3a) and the neighbour of DuckDB's c2d13c1dc2.
+  The first is right at the top of a filter, where null and false both drop the row, and wrong under
+  a `NOT` and in a column. So the suites of this milestone give a condition back as an output. The
+  three planted faults above have one operation each; these have a condition above a value, two
+  conditions, and a check below a comparison. The suite's list of expected `sat` has them too.
+
+  All seven were written out by hand with every one of their checks 2 to 5 and run by
+  `dev/varka_prove.sh --solver both`, together with the rules of `VARKA-840.md` 3.4 and 3.5,
+  `VARKA-847.md` 3.5, `VARKA-849.md` 3.2 and `m12/PLAN.md` 2.12. Each check that a plan names as
+  `sat` is, and each other one is `unsat`: `66 checks, holds` under Z3 5.1.0 and under cvc5 1.4.1.
 - **"a wrapped operand keeps its check"** (b): `context.range` of `a + b`, wrapping, with both
   operands guarded to 0 .. 2e9, is all ints; so is that of its negation. The same sum on the long
   lane has its interval, a long sum of two operands guarded to 0 .. 2^62 is `Unknown`, and a widened
@@ -269,7 +295,9 @@ directory that none of its lists names; add to no list. New classes are annotate
 - **"both sides agree where the check holds"** (b): 2,000 draws a rule. `VarkaRuleDraws` puts a
   small tree in the place of each variable of the rule's left form, so the match is certain; the
   check is asked; where it holds, both sides are evaluated by `VarkaReference` on boundary values of
-  the columns, each bound of a guard and the values beside it, nulls included. It fails if the check
+  the columns, each bound of a guard and the values beside it, each literal that a comparison of the
+  tree holds and the two values beside it, nulls included. Rules on comparisons go wrong by one at
+  the literal itself (`x >= 5 AND x > 5` is not `x >= 5`). It fails if the check
   held in under 100 draws. This holds `check` to `given`, which the proof cannot see. Planted:
   `guard-null-idle` with the bounds read the wrong way round, and a context without `onIntLane`.
 
@@ -317,8 +345,8 @@ None.
 
 | part | what | counted lines | waits for | beside |
 | :--- | :--- | ---: | :--- | :--- |
-| 838a | rules as values, and their proofs | about 600 | 836c, 827e | 837 |
-| 838b | conditions on ranges, and the draws | about 560 | 838a, 829 | 837 |
+| 838a | rules as values, and their proofs | about 650 | 836c, 827e | 837 |
+| 838b | conditions on ranges, and the draws | about 580 | 838a, 829 | 837 |
 
 Question 6 of `PLAN.md` is about this row. It was answered (a) on 1 January 2027, so 3.1 stands.
 
@@ -326,7 +354,7 @@ Question 6 of `PLAN.md` is about this row. It was answered (a) on 1 January 2027
 
 - **Title:** `[VARKA-838] Keep a rewrite rule as a value that carries its proof`
 - **Branch:** `varka-838a-rules`, from master after 836c, 827e merged. **Builder:** Opus-class.
-- **Size:** `VarkaRule` 60, `VarkaPatterns` 140, `VarkaRules` and context 60, proofs 190, suite 130,
+- **Size:** `VarkaRule` 60, `VarkaPatterns` 140, `VarkaRules` and context 60, proofs 200, suite 170,
   README and plan 20. The `.smt2` files are generated.
 
 **B0.** Structure (any other answer: stop and report):
@@ -343,7 +371,7 @@ solver only; section 9 with the solvers' times.
 
 - **Title:** `[VARKA-838] Let a rule's condition ask where a value lies`
 - **Branch:** `varka-838b-conditions`, from master after 838a, 829 merged. **Builder:** Opus-class.
-- **Size:** context 110, rules 40, `ranged` 60, draws 150, suite 180, plan 20.
+- **Size:** context 110, rules 40, `ranged` 60, draws 170, suite 180, plan 20.
 
 **B0.** `git grep -n 'static Range range(VarkaNodeRows' -- '*VarkaRangeAnalysis.java'` prints one,
 and `git grep -n 'static Range onIntLane(' -- '*VarkaRangeAnalysis.java'` one.

@@ -243,7 +243,7 @@ before 837b is merged. Owner's questions of `PLAN.md`: none touches this row.
 ### 8.1 Part 837a, the build sheet
 
 - **Title:** `[VARKA-837] Run rules in rounds until nothing changes or a limit is reached`
-- **Branch:** `varka-837a-rounds`, from master after 836c merged. **Builder:** Sonnet-class.
+- **Branch:** `varka-837a-rounds`, from master after 836c merged. **Builder:** Opus-class.
 - **Size:** `Runner` 230, `RunnerSuite` 360, determinism 130, plan 15.
 
 **B0.** Structure (any other answer: stop and report):
@@ -258,7 +258,7 @@ planted half first; section 9.
 ### 8.2 Part 837b, the build sheet
 
 - **Title:** `[VARKA-837] Hold the ported graph to jegg's own runs, id by id`
-- **Branch:** `varka-837b-traces`, from master after 837a merged. **Builder:** Sonnet-class.
+- **Branch:** `varka-837b-traces`, from master after 837a merged. **Builder:** Opus-class.
 - **Size:** `JeggTraces` 190, script 60, suite 200, cases 90, plan 20.
 
 **B0.** `git -C <jegg> cat-file -t 2e13186` prints `commit`; `java -version` prints 25.
