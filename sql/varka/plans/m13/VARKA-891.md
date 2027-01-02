@@ -144,7 +144,8 @@ too, so the tables cannot fill up with leftovers.
   `time-arithmetic/hour-of-day/last-nanosecond`. **A scenario is what a test names**: each needs at
   least one test with its id in a `// spec:` comment, or a line `Checked by: open: row <n>`. A rule
   with scenarios needs no other check; a rule with neither fails.
-- **The wanted IR**, for the rows of the deep set alone (`VARKA-882.md` 3.1):
+- **The wanted IR**, for the rows of the deep set alone (section 3.1 of row 882's plan, which comes
+  after this one):
 
       ### time-arithmetic/hour-compiles-to
       `hour(t)` SHALL compile to `(narrow:INT (divc:3600000000000 col:0:long))`.
@@ -313,8 +314,8 @@ for `open: row <n>`.
 - **Before c1 starts the lines are counted again**, since batches still add rows. A part that comes
   out above 900 gives a family to the next, or is divided.
 - **e**: the rules of the families that the deep set touches, the wanted IR of its rows, and
-  `VarkaSpecIrSuite`. `VARKA-882.md` 3.1 lists the set; no code of row 882 is needed. If it passes
-  the cap, the suite and the IR go first and the families' rules second.
+  `VarkaSpecIrSuite`. Section 3.1 of row 882's plan lists the set; no code of row 882 is needed. If
+  it passes the cap, the suite and the IR go first and the families' rules second.
 
 ## 9. Outcome
 

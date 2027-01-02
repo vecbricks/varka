@@ -144,8 +144,8 @@ line; the commit is the book's.
 
 `dev/varka_emit.sh "<sql>" --links <file>` writes one JSON file for one expression. With
 `--filter`, which part 881a adds, it does so for a condition compiled by `compilePredicate`.
-Without it `VarkaEmitDump` calls `compilePartial` alone, and the 394 conditions of `coverage.json`
-would show a kernel that no filter runs.
+Without it `VarkaEmitDump` calls `compilePartial` alone, and the 430 conditions of `coverage.json`
+(2 January 2027) would show a kernel that no filter runs.
 
     { "sql", "catalyst": [...], "nodes": [ {"line": 2, "text": "divc:3600000000000",
         "sql": [{"from": 0, "to": 7, "own": true}], "emitted_by": [{"file", "line", "count"}] } ],
