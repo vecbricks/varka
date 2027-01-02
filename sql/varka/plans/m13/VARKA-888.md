@@ -99,6 +99,7 @@ No kernel, no spec, no op count. Row 895 stays open if it is open, and the miles
 |---|---|---|
 | `dev/varka_book.py`: `goals` | a | 3.1 |
 | `sql/varka/plans/m13/POST.md`, `POST_SHORT.md`, figures | b | 3.3 |
+| `dev/varka_book_ask.py`: `--page`, with its self-test | b | 5, point 3 |
 | `PLAN.md` section 6; `sql/varka/plans/README.md`; `CHANGELOG.md`; `README.md`; `docs/sql-varka.md`; `m10/SCOPE.md`; `sql/varka/skills/`; `dev/varka_ops/README.md` | c | 3.1, 3.2, 3.4 |
 
 ## 5. Tests, and what each is for
@@ -107,8 +108,14 @@ No kernel, no spec, no op count. Row 895 stays open if it is open, and the miles
    without a link up, one share under the number: each fails with the page's name. An empty set of
    expressions fails.
 2. `goals` in the docs job from 888a on, so that G1 and G2 hold after the close too.
-3. The post, read by a model through `varka_book_ask.py` (`VARKA-887.md` 3.4), since an agent of
-   this project knows Varka: what is it about, what can I do with it? And `varka_quote_check.py`.
+3. The post, read by a model through `varka_book_ask.py --page <file>`, since an agent of this
+   project knows Varka. This way of the tool is new in 888b: `VARKA-887.md` 3.4 lets it answer over
+   the built book alone, and the post is not in it. It sends the text of that one file with the
+   question, gives no other tool, and keeps the limit of calls and the record of each; its
+   self-test shows that a second file is refused. **The key of row 887 is kept until this is
+   done**, and then deleted. If the owner gives no key (`VARKA-887.md` 10, question 2), one of the
+   readers of row 887 answers the two questions instead. The questions: what is it about, what can
+   I do with it? And `varka_quote_check.py`.
 4. 3.2, step 5, by hand, on the public address.
 5. In c: `dev/varka_plan_rows.py check m13`; every row of the table is done, moved or named as
    open; no file but records names milestone 13 as the one in flight.
@@ -143,7 +150,7 @@ form and its index; (4) which rows of the table are still open.
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
 | a | `[VARKA-888] Check that the book leads from a query to its instructions`; `varka-888a-goals`, from `master` | 250 |
-| b | `[VARKA-888] Tell how a reader gets from hour(t) to one instruction`; `varka-888b-post`, from `master` after 887c merged | 350 |
+| b | `[VARKA-888] Tell how a reader gets from hour(t) to one instruction`; `varka-888b-post`, from `master` after 887c merged | 390 |
 | c | `[VARKA-888] Close milestone 13: results, changelog, the public book`; `varka-888c-close`, from `master` after 888b and 894c merged | 350 |
 
 ## 9. Outcome

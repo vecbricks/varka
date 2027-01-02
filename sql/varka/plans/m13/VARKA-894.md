@@ -103,12 +103,16 @@ whether a library is opened by name at run time, which `ldd` does not see; 5.4 f
   manager, a program to fetch something. `SERVICE/executables.txt` lists every file with the
   executable bit, and the build fails if the image has another one.
 - It names the commit, and is built by `.github/workflows/varka-playground.yml`, by hand, on a push
-  (section 8) and each Monday, when it takes the newest digest of the base's tag for the same
-  commit and prints it, so that the base's fixes come in. **The image is not pushed or uploaded**:
-  it holds the JDK's files and capstone, which have licences of their own. The workflow uploads the
-  jars alone, of Spark, of its dependencies and of the attacks, and prints their SHA-256. From
-  these and the same commit anybody can build both images with Docker and without sbt, and row 895
-  does.
+  (section 8) and each Monday. **On Monday it builds from the newest digest of the base's tag**,
+  without Docker's cache, so that Ubuntu's packages are fresh too, runs the attacks, and prints the
+  digest. That alone changes nothing on row 895's machine, which builds from the digest in the
+  commit. So, if all attacks end as expected and the digest is another one, **a pull request raises
+  it in the `Dockerfile`**, and the machine's next weekly images are built from that commit. The
+  workflow has no right to write; the person who keeps the service has the pull request made. **The
+  image is not pushed or uploaded**: it holds the JDK's files and capstone, which have licences of
+  their own. The workflow uploads the jars alone, of Spark, of its dependencies and of the attacks,
+  and prints their SHA-256. From these and the same commit anybody can build both images with
+  Docker and without sbt, and row 895 does.
 
 ### 3.4 The sandbox, without any gate
 
@@ -168,10 +172,10 @@ allowed. Everything else is 404.
   flight**, since ten of 20 seconds each minute would keep three sandboxes busy. In flight is from
   the queue until the sandbox is gone, also if the visitor hangs up before. A second one gets
   "busy" and is not queued. A queue of 8, and 30 seconds in it at most. A cap of requests a day,
-  kept in a small file, so that a restart does not empty it. *No cap here stands for money*: the
-  machine has a fixed price, and its traffic is capped by row 895. The table of addresses holds
-  100,000, as a keyed hash whose key is made new each day; if it is full, a new address waits until
-  there is room.
+  1,000 at first (prediction 3 of 6.1), counted in a small file, so that a restart does not empty
+  it. *No cap here stands for money*: the machine has a fixed price, and its traffic is capped by
+  row 895. The table of addresses holds 100,000, as a keyed hash whose key is made new each day; if
+  it is full, a new address waits until there is room.
 - **Kept answers**: by text, filter, nulls, zone and commit, for **one hour** and 256 MB at most,
   in memory. The hour is for section 2, point 6. `failed` and `stopped` are not kept. They cost
   nothing, but count for the address.
@@ -311,7 +315,10 @@ On a runner, 100 questions, 20 of them twice: seconds to ready, seconds of an an
 by the container's own count (`memory.peak`), size of an answer; the image's size. Also the answers
 a minute with one, two and four sandboxes ready. The limits of 3.4 are then set: the time to three
 times the slowest honest answer, but 20 seconds at most; the memory to the peak and a half. And
-bytes sent for an answer, for row 895's cap on traffic.
+bytes sent for an answer, for row 895's cap on traffic. **The cap of requests a day is set from
+these**, in `limits.json` by part d: 1,000, or less if 31 such days of answers of the mean size
+would send more than half of the traffic that the cheaper offer includes. So the day's cap is
+reached before the month's.
 
 **The two offers.** Two machines **at a fixed price a month**, from the public price pages of two
 providers, with the date: cores and memory for two sandboxes ready, the price, the CPU and whether
@@ -356,7 +363,7 @@ Docker's pages on seccomp and AppArmor, read on 1 January 2027; (5) the owner's 
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
 | a1 | `[VARKA-894] Answer one question in a sandbox that is then thrown away`; `varka-894a1-sandbox`, from `master` | 750 |
-| a2 | `[VARKA-894] Attack each wall of the sandbox, with it and without it`; `varka-894a2-attacks`, from `master` after 894a1 merged | 700 |
+| a2 | `[VARKA-894] Attack each wall of the sandbox, with it and without it`; `varka-894a2-attacks`, from `master` after 894a1 merged | 720 |
 | b | `[VARKA-894] Limit and count the questions before they reach a sandbox`; `varka-894b-front`, from `master` after 894a2 merged | 850 |
 | c | `[VARKA-894] Let the book ask the service, or say that it is off`; `varka-894c-page`, from `master` after 894b merged | 450 |
 | d | `[VARKA-894] Measure a question's cost and fix what the review found`; `varka-894d-review`, from `master` after 894c merged | 400 |

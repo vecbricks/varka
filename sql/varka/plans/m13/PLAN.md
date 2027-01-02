@@ -309,7 +309,8 @@ one to rely on, since a compiler and a JVM have faults.
   an expression with a tag in it is shown and not run. The page's content policy allows no other
   script.
 - The image is built by a public workflow from a commit, has no tool that the job does not need,
-  and is built again each week for the fixes of others.
+  and is built again each week for the fixes of others. The base image is named by digest, so each
+  week the digest is raised too (`VARKA-894.md` 3.3).
 
 **Limits** (first values, to be set by row O's measurement):
 
@@ -320,7 +321,7 @@ one to rely on, since a compiler and a JVM have faults.
 | answer | 1 MB | the part that fits, and a note |
 | at once | a fixed count of sandboxes, a short queue behind | "busy, try again in a minute" |
 | one address | one question in flight, 10 requests a minute, 100 a day | "busy", or when it may go on |
-| a day | a cap on requests | "off until tomorrow" |
+| a day | 1,000 requests; part 894d sets it from the bytes of an answer (`VARKA-894.md` 6) | "off until tomorrow" |
 | a month | a cap on traffic, held by the machine itself | "off" |
 
 **The hot loop.** C2 compiles a kernel only after it has run warm, so the tool runs it over its own
@@ -360,7 +361,8 @@ follows from the sandboxes that wait ready, since a warm JVM of 1 GB waits wheth
 not. *No sum is given here*: row O brings the measured seconds and memory of a request, and with
 them the offers of two providers. The owner of the project pays, or says who does.
 
-**Open, for the owner, before row P starts:**
+**Open, for the owner. The first six before row P starts; the seventh is made from row P's own
+report, before its last part:**
 
 1. Which provider, and in whose name the account is.
 2. The price a month of the machine, which is fixed, and who pays.
@@ -396,7 +398,7 @@ numbers are:
 | M | 892 | The trial of G8: a new expression and a new lowering, spec first | D, L | medium |
 | N | 893 | The links of 2.3: from a node to its SQL and to the line that emits it, and Spark's forms beside Varka's | A, milestone 11 | large |
 | O | 894 | **The service of 2.8, built and attacked, and open to nobody.** The front with its queue, limits and kept answers; the sandbox image; the page's field and what it says when the service is off; a test for each limit and each wall, with an input made to break it, a function named by `IDENTIFIER` and a request that tries to switch the gates off among them; the seconds and the memory of a request; a security review by somebody who did not build it; two offers of a machine at a fixed price, with the measured load. It runs on the builder's machine and on GitHub's runners, so it needs no account | G | large |
-| P | 895 | **The service opened.** The account, the caps, the address, the log's rules, the abuse address and the person who keeps it, as the owner chose them. **Row O's tests of the walls and limits run again on the provider**, since the sandbox, the kernel, Docker and the network are the provider's there; both caps, on requests a day and on traffic a month, are tried with a low value; the security review reads the provider's settings. Then a week for invited readers, then the public; the switch tried in both ways | O; the owner's seven choices of 2.8; its last parts: I | medium |
+| P | 895 | **The service opened.** The account, the caps, the address, the log's rules, the abuse address and the person who keeps it, as the owner chose them. **Row O's tests of the walls and limits run again on the provider**, since the sandbox, the kernel, Docker and the network are the provider's there; both caps, on requests a day and on traffic a month, are tried with a low value; the security review reads the provider's settings. Then a week for invited readers, then the public; the switch tried in both ways | O; the owner's choices 1 to 6 of 2.8, and for its last part the seventh; its last parts: I | medium |
 
 <!-- varka-task-table -->
 
@@ -416,15 +418,15 @@ on 1 January 2027; no part is over 1,000. Which row shows which goal is the tabl
 | F 885 | 4 | 2,150 | 882c, 883b, 884a, 887a |
 | G 886 | 3 | 2,500 | 889b, 893c |
 | H 887 | 3 | 1,350 | part a: the close of milestone 11; parts b and c: 883, 884, 885, 889, 890, 892d |
-| I 888 | 3 | 950 | 887c, 894c; part a only 883b, 884c, 885c |
+| I 888 | 3 | 990 | 887c, 894c; part a only 883b, 884c, 885c |
 | J 889 | 3 | 1,870 | 882c, 893c |
 | K 890 | 4 | 3,100 | 881b, 882a, 889b |
-| L 891 | 8 | 6,500 | 880; milestone 11; row 653, parts B and E |
+| L 891 | 10 | 6,920 | 880; milestone 11; row 653, parts B and E |
 | M 892 | 4 | 1,700 | 883a, 891e; 892a also the owner's word on G8 |
 | N 893 | 3 | 2,100 | 880; milestone 11; part c: 881a |
-| O 894 | 5 | 3,150 | 886c; parts a1 and a2 only 886b |
-| P 895 | 4 | 1,150 | 894d, the owner's seven choices and the proxy; parts b and d: 888 |
-| **all** | **60** | **36,300** | |
+| O 894 | 5 | 3,170 | 886c; parts a1 and a2 only 886b |
+| P 895 | 4 | 1,190 | 894d, the owner's choices 1 to 6 and the proxy; parts b and d: 888; part d: the seventh choice |
+| **all** | **62** | **36,820** | |
 
 ## 4. Risks
 
@@ -500,8 +502,8 @@ Asked on 1 January 2027; each plan assumes the recommended answer until the owne
 | May G8 say "seen to fail" in two ways? | 892, 10.1 | 892a | yes: a rule that already holds gets a planted fault |
 | Does every later change go spec first? | 892, 10.2 | 892d closes | only one that adds or changes a promise |
 | Who are the three readers? | 887, 10.1 | a month before 887b | three people whom the owner knows from Spark |
-| Whose key pays for the questions to a model, and up to what? | 887, 10.2 | 887b | a new key for this alone, with a limit, deleted afterwards |
+| Whose key pays for the questions to a model, and up to what? | 887, 10.2 | 887b | a new key for this alone, with a limit, deleted when 888b has used it |
 | Is a plain container enough? | 894, 10.1 | 894d | no: one more wall, gVisor, if the owner agrees to it |
 | Who reviews the security? | 894, 10.2 | 894d, 895a | a fresh agent, then a person |
-| The seven choices of 2.8 | 895, 10 | 895a | there, one by one |
+| The seven choices of 2.8 | 895, 10 | 895a; the last, the day, 895d | there, one by one |
 | May the machine run nginx and certbot? | 895, 10.8 | 895a | yes, both, from Ubuntu's packages |
