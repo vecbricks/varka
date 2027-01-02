@@ -23,7 +23,7 @@ other way round, with the short names of months and days. Then the column: lengt
 nulls, and rows that overwrite each other. Each part is compared with a slow calculation by strings.
 Patterns, texts and values are drawn with a fixed seed.
 
-    python3 text-pattern-check.py [patterns, 2000]
+    python3 VARKA-904-text-pattern-check.py [patterns, 2000]
 """
 
 import random

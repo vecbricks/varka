@@ -43,7 +43,7 @@ or section 9 says why not.
 9. **The constants were tried in Python**, the same as for reading: 10,010 patterns with 50 values
    each, and 10,000 more with the name of a month, of a day, or both: 0 differences in 1,000,500
    texts. Faults planted in it were found, a day of the week off by one and a name written over a
-   digit among them (`results/text-pattern-check.txt`).
+   digit among them (`results/VARKA-904-text-pattern-check.txt`).
 
 ## 3. The design
 

@@ -55,7 +55,7 @@ section 9 says why not.
 9. **The arithmetic was tried in Python**, 400,000 texts each for a time and for a date with a time,
    half of them with bytes changed, a quarter of the second with a `Z` and a quarter with `+00:00`:
    0 differences, 198,555 and 186,304 accepted. Faults planted in it were found
-   (`results/number-text-check.txt`, made by the script beside it).
+   (`results/VARKA-900-number-text-check.txt`, made by the script beside it).
 10. **The library** has the layout with seconds in its experiment alone (`ParseForms`, `time` true).
     It has no fraction and no time without a date.
 

@@ -44,7 +44,7 @@ why not.
    200,000 texts each, half of them with bytes changed, and as many again that are rounded, often at
    the middle or one unit beside it: 0 differences. Rounding past `2^53` and a bound tested before
    the rounding were planted, and found. With the bound taken out, the check that a product is below
-   `10^18` fails (`results/number-text-check.txt`).
+   `10^18` fails (`results/VARKA-900-number-text-check.txt`).
 
 ## 3. The design
 

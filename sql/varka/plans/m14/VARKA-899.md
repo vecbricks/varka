@@ -167,7 +167,7 @@ front of the calculation come two steps, each a blend by a mask:
 
 What comes out is tested as every text of ten bytes, so nothing else needs to be known about it.
 Tried in Python on 400,000 texts, half of them changed: 0 differences, 247,502 accepted
-(`results/number-text-check.txt`). The library gets it in L2, inside `parseShortEpochDay`, a method
+(`results/VARKA-900-number-text-check.txt`). The library gets it in L2, inside `parseShortEpochDay`, a method
 beside `parseEpochDay` with the same arguments. 899b times it and builds it, or leaves it out, by
 rule 4 of section 6.
 

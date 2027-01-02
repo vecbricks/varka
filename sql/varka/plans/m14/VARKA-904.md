@@ -49,7 +49,7 @@ with Spark's answers in the modes they have; the algorithm was merged in vechron
    fields in any order, each there or not, no digit between them, and 100 texts for each, some with
    changed bytes, with days and months past their ends, or 256 bytes too long: 0 differences in
    1,001,000, and 397,214 accepted. One calculation ran them all, with at most 7 moves. Of 19 faults
-   planted in the script 8 touch reading, and each was found (`results/text-pattern-check.txt`).
+   planted in the script 8 touch reading, and each was found (`results/VARKA-904-text-pattern-check.txt`).
 8. **The library has nothing of this.** Its experiment has two fixed layouts.
 
 ## 3. The design

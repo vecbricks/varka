@@ -1,5 +1,5 @@
 # The arithmetic of the kernels of VARKA-904 to VARKA-907, checked in Python
-# Command: python3 results/text-pattern-check.py 10000   (1 January 2027, fixed seed, 45 s)
+# Command: python3 results/VARKA-904-text-pattern-check.py 10000   (1 January 2027, fixed seed, 45 s)
 # 10 fixed patterns and 10,000 drawn ones, 100 texts and 50 values for each, and 10,000 more with
 # the short name of a month, of a day, or both, for writing. 'accepted' counts the texts that have
 # every digit in its place and a real date and time. A difference is another value or text than the
