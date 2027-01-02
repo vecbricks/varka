@@ -400,22 +400,27 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
       sizes: Seq[Int],
       kind: Int => String = _ => "arrow",
       exprs: Seq[NamedExpression] = project(Alias(DateAdd(attrD, Literal(3)), "add")()),
-      blockBytes: Int = VarkaBlockRowWriter.BLOCK_BYTES)(
+      blockBytes: Int = VarkaBlockRowWriter.BLOCK_BYTES,
+      freedByTask: Boolean = false)(
       body: (Iterator[InternalRow], () => Long) => Unit): Unit = {
     val starts = sizes.scanLeft(0)(_ + _)
     val specs = sizes.zipWithIndex.map { case (n, i) =>
       BatchSpec(kind(i), Seq((starts(i) until starts(i) + n).map(Int.box)))
     }
-    withRowsOf(specs, Seq(attrD), exprs, blockBytes)(body)
+    withRowsOf(specs, Seq(attrD), exprs, blockBytes, freedByTask = freedByTask)(body)
   }
 
-  /** [[withRows]] for batches of the columns `input`, counting the kernels' in `varkaBatches`. */
+  /**
+   * [[withRows]] for batches of the columns `input`, counting the kernels' in `varkaBatches`.
+   * `freedByTask` frees them as a scan does, when the task ends, rather than after `body`.
+   */
   private def withRowsOf(
       specs: Seq[BatchSpec],
       input: Seq[Attribute],
       exprs: Seq[NamedExpression],
       blockBytes: Int,
-      varkaBatches: SQLMetric = SQLMetrics.createMetric(sparkContext, "varkaBatches"))(
+      varkaBatches: SQLMetric = SQLMetrics.createMetric(sparkContext, "varkaBatches"),
+      freedByTask: Boolean = false)(
       body: (Iterator[InternalRow], () => Long) => Unit): Unit = {
     val initial = ArrowUtils.rootAllocator.getAllocatedMemory
     val allocator = ArrowUtils.rootAllocator.newChildAllocator("varka-test", 0, Long.MaxValue)
@@ -423,6 +428,9 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
     TaskContext.setTaskContext(context)
     try {
       val inputs = specs.map(VarkaColumnarToRowExecSuite.buildBatch(_, input, allocator))
+      if (freedByTask) {
+        context.addTaskCompletionListener[Unit](_ => inputs.foreach(_.close()))
+      }
       val baseline = ArrowUtils.rootAllocator.getAllocatedMemory
       val factory = new VarkaColumnarToRowEvaluatorFactory(
         exprs,
@@ -481,14 +489,15 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
   }
 
   test("read on after its task, a kernel batch fails and a new batch takes the row path") {
-    // A block of 2048 rows either way: 16 bytes a row, and 24 with the plain column, whose buffer
-    // the scan frees at the end of the task.
+    // A block of 2048 rows either way: 16 bytes a row, and 24 with the plain column. One batch is
+    // freed with the task, as a scan's is; of two, the second is still read after it.
     for {
       sizes <- Seq(Seq(5000), Seq(2048, 3000))
       (exprs, blockBytes) <- Seq(
         (project(added), 16 * 2048), (project(added, plain), 24 * 2048))
     } {
-      withRows(sizes, exprs = exprs, blockBytes = blockBytes) { (rows, kernelMemory) =>
+      val freedByTask = sizes.size == 1
+      withRows(sizes, _ => "arrow", exprs, blockBytes, freedByTask) { (rows, kernelMemory) =>
         assert(rows.next().getInt(0) === 3)
         TaskContext.get().markTaskCompleted(None)
         (1 until 2048).foreach(i => assert(rows.next().getInt(0) === i + 3))

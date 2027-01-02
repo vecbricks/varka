@@ -145,8 +145,8 @@ final class VarkaBlockRowWriter {
 
   /**
    * Whether field {@code f} can be read from {@code column}, a column of an input batch of
-   * {@code rows} rows. No kernel reads such a column, so nothing else has looked at it: it can be
-   * off Arrow, or in another vector than the one a kernel writes the type to.
+   * {@code rows} rows. A kernel need not read such a column, and then nothing else has looked at
+   * it: it can be off Arrow, or in another vector than the one a kernel writes the type to.
    */
   boolean reads(int f, ColumnVector column, int rows) {
     return column instanceof ArrowColumnVector arrow

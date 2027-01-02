@@ -151,7 +151,7 @@ more that B gets from the same shapes.
 - `CR` returns one iterator that holds the batch, the block and the position, in place of the five.
   It releases a batch when its last row has been *written*; the task listener still closes the rest.
   The mixed projection and the fallback keep their projections and use the same flat iterator
-  (since row 914, section 11, a mixed projection only where an entry is evaluated at the row).
+  (since row 914 the writer serves mixed projections too, but for those section 11 names).
 - **A row lives until the next `next()`**, as today; a consumer that keeps one copies it. So only
   `next()` fills the block, never `hasNext()`, which a consumer may call while it reads the last
   row.
@@ -231,7 +231,8 @@ on record. `VarkaThroughputBenchmark`'s row-consumer sections on one CPU model, 
 
 ## 8. Sequencing
 
-Part R1 is row 871; parts R2 and R3 are row 872. This file is the plan of both.
+Part R1 is row 871; parts R2 and R3 are row 872; the writer for plain columns is row 914. This file
+is the plan of the three.
 
 1. The slow projections go on `never-slower.tsv` with R1's row as their owner, so that the gate can
    fail on a new loser meanwhile (`VARKA-680.md` 3.3). They have one cause and need one row.
@@ -291,7 +292,9 @@ the projection's order, need no merge either; no run has timed those.
 - **Its memory.** The scan owns the vector and frees it at the end of the task, which waits for
   `VarkaBatchLedger.whileOpen`; the writer fills blocks only inside it. The next input batch is
   asked for only once the last row of this one is written.
-- **What keeps the merge.** An entry evaluated at the row, a string, a nanosecond timestamp.
+- **What keeps the merge.** An entry evaluated at the row, a string, a nanosecond timestamp, and a
+  plain decimal from any scan but Spark's Arrow cache. Spark raises on a value out of the decimal's
+  range when it reads such a scan's row, and the writer copies the bytes unchecked.
 
 **Predictions, registered before the run.** On the EPYC 7763 at 256 bits:
 

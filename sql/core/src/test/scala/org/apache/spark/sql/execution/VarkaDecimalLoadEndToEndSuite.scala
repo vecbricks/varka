@@ -17,16 +17,16 @@
 
 package org.apache.spark.sql.execution
 
-import org.apache.arrow.vector.DecimalVector
+import org.apache.arrow.vector.{DateDayVector, DecimalVector}
 import org.apache.arrow.vector.types.pojo.{ArrowType, Field, FieldType}
 
 import org.apache.spark.{Partition, SparkThrowable, TaskContext}
 import org.apache.spark.rdd.RDD
 import org.apache.spark.sql.QueryTest
 import org.apache.spark.sql.catalyst.InternalRow
-import org.apache.spark.sql.catalyst.expressions.{Alias, Attribute, AttributeReference, LessThan,
-  Literal}
-import org.apache.spark.sql.types.{Decimal, DecimalType}
+import org.apache.spark.sql.catalyst.expressions.{Alias, Attribute, AttributeReference, DateAdd,
+  LessThan, Literal, NamedExpression}
+import org.apache.spark.sql.types.{DateType, Decimal, DecimalType}
 import org.apache.spark.sql.util.ArrowUtils
 import org.apache.spark.sql.vectorized.{ArrowColumnVector, ColumnarBatch}
 
@@ -68,7 +68,9 @@ class VarkaDecimalLoadEndToEndSuite extends QueryTest with VarkaSharedSessions {
 
   private def answer(node: => SparkPlan): String =
     try {
-      node.executeCollect().map(r => if (r.isNullAt(0)) "null" else r.getBoolean(0).toString)
+      val plan = node
+      val first = plan.output.head.dataType
+      plan.executeCollect().map(r => if (r.isNullAt(0)) "null" else r.get(0, first).toString)
         .mkString(",")
     } catch {
       case e: Exception =>
@@ -77,15 +79,18 @@ class VarkaDecimalLoadEndToEndSuite extends QueryTest with VarkaSharedSessions {
         }.getOrElse(throw e)
     }
 
+  private val lessThan =
+    Seq(Alias(LessThan(DecimalAttr, Literal(Decimal(500L, Precision, Scale), DecimalAttr.dataType)),
+      "r")())
+
   /**
    * Vanilla's answer and Varka's over `child`, and the batches Varka's kernel served, which a
    * task that raises does not report.
    */
-  private def bothAnswers(newChild: => DecimalBatchPlan): (String, String, Long) = {
+  private def bothAnswers(
+      newChild: => DecimalBatchPlan,
+      projectList: Seq[NamedExpression] = lessThan): (String, String, Long) = {
     // A plan node takes its session when it is built, so each session builds its own child.
-    val d = DecimalAttr
-    val projectList =
-      Seq(Alias(LessThan(d, Literal(Decimal(500L, Precision, Scale), d.dataType)), "r")())
     val vanilla = spark.withActive(answer(CollapseCodegenStages().apply(
       ProjectExec(projectList, ColumnarToRowExec(newChild)))))
     val node = varkaSpark.withActive(VarkaColumnarToRowExec(projectList, newChild))
@@ -119,6 +124,20 @@ class VarkaDecimalLoadEndToEndSuite extends QueryTest with VarkaSharedSessions {
     }
   }
 
+  test("a plain decimal beside a computed date: a bad slot raises as vanilla's read does") {
+    val entries = Seq(DecimalAttr, Alias(DateAdd(DateAttr, Literal(3)), "v2")())
+    val good = column(nulls = true)
+    val (vanilla, varka, batches) = bothAnswers(DecimalBatchPlan(good, 128, Scale), entries)
+    assert(varka === vanilla)
+    assertServed(batches, "the date's kernel")
+    for (slot <- Seq(slotOf(1000000000L), Slot(5L, 1L))) {
+      val planted = good.updated(0, Some(slot))
+      val (vanillaBad, varkaBad, _) = bothAnswers(DecimalBatchPlan(planted, 128, Scale), entries)
+      assert(vanillaBad.startsWith("NUMERIC_VALUE_OUT_OF_RANGE"), s"$slot: $vanillaBad")
+      assert(varkaBad === vanillaBad, s"$slot")
+    }
+  }
+
   test("a field declared 64 bits wide or at another scale is not read by the kernel, and the " +
       "row path answers as vanilla does") {
     // Small values, so that the read at scale 1 rescaled to scale 2 fits and vanilla answers.
@@ -134,23 +153,26 @@ class VarkaDecimalLoadEndToEndSuite extends QueryTest with VarkaSharedSessions {
 
 private object VarkaDecimalLoadEndToEndSuite {
 
-  /** The one column every plan node of the suite outputs, so both sessions' plans share it. */
+  /** The decimal every plan node of the suite outputs, so both sessions' plans share it. */
   val DecimalAttr: AttributeReference = AttributeReference("d", DecimalType(9, 2))()
+
+  /** A date beside it, the row's number, which a kernel can read where the decimal is plain. */
+  val DateAttr: AttributeReference = AttributeReference("day", DateType)()
 
   /** One slot as Arrow holds it: the low word, then the high word. */
   case class Slot(lo: Long, hi: Long)
 
   /**
-   * A columnar leaf that is not the Arrow cache: one batch of one `DECIMAL(9, 2)` column whose
-   * Arrow field is `Decimal(9, fieldScale, bitWidth)`, its slots written word by word, a `None`
-   * row null with zero bytes and a row of `nullRows` null over the slot it holds.
+   * A columnar leaf that is not the Arrow cache: one batch of a `DECIMAL(9, 2)` column and a date.
+   * The decimal's Arrow field is `Decimal(9, fieldScale, bitWidth)`, its slots written word by
+   * word, a `None` row null with zero bytes and a row of `nullRows` null over the slot it holds.
    */
   case class DecimalBatchPlan(
       slots: Seq[Option[Slot]],
       bitWidth: Int,
       fieldScale: Int,
       nullRows: Set[Int] = Set.empty) extends LeafExecNode {
-    override val output: Seq[Attribute] = Seq(DecimalAttr)
+    override val output: Seq[Attribute] = Seq(DecimalAttr, DateAttr)
     override def supportsColumnar: Boolean = true
     override protected def doExecute(): RDD[InternalRow] =
       throw new UnsupportedOperationException("columnar only")
@@ -174,7 +196,12 @@ private object VarkaDecimalLoadEndToEndSuite {
             case (None, i) => vector.setNull(i)
           }
           vector.setValueCount(rows.length)
-          val batch = new ColumnarBatch(Array(new ArrowColumnVector(vector)), rows.length)
+          val days = new DateDayVector("day", allocator)
+          days.allocateNew(rows.length)
+          rows.indices.foreach(i => days.set(i, i))
+          days.setValueCount(rows.length)
+          val batch = new ColumnarBatch(
+            Array(new ArrowColumnVector(vector), new ArrowColumnVector(days)), rows.length)
           context.addTaskCompletionListener[Unit] { _ =>
             batch.close()
             allocator.close()
