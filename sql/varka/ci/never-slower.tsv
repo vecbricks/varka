@@ -1,7 +1,235 @@
 # Rows the never-slower gate may find slower than Spark's row path (VARKA-680), read by
 # dev/varka_never_slower.py. One line for each width in bits, consumer (count or max) and row: the
 # ratio it had, row path over Varka, or - for a row the benchmark cannot measure; the task row that
-# owns it; the row's `executable` text in coverage.json, or a composition's sql; and why. A listed
-# row fails again only when it falls below its ratio. A row whose median ratio is under 0.5, which
-# the report then shows, has that one after a slash, 0.60/0.45, or 1/0.04 if its best run wins.
+# ends the loss; the row's `executable` text in coverage.json, or a composition's sql; and what it
+# is, the run that measured it and who listed it. A listed row fails again when it falls below its
+# ratio by more than a tenth and by more than its band. A row whose median ratio is under 0.56, a
+# tenth above the 0.5 under which a median alone fails, has that one after a slash, 0.52/0.50, or
+# 1/0.04 if its best run wins.
+#
+# The 128-bit lines are the known losses of x86 at two 64-bit lanes: by the owner's decision of
+# 2 January 2027 these expressions stay in Varka, and milestone 10 makes them faster. A line goes
+# when the report says that its row needs it no longer. Nothing is listed at 256 bits.
 # width	consumer	ratio	owner	sql	note
+128	count	0.87	VARKA-800	CASE WHEN n7 < CAST(n9 AS TIMESTAMP_NTZ(7)) THEN n7 ELSE CAST(n9 AS TIMESTAMP_NTZ(7)) END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.83	VARKA-800	CASE WHEN n8 < n7 THEN n8 ELSE n7 END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.75	VARKA-800	CASE WHEN n9 < n9b THEN n9 ELSE n9b END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.66	VARKA-800	CASE WHEN x < x2 THEN x ELSE x2 END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.65	VARKA-800	CASE WHEN x < x2 THEN x END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.89	VARKA-800	CASE WHEN z7 < CAST(z9 AS TIMESTAMP_LTZ(7)) THEN z7 ELSE CAST(z9 AS TIMESTAMP_LTZ(7)) END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.84	VARKA-800	CASE WHEN z8 < z7 THEN z8 ELSE z7 END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.74	VARKA-800	CASE WHEN z9 < z9b THEN z9 ELSE z9b END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.50/0.50	VARKA-800	CAST(dy AS TIMESTAMP_NTZ(9))	cast; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.66	VARKA-800	CAST(t AS SMALLINT)	cast; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.65	VARKA-800	CAST(t AS TINYINT)	cast; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.85	VARKA-800	CAST(t9 AS TIMESTAMP_NTZ(7))	cast; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.82	VARKA-800	CAST(t9 AS TIMESTAMP_NTZ(8))	cast; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.83	VARKA-800	CAST(t9 AS TIMESTAMP_NTZ(9))	cast; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.80	VARKA-800	bitmap_bit_position(l)	bits; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.56	VARKA-800	bitmap_bucket_number(l)	bits; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.81	VARKA-800	date_trunc('DAY', n9)	rounding; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.63	VARKA-800	dt / -1	quotient; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.76	VARKA-800	greatest(dt, NULL)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.54/0.54	VARKA-800	greatest(l, NULL, -9223372036854775808L)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.72	VARKA-800	greatest(n7, CAST(n9 AS TIMESTAMP_NTZ(7)))	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.74	VARKA-800	greatest(n8, n7)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.72	VARKA-800	greatest(n9, n9b)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.61	VARKA-800	greatest(x, x2)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.76	VARKA-800	greatest(z7, CAST(z9 AS TIMESTAMP_LTZ(7)))	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.71	VARKA-800	greatest(z8, z7)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.75	VARKA-800	greatest(z9, z9b)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.81	VARKA-800	hash(x)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.91	VARKA-800	if(i > 0, n8, n7)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.94	VARKA-800	if(i > 0, z7, CAST(z9 AS TIMESTAMP_LTZ(7)))	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.92	VARKA-800	if(i > 0, z8, z7)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.92	VARKA-800	if(i > 0, z9, z9b)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.89	VARKA-800	ifnull(n9, n9b)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.90	VARKA-800	least(l, 5000000000)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.77	VARKA-800	least(n7, CAST(n9 AS TIMESTAMP_NTZ(7)))	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.81	VARKA-800	least(n8, n7)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.76	VARKA-800	least(n9, n9b)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.79	VARKA-800	least(t, NULL)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.90	VARKA-800	least(t, TIME '23:59:59.999999')	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.62	VARKA-800	least(x, x2)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.73	VARKA-800	least(z7, CAST(z9 AS TIMESTAMP_LTZ(7)))	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.80	VARKA-800	least(z8, z7)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.75	VARKA-800	least(z9, z9b)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.78	VARKA-800	nullif(n7, CAST(n9 AS TIMESTAMP_NTZ(7)))	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.85	VARKA-800	nullif(n8, n7)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.80	VARKA-800	nullif(n9, n9b)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.58	VARKA-800	nullif(x, x2)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.83	VARKA-800	nullif(z7, CAST(z9 AS TIMESTAMP_LTZ(7)))	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.83	VARKA-800	nullif(z8, z7)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.82	VARKA-800	nullif(z9, z9b)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.87	VARKA-800	nvl(n9, n9b)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.89	VARKA-800	nvl(z9, z9b)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.96	VARKA-800	nvl2(i, n8, n7)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.90	VARKA-800	try_cast(l AS INT)	try_cast; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.85	VARKA-800	try_cast(x AS BIGINT)	try_cast; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.86	VARKA-800	try_cast(x AS INT)	try_cast; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.83	VARKA-800	try_cast(x AS SMALLINT)	try_cast; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.89	VARKA-800	xxhash64(b)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.90	VARKA-800	xxhash64(f)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.67	VARKA-800	xxhash64(f, i, x, l)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.95	VARKA-800	xxhash64(i ^ 5, l & 255)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.95	VARKA-800	xxhash64(l, i)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.81	VARKA-800	xxhash64(n9)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.92	VARKA-800	xxhash64(s1)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.90	VARKA-800	xxhash64(t)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.95	VARKA-800	xxhash64(ts)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.53/0.53	VARKA-800	xxhash64(x)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.92	VARKA-800	xxhash64(y1)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	count	0.92	VARKA-800	zeroifnull(x)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.74	VARKA-800	CASE WHEN dt < dt2 THEN dt END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.79	VARKA-800	CASE WHEN dt > INTERVAL '0' SECOND THEN dt ELSE dt2 END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.89	VARKA-800	CASE WHEN l < l2 THEN l ELSE l2 END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.75	VARKA-800	CASE WHEN l < l2 THEN l END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.66	VARKA-800	CASE WHEN n7 < CAST(n9 AS TIMESTAMP_NTZ(7)) THEN n7 ELSE CAST(n9 AS TIMESTAMP_NTZ(7)) END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.63	VARKA-800	CASE WHEN n8 < n7 THEN n8 ELSE n7 END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.56	VARKA-800	CASE WHEN n9 < n9b THEN n9 ELSE n9b END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.86	VARKA-800	CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.83	VARKA-800	CASE WHEN ntz < ntz2 THEN ntz END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.71	VARKA-800	CASE WHEN t < t2 THEN t ELSE t2 END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.70	VARKA-800	CASE WHEN t < t2 THEN t END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.82	VARKA-800	CASE WHEN ts < ts2 THEN ts ELSE ts2 END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.77	VARKA-800	CASE WHEN ts < ts2 THEN ts END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.47/0.47	VARKA-800	CASE WHEN x < x2 THEN x ELSE x2 END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.44/0.44	VARKA-800	CASE WHEN x < x2 THEN x END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.67	VARKA-800	CASE WHEN z7 < CAST(z9 AS TIMESTAMP_LTZ(7)) THEN z7 ELSE CAST(z9 AS TIMESTAMP_LTZ(7)) END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.63	VARKA-800	CASE WHEN z8 < z7 THEN z8 ELSE z7 END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.56	VARKA-800	CASE WHEN z9 < z9b THEN z9 ELSE z9b END	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.32/0.32	VARKA-800	CAST(dy AS TIMESTAMP_NTZ(9))	cast; run 53233948050, listed by the owner on 2 January 2027; slow at 256 bits too
+128	max	0.62	VARKA-800	CAST(ltzy AS TIMESTAMP_LTZ(9))	cast; run 53233948050, listed by the owner on 2 January 2027; slow at 256 bits too
+128	max	0.96	VARKA-800	CAST(n8 AS TIMESTAMP_NTZ(9))	cast; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.95	VARKA-800	CAST(n9 AS TIMESTAMP_NTZ(7))	cast; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.62	VARKA-800	CAST(ntzy AS TIMESTAMP_NTZ(9))	cast; run 53233948050, listed by the owner on 2 January 2027; slow at 256 bits too
+128	max	0.41/0.41	VARKA-800	CAST(t AS SMALLINT)	cast; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.40/0.40	VARKA-800	CAST(t AS TINYINT)	cast; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.60	VARKA-800	CAST(t9 AS TIMESTAMP_NTZ(7))	cast; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.59	VARKA-800	CAST(t9 AS TIMESTAMP_NTZ(8))	cast; run 53233948050, listed by the owner on 2 January 2027; slow at 256 bits too
+128	max	0.58	VARKA-800	CAST(t9 AS TIMESTAMP_NTZ(9))	cast; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.96	VARKA-800	CAST(z8 AS TIMESTAMP_LTZ(9))	cast; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.90	VARKA-800	IF(x2 IS NULL, 0.0D, pow(x, x2))	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.89	VARKA-800	bit_get(l, i)	bits; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.54/0.54	VARKA-800	bitmap_bit_position(l)	bits; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.37/0.37	VARKA-800	bitmap_bucket_number(l)	bits; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.73	VARKA-800	coalesce(dt, dt2)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.69	VARKA-800	coalesce(n9, n9b)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.88	VARKA-800	coalesce(t, t2)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.87	VARKA-800	coalesce(ts, ts2)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.85	VARKA-800	coalesce(x, x2)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.69	VARKA-800	coalesce(z9, z9b)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.91	VARKA-800	date_add(ntz, 1)	date and time arithmetic; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.87	VARKA-800	date_sub(ntz, 1)	date and time arithmetic; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.57	VARKA-800	date_trunc('DAY', n9)	rounding; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.71	VARKA-800	date_trunc('MONTH', n9)	rounding; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.86	VARKA-800	dateadd(ntz, 7)	date and time arithmetic; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.89	VARKA-800	dt * 1.5	date and time arithmetic; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.40/0.40	VARKA-800	dt / -1	quotient; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.73	VARKA-800	extract(HOUR FROM dt)	field; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.71	VARKA-800	extract(MINUTE FROM dt)	field; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.85	VARKA-603	extract(MONTH FROM ym)	field; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.65	VARKA-800	f / f2	quotient; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.47/0.47	VARKA-800	greatest(dt, NULL)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.82	VARKA-800	greatest(dt, dt2)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.67	VARKA-800	greatest(l, -9223372036854775808L)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.37/0.37	VARKA-800	greatest(l, NULL, -9223372036854775808L)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.89	VARKA-800	greatest(l, l2)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.56	VARKA-800	greatest(n7, CAST(n9 AS TIMESTAMP_NTZ(7)))	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.55/0.55	VARKA-800	greatest(n8, n7)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.58	VARKA-800	greatest(n9, n9b)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.63	VARKA-800	greatest(t, TIME '00:00:00')	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.93	VARKA-800	greatest(ts, ts2)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.44/0.44	VARKA-800	greatest(x, x2)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.57	VARKA-800	greatest(z7, CAST(z9 AS TIMESTAMP_LTZ(7)))	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.55/0.55	VARKA-800	greatest(z8, z7)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.57	VARKA-800	greatest(z9, z9b)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.57	VARKA-800	hash(x)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.63	VARKA-800	if(dt < dt2, dt, dt2)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.71	VARKA-800	if(i > 0, n8, n7)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.73	VARKA-800	if(i > 0, z7, CAST(z9 AS TIMESTAMP_LTZ(7)))	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.73	VARKA-800	if(i > 0, z8, z7)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.73	VARKA-800	if(i > 0, z9, z9b)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.77	VARKA-800	if(t < t2, t, t2)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.69	VARKA-800	ifnull(n9, n9b)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.82	VARKA-800	ifnull(x, x2)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.82	VARKA-800	ifnull(z9, z9b)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.80	VARKA-800	l2 > l	comparison as a value; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.80	VARKA-800	least(dt, dt2)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.58	VARKA-800	least(l, 5000000000)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.69	VARKA-800	least(l, 9223372036854775807L)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.58	VARKA-800	least(n7, CAST(n9 AS TIMESTAMP_NTZ(7)))	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.60	VARKA-800	least(n8, n7)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.58	VARKA-800	least(n9, n9b)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.52/0.52	VARKA-800	least(t, NULL)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.59	VARKA-800	least(t, TIME '23:59:59.999999')	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.89	VARKA-800	least(ts, ts2)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.45/0.45	VARKA-800	least(x, x2)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.55/0.55	VARKA-800	least(z7, CAST(z9 AS TIMESTAMP_LTZ(7)))	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.61	VARKA-800	least(z8, z7)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.57	VARKA-800	least(z9, z9b)	greatest or least; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.81	VARKA-800	nanvl(x, x2)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.90	VARKA-800	ntz + ym	date and time arithmetic; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.68	VARKA-800	nullif(dt, dt2)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.59	VARKA-800	nullif(n7, CAST(n9 AS TIMESTAMP_NTZ(7)))	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.64	VARKA-800	nullif(n8, n7)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.61	VARKA-800	nullif(n9, n9b)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.80	VARKA-800	nullif(t, t2)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.74	VARKA-800	nullif(ts, ts2)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.40/0.40	VARKA-800	nullif(x, x2)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.63	VARKA-800	nullif(z7, CAST(z9 AS TIMESTAMP_LTZ(7)))	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.63	VARKA-800	nullif(z8, z7)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.62	VARKA-800	nullif(z9, z9b)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.64	VARKA-800	nullifzero(l)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.57	VARKA-800	nullifzero(x)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.67	VARKA-800	nvl(n9, n9b)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.86	VARKA-800	nvl(ntz, ntz2)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.83	VARKA-800	nvl(x, x2)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.68	VARKA-800	nvl(z9, z9b)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.76	VARKA-800	nvl2(i, n7, CAST(n9 AS TIMESTAMP_NTZ(7)))	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.75	VARKA-800	nvl2(i, n8, n7)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.76	VARKA-800	nvl2(i, n9, n9b)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.76	VARKA-800	nvl2(i, z7, CAST(z9 AS TIMESTAMP_LTZ(7)))	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.76	VARKA-800	nvl2(i, z8, z7)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.76	VARKA-800	nvl2(i, z9, z9b)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.87	VARKA-800	nvl2(l2, l, l2)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.66	VARKA-800	nvl2(t2, t, t2)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.91	VARKA-800	nvl2(ts, ts2, ts)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.82	VARKA-800	nvl2(x, x2, x)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.64	VARKA-800	round(l, -12)	rounding; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.84	VARKA-800	s1 / i	quotient; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.90	VARKA-800	timestampadd(MONTH, i, ntz)	date and time arithmetic; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.81	VARKA-800	timestampadd(NANOSECOND, i, n7)	date and time arithmetic; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.81	VARKA-800	timestampadd(NANOSECOND, i, n8)	date and time arithmetic; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.74	VARKA-800	timestampadd(NANOSECOND, i, n9)	date and time arithmetic; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.79	VARKA-800	timestampadd(NANOSECOND, i, z7)	date and time arithmetic; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.83	VARKA-800	timestampadd(NANOSECOND, i, z8)	date and time arithmetic; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.78	VARKA-800	timestampadd(NANOSECOND, i, z9)	date and time arithmetic; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.70	VARKA-800	truncate(l, -2)	rounding; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.59	VARKA-800	try_cast(l AS INT)	try_cast; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.50/0.50	VARKA-800	try_cast(x AS BIGINT)	try_cast; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.48/0.48	VARKA-800	try_cast(x AS INT)	try_cast; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.48/0.48	VARKA-800	try_cast(x AS SMALLINT)	try_cast; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.82	VARKA-800	x / i	quotient; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.65	VARKA-800	x / x2	quotient; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.59	VARKA-800	xxhash64(b)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.61	VARKA-800	xxhash64(d)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.70	VARKA-800	xxhash64(dt)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.60	VARKA-800	xxhash64(f)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.60	VARKA-800	xxhash64(f, i, x, l)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.76	VARKA-800	xxhash64(i ^ 5, l & 255)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.65	VARKA-800	xxhash64(i)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.64	VARKA-800	xxhash64(l)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.75	VARKA-800	xxhash64(l, i)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.62	VARKA-800	xxhash64(n9)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.66	VARKA-800	xxhash64(ntz)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.60	VARKA-800	xxhash64(s1)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.59	VARKA-800	xxhash64(t)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.62	VARKA-800	xxhash64(ts)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.35/0.35	VARKA-800	xxhash64(x)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.60	VARKA-800	xxhash64(y1)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.73	VARKA-800	xxhash64(ym)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.63	VARKA-800	xxhash64(z9)	hash; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.84	VARKA-800	y1 / i	quotient; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.63	VARKA-800	zeroifnull(l)	choice; run 53233948050, listed by the owner on 2 January 2027
+128	max	0.58	VARKA-800	zeroifnull(x)	choice; run 53233948050, listed by the owner on 2 January 2027

@@ -88,7 +88,10 @@ cheaper models from written task plans?
 15. At two 64-bit lanes on x86 a section that would run slower than the row path declines
     there, as G7 has it. The catalogue's lowering without masks for every long-lane kernel (its
     item 101) is not this milestone's; row 689 builds that form for the zone steps alone:
-    `ToLocal`'s, and those of the three rules of a local time to an instant.
+    `ToLocal`'s, and those of the three rules of a local time to an instant. *2 January 2027:* the
+    owner decided that what is still fused and slower there stays in Varka as a known loss, on the
+    never-slower gate's list with its ratio, until milestone 10 makes it faster (`VARKA-680.md`
+    9.4). What declines already goes on declining.
 16. The library of decision 13 is `vechrono`, and its repository is `vecbricks/vechrono`
     (decided on 25 November 2026, after this plan merged, as decisions 17 and 18 were).
 17. The zone conversions are IR nodes, as 2.2 has them, and what several fields share they share
@@ -141,7 +144,8 @@ cheaper models from written task plans?
 - **G7. Speed where a time zone is read.** A fused `TIMESTAMP_LTZ` expression runs significantly
   faster than vanilla Spark: than the row path of the same build, section by section, and than
   the newest stock Spark release on a timestamp surface. No fused shape is slower than the row
-  path on a measured host; a shape that would be declines there.
+  path on a measured host; a shape that would be declines there, or at 128 bits on x86 is a
+  known loss on the never-slower gate's list (decision 15).
 
 ### 1.2 Done when
 
@@ -985,13 +989,15 @@ past tense with what the sweep found, never deleted.
   #2622 back to a `failure`, 20 minutes after the fix had shown it. Closing it: refresh the clone
   when the checker on master changes, and start the child again, since a running one keeps the code
   it loaded.
-* **Temporal kernels that lose to Spark at two 64-bit lanes and do not decline.** In the never-slower
-  gate's run 53061248870 (`VARKA-680.md` 9) an estimate leaves 219 projections slower than Spark at
-  128 bits after row 871, for their kernels' own cost; 138 are temporal, which G7 wants faster or
-  declined. Row 689 owns the 28 that read the session time zone. Milestone 10 plans the speed of the
-  rest (`m10/SCOPE.md` items 101, 131 and 157 and its row 800), and the owner's decision 15 has this
-  milestone decline where two lanes lose, but no row does it for the other 110. Closing it: a row
-  that takes the list from the gate's run after row 871 and declines each on a two-lane host.
+* **Temporal kernels that lose to Spark at two 64-bit lanes and do not decline.** *Settled on 2
+  January 2027: they are known losses on the gate's list until milestone 10 (`VARKA-680.md` 9.4).*
+  In the never-slower gate's run 53061248870 (`VARKA-680.md` 9) an estimate leaves 219 projections
+  slower than Spark at 128 bits after row 871, for their kernels' own cost; 138 are temporal, which
+  G7 wants faster or declined. Row 689 owns the 28 that read the session time zone. Milestone 10
+  plans the speed of the rest (`m10/SCOPE.md` items 101, 131 and 157 and its row 800), and the
+  owner's decision 15 has this milestone decline where two lanes lose, but no row does it for the
+  other 110. Closing it: a row that takes the list from the gate's run after row 871 and declines
+  each on a two-lane host.
 * **The never-slower gate passed a kernel that is fast once and slow most of the time.** *Swept by
   VARKA-680, parts 680e and 680f.* A row was slow only if both its best and its median were.
   `atan2(x, x2)` under `count` at 256 bits had a median 27 to 30 times its best in each of three JVMs
