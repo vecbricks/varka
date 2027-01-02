@@ -1,17 +1,22 @@
 # The arithmetic of the kernels of VARKA-900 to VARKA-903, checked in Python
-# Command: python3 results/VARKA-900-number-text-check.py 400000   (1 January 2027, fixed seed, 31 s)
+# Command: python3 results/VARKA-900-number-text-check.py 400000   (1 January 2027, fixed seed, 37 s)
 # 'accepted' counts the texts on the plan's list. A difference is another value than Python's own
 # datetime, int, Decimal or exactly rounded float, a listed text refused, or an unlisted one taken.
 # One text in 50 has 256 bytes more, so that a length cut to its low byte is seen.
 # It says nothing about vectors, Java or Spark.
 time                         texts 400000 accepted 198555 differences 0
-date with time               texts 400000 accepted 187786 differences 0
+date with time               texts 400000 accepted 186304 differences 0
+date, one or two digits      texts 400000 accepted 247502 differences 0
 boolean                      texts 81252 accepted 106 differences 0
 integer                      texts 400000 accepted 266613 differences 0
 decimal(18,18)               texts 200000 accepted 16426 differences 0
-decimal(18,0)                texts 200000 accepted 44794 differences 0
-decimal(12,2)                texts 200000 accepted 51455 differences 0
-decimal(18,9)                texts 200000 accepted 87868 differences 0
+decimal(18,0)                texts 200000 accepted 122760 differences 0
+decimal(12,2)                texts 200000 accepted 102289 differences 0
+decimal(18,9)                texts 200000 accepted 98882 differences 0
+rounded to (18,0)            texts 200000 accepted 96520 differences 0
+rounded to (12,2)            texts 200000 accepted 107992 differences 0
+rounded to (4,2)             texts 200000 accepted 53074 differences 0
+rounded to (18,9)            texts 200000 accepted 144651 differences 0
 double, a_number             texts 200000 accepted 133856 differences 0
 double, double_tie           texts 200000 accepted 149848 differences 0
 double, near_float_tie       texts 200000 accepted 149453 differences 0
@@ -29,12 +34,19 @@ exact arm: {'second': 86758, 'tie': 13133, 'sticky': 112973, 'long': 114662}
 # product of a float to the nearest      float, near_float_tie 192
 # long to float through a double         float, near_float_tie 100
 # decimal's bound dropped                the assertion that the product is below 10^18
-# byte after the point lost              nine parts, up to 5281
+# byte after the point lost              14 parts, up to 7252
 # 19 digits taken                        integer 754; decimal(18,0) 9
-# a second of 60 taken                   time 157; date with time 173
-# a point with no digit taken            time 25; date with time 8
+# a second of 60 taken                   time 157; date with time 165
+# a point with no digit taken            time 25; date with time 10
 # length of a word in its low byte       boolean 16
 # three words shifted by 16              the assertion that three words and four agree
-# Z looked for one byte late             date with time 3139
-# fraction's length cut to a byte        time 190; date with time 127
+# Z looked for one byte late             date with time 2396
+# fraction's length cut to a byte        time 190; date with time 102
 # length of a digit in its low byte      boolean 2
+# rounding cut and not half up           decimal(18,0) 1924; decimal(12,2) 1303; decimal(18,9) 279; rounded to (18,0) 3096; rounded to (12,2) 3431; rounded to (4,2) 1724; rounded to (18,9) 4505
+# rounding past 2^53                     decimal(18,0) 550; decimal(12,2) 338; decimal(18,9) 266; rounded to (18,0) 927; rounded to (12,2) 854; rounded to (4,2) 138; rounded to (18,9) 315
+# bound before the rounding              the assertion on 99.995 as DECIMAL(4, 2)
+# +00:00 one byte short                  date with time 16
+# +00:00 in one word alone               date with time 1580
+# day's 0 put for the month alone        date, one or two digits 3807
+# month of one digit, day of two         date, one or two digits 6328
