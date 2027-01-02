@@ -679,6 +679,17 @@ reliable (`VARKA-212.md` 10).
   is about 7 KB a call, over the species-pollution allowance on its own. The verdict therefore
   allows 256 bytes per column per call and requires the rate to fall to a quarter of the first
   probe's.
+* **A kernel can be compiled and box for good.** On an EPYC 7763, 19 projections at 256 bits and
+  at least 192 at 128 allocate 10 to 393 bytes a row with every loop at tier 4 and C2's queue
+  empty, the same to the byte in each probe and in two warm-ups of one JVM
+  (`m9/VARKA-680.md` 9.3). Unchanged bytes while C2 is idle end such a warm-up
+  (`VarkaKernelWarmup.Settling`). Unchanged bytes alone do not show it: an interpreted loop that
+  waits in C2's queue allocates the same in each probe too.
+* **A loop method with no code in use can still run as C2's.** When a caller is compiled with it
+  inlined and its own code is thrown away, nothing calls it by itself, so it is never compiled again
+  (`m9/VARKA-680.md` 9.5). Under C1's code an inlined method is not even asked for once: the
+  invocation event is the outer method's. So a stand-in for a warmed kernel needs a name that the
+  warm-up's compiler directive matches.
 * **A count is not a verdict.** Crossing a threshold queues a compile; it lands when a compiler
   thread reaches it, and under the tier-2 trap above it never does. Measure the kernel, then
   switch.
@@ -1312,8 +1323,9 @@ state with `VarkaKernelWarmup.jitState(Class)` needs the kernel's class, not the
 **A lane count other than the JVM's preferred one never earns a verdict.** The template warm-up
 compiles the shared Vector API templates for the preferred species, so a kernel emitted at another
 count (`lanesOverride`, set by the suites and the option matrix, never by a session) boxes every
-call and its warm-up is `RELEASED` at the deadline: at 4 lanes under `-XX:MaxVectorSize=32`
-(preferred 8) 253,952 bytes a call, and the shape's batches on Spark's row path until then. The
+call and its warm-up ends `RELEASED`, once its allocation has settled or at the deadline: at 4
+lanes under `-XX:MaxVectorSize=32` (preferred 8) 253,952 bytes a call, and the shape's batches on
+Spark's row path until then. The
 option is documented and the warm-up suite cancels its compile tests there; refusing it would end
 the option matrix's lane-count configurations, which are its point.
 

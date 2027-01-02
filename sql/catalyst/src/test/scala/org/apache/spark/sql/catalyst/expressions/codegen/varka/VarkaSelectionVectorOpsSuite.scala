@@ -24,7 +24,8 @@ import scala.util.Random
 import org.apache.spark.SparkFunSuite
 
 /**
- * [[SelectionVectorOps.compactInts]], and both forms of `compactLongs` (VARKA-870), against a
+ * [[SelectionVectorOps.compactInts]], both forms of `compactLongs` (VARKA-870), and
+ * `compactFixed` at each of its widths (VARKA-915), against a
  * per-row scalar reference (VARKA-24's review):
  * end-to-end coverage through the differential suite is not enough, and the filter suite's
  * release test does not exercise compaction, since the all-selected fast path forwards. Lengths
@@ -262,6 +263,120 @@ class VarkaSelectionVectorOpsSuite extends SparkFunSuite with VarkaTestWatchdog 
         assert(answers.distinct.size === 1,
           s"the forms differ: len=$len selection=$sName nulls=$nName staleTail=$staleTail")
       }
+    }
+  }
+
+  /** Byte `b` of row `i`'s value, different from its neighbours in the value and in the column. */
+  private def byteAt(i: Int, b: Int): Byte = ((longAt(i) >>> (b % 8 * 8)) + b).toByte
+
+  /**
+   * [[checkLongs]] for values of `width` bytes, 0 for one bit. The destination has no byte past
+   * the `count` rows, as the kernel asks for none.
+   */
+  private def checkFixed(
+      width: Int,
+      len: Int,
+      selected: Int => Boolean,
+      nulls: Option[Int => Boolean],
+      staleTail: Boolean): Unit = {
+    val arena = Arena.ofConfined()
+    try {
+      val bits = width == SelectionVectorOps.BIT_WIDTH
+      def bitAt(i: Int): Boolean = byteAt(i, 3) % 2 == 0
+      val src = if (bits) {
+        bitmap(arena, (len + 7) / 8 * 8, i => i >= len || bitAt(i))
+      } else {
+        arena.allocate(math.max(len, 1).toLong * width, 8)
+      }
+      for (i <- 0 until len; b <- 0 until width) {
+        src.set(ValueLayout.JAVA_BYTE, i.toLong * width + b, byteAt(i, b))
+      }
+      val srcValid = nulls.map(n => validity(arena, len, n, staleTail))
+      val selection = selectionOf(arena, len, selected, staleTail)
+      val rows = (0 until len).filter(selected)
+      val count = rows.size
+      val dstBytes = if (bits) (count + 7) / 8L else count.toLong * width
+      val dst = arena.allocate(math.max(dstBytes, 1), 8)
+      dst.fill(0x5A.toByte)
+      val dstValidBytes = (count + 7) / 8L
+      val dstValid = arena.allocate(math.max(dstValidBytes, 1), 8)
+      dstValid.fill(0xFF.toByte)
+
+      SelectionVectorOps.compactFixed(
+        width, src.address(), srcValid.map(_.address()).getOrElse(0L), nulls.isDefined,
+        selection, len, count,
+        dst.address(), dstBytes, dstValid.address(), dstValidBytes)
+
+      rows.zipWithIndex.foreach { case (i, pos) =>
+        val valid = nulls.forall(n => !n(i))
+        assert(isSet(dstValid, pos) === valid, s"validity at output row $pos (input row $i)")
+        if (valid && bits) {
+          assert(isSet(dst, pos) === bitAt(i), s"value at output row $pos (input row $i)")
+        } else if (valid) {
+          for (b <- 0 until width) {
+            assert(dst.get(ValueLayout.JAVA_BYTE, pos.toLong * width + b) === byteAt(i, b),
+              s"byte $b at output row $pos (input row $i)")
+          }
+        }
+      }
+      for (j <- count until (dstValidBytes * 8).toInt) {
+        assert(!isSet(dstValid, j), s"validity bit $j at/above count=$count must be clear")
+      }
+    } finally {
+      arena.close()
+    }
+  }
+
+  test("compactFixed matches a scalar reference for a bit and for 1, 2 and 16 bytes") {
+    val random = new Random(915)
+    val picks = Array.fill(1000)(random.nextBoolean())
+    val holes = Array.fill(1000)(random.nextInt(10) == 0)
+    val selections: Seq[(String, Int => Boolean)] = Seq(
+      ("none", _ => false),
+      ("first only", i => i == 0),
+      ("all", _ => true),
+      ("all but the first", i => i > 0),
+      ("random", i => picks(i)),
+      ("only nulls", i => holes(i)),
+      ("nulls dropped", i => picks(i) && !holes(i)))
+    val nullPatterns: Seq[(String, Option[Int => Boolean])] = Seq(
+      ("null-free", None), ("one in ten null", Some(i => holes(i))), ("all null", Some(_ => true)))
+    for (width <- Seq(SelectionVectorOps.BIT_WIDTH, 1, 2, 16);
+        len <- (0 to 20) ++ Seq(63, 64, 65, 127, 128, 129, 193, 1000);
+        (sName, sel) <- selections; (nName, nulls) <- nullPatterns;
+        staleTail <- Seq(false, true)) {
+      withClue(s"width=$width len=$len selection=$sName nulls=$nName staleTail=$staleTail: ") {
+        checkFixed(width, len, sel, nulls, staleTail)
+      }
+    }
+  }
+
+  test("compactFixed refuses another width, a count of other rows and a buffer too short") {
+    val arena = Arena.ofConfined()
+    try {
+      val len = 64
+      val src = arena.allocate(len * 16L, 8)
+      val dst = arena.allocate(len * 16L, 8)
+      val dstValid = arena.allocate(16, 8)
+      val selection = bitmap(arena, len, _ => true)
+      def copy(width: Int, count: Int, dstBytes: Long): Unit = SelectionVectorOps.compactFixed(
+        width, src.address(), 0L, false, selection, len, count, dst.address(), dstBytes,
+        dstValid.address(), 16L)
+      for (width <- Seq(3, 4, 8, 12)) {
+        assert(!SelectionVectorOps.copiesFixed(width))
+        intercept[IllegalArgumentException](copy(width, len, len * 16L))
+      }
+      for (width <- Seq(SelectionVectorOps.BIT_WIDTH, 1, 2, 16)) {
+        withClue(s"width=$width: ") {
+          assert(SelectionVectorOps.copiesFixed(width))
+          val bytes = if (width == SelectionVectorOps.BIT_WIDTH) len / 8L else len.toLong * width
+          copy(width, len, bytes)
+          intercept[IllegalStateException](copy(width, len - 1, bytes))
+          intercept[IndexOutOfBoundsException](copy(width, len, bytes - 1))
+        }
+      }
+    } finally {
+      arena.close()
     }
   }
 

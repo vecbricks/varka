@@ -1,0 +1,429 @@
+# The rows that run 53216909286 (MaxGekk/spark, varka-never-slower.yml, 1 January 2027) named cold: the
+# first JVM of 11 of 12 shards at each width, AMD EPYC 7763, commit 4d434845267, kernel warm-up on.
+# The 128-bit JVMs stopped at their 45 minutes, so their later rows are missing, as is shard 0.
+# Each warm-up ended at its 60 s with C2's queue empty. Read in VARKA-680.md 9.3.
+# first, last: bytes that the warm-up's first and last probe allocated, each 4 calls of 1024 rows.
+# refused: whether width_audit.json has C2 refuse an operation of the row at this width. That file is
+#   a laptop's with AVX-512, which refuses less than this CPU.
+# ratio: row path over Varka in run 53061248870, the median of its JVMs: warm-up off, no block writer.
+# less 25 ns: the same with 25 ns a row off Varka's time, the median that the rows which ran as a
+#   kernel in both runs gained. An estimate.
+# width	last	sql	consumer	first	refused	ratio	less 25 ns
+128	82080	CAST(i < 5 AS TINYINT)	count	561376	no	0.77	1.54
+128	82080	CAST(i < 5 AS TINYINT)	max	527664	no	0.48	0.94
+128	82080	bit_get(i, 3)	count	665568	no	0.79	1.53
+128	82080	bit_get(i, 3)	max	467968	no	0.48	0.91
+128	82080	bit_get(y1, 7)	count	1247360	no	0.71	1.29
+128	82080	bit_get(y1, 7)	max	668672	no	0.49	0.93
+128	82080	extract(MONTH FROM ym)	count	3178816	no	0.81	1.63
+128	82080	extract(MONTH FROM ym)	max	1418048	no	0.50	0.98
+128	82080	truncate(y1, -1)	count	2050080	no	1.22	2.23
+128	82080	truncate(y1, -1)	max	1569600	no	0.89	1.64
+128	82160	try_cast(i AS TINYINT)	count	715264	no	112.48	237.59
+128	82160	try_cast(i AS TINYINT)	max	590944	no	117.71	264.98
+128	82160	try_cast(s1 AS TINYINT)	count	945784	no	17.28	32.89
+128	82160	try_cast(s1 AS TINYINT)	max	738400	no	17.13	31.81
+128	82240	pmod(y1, y2)	count	3558176	no	-	-
+128	82240	pmod(y1, y2)	max	2467392	no	-	-
+128	82240	round(y1, -1)	count	3138784	no	1.51	2.80
+128	82240	round(y1, -1)	max	2445312	no	1.27	2.44
+128	82400	try_multiply(y1, y2)	count	1837600	no	108.72	243.30
+128	82400	try_multiply(y1, y2)	max	1091136	no	106.22	226.29
+128	163392	greatest(t, TIME '00:00:00')	count	311744	yes	0.60	0.91
+128	163392	greatest(t, TIME '00:00:00')	max	311744	yes	0.39	0.60
+128	163392	least(t, TIME '23:59:59.999999')	count	311744	yes	0.59	0.90
+128	163392	least(t, TIME '23:59:59.999999')	max	311744	yes	0.39	0.61
+128	166736	greatest(l, -9223372036854775808L)	count	315088	yes	0.63	1.04
+128	166736	greatest(l, -9223372036854775808L)	max	315088	yes	0.40	0.64
+128	166736	least(l, 5000000000)	count	315088	yes	0.64	1.07
+128	166736	least(l, 5000000000)	max	315088	yes	0.41	0.66
+128	166736	least(l, 9223372036854775807L)	count	315088	yes	0.65	1.07
+128	166736	least(l, 9223372036854775807L)	max	315088	yes	0.42	0.68
+128	172800	pow(x, x2)	count	517904	yes	1.03	1.40
+128	172800	pow(x, x2)	max	517904	yes	0.85	1.12
+128	181328	IF(l > 5, f, f2)	count	629152	yes	1.28	2.04
+128	187104	xxhash64(dt)	count	1810016	yes	0.56	0.87
+128	187104	xxhash64(dt)	max	1810016	yes	0.39	0.62
+128	187104	xxhash64(t)	count	1810016	yes	0.64	1.05
+128	187104	xxhash64(t)	max	1810016	yes	0.43	0.69
+128	187200	xxhash64(y1)	count	2268960	yes	0.54	0.84
+128	187200	xxhash64(y1)	max	2236192	yes	0.37	0.59
+128	187456	xxhash64(ts)	count	1810368	yes	0.60	0.94
+128	187456	xxhash64(ts)	max	1810368	yes	0.41	0.64
+128	187632	xxhash64(ntz)	count	1810544	yes	0.69	1.12
+128	187632	xxhash64(ntz)	max	1810544	yes	0.49	0.79
+128	187728	xxhash64(b)	count	2335856	yes	0.53	0.81
+128	187728	xxhash64(b)	max	2303088	yes	0.37	0.58
+128	187904	xxhash64(d)	count	2297120	yes	0.60	0.96
+128	187904	xxhash64(d)	max	2040768	yes	0.40	0.66
+128	187904	xxhash64(s1)	count	2524256	yes	0.60	0.99
+128	187904	xxhash64(s1)	max	2335008	yes	0.39	0.64
+128	187984	xxhash64(l)	count	2114320	yes	0.64	1.03
+128	187984	xxhash64(l)	max	1810896	yes	0.43	0.70
+128	209600	date_diff(ltzy, dy)	count	4112704	yes	0.75	0.89
+128	209600	date_diff(ltzy, dy)	max	4111712	yes	0.66	0.79
+128	209600	datediff(ltzy, dy)	count	4111712	yes	0.75	0.90
+128	209600	datediff(ltzy, dy)	max	4111712	yes	0.65	0.78
+128	209776	date_diff(n9, n9b)	count	5225744	yes	-	-
+128	209776	date_diff(n9, n9b)	max	5225744	yes	-	-
+128	211184	date_diff(ntz, ntz2)	count	5227152	yes	0.81	1.00
+128	211184	date_diff(ntz, ntz2)	max	5227152	yes	0.71	0.88
+128	211184	datediff(ntz, ntz2)	count	5227152	yes	0.80	0.98
+128	211184	datediff(ntz, ntz2)	max	5227152	yes	0.69	0.85
+128	212624	add_months(ltzy, 1)	count	17565744	yes	0.67	0.78
+128	212624	add_months(ltzy, 1)	max	17565744	yes	0.58	0.69
+128	212624	date_add(ltzy, 1)	count	4016176	yes	0.59	0.70
+128	212624	date_add(ltzy, 1)	max	4016176	yes	0.50	0.60
+128	212624	date_add(ntz, 1)	count	3033136	yes	0.60	0.77
+128	212624	date_add(ntz, 1)	max	3033136	yes	0.47	0.61
+128	212624	date_sub(ltzy, 1)	count	4016176	yes	0.60	0.72
+128	212624	date_sub(ltzy, 1)	max	4016176	yes	0.50	0.60
+128	212624	date_sub(ntz, 1)	count	3033136	yes	0.58	0.75
+128	212624	date_sub(ntz, 1)	max	3033136	yes	0.46	0.59
+128	212624	day(ltzy)	count	8062640	yes	0.61	0.73
+128	212624	day(ltzy)	max	8062640	yes	0.53	0.63
+128	212624	day(ntz)	count	8698336	yes	0.69	0.88
+128	212624	day(ntz)	max	7079600	yes	0.51	0.65
+128	212624	dayofyear(ltzy)	count	9733808	yes	0.68	0.80
+128	212624	dayofyear(ltzy)	max	9143984	yes	0.59	0.70
+128	212624	dayofyear(ntz)	count	8291024	yes	0.75	0.95
+128	212624	dayofyear(ntz)	max	8160944	yes	0.63	0.80
+128	212624	extract(YEAR FROM ltzy)	count	7800496	yes	0.60	0.71
+128	212624	extract(YEAR FROM ltzy)	max	7800496	yes	0.51	0.61
+128	212624	extract(YEAROFWEEK FROM ltzy)	count	9438896	yes	0.77	0.92
+128	212624	extract(YEAROFWEEK FROM ltzy)	max	9438896	yes	0.67	0.80
+128	212624	extract(YEAROFWEEK FROM ntz)	count	9895456	yes	0.80	1.03
+128	212624	extract(YEAROFWEEK FROM ntz)	max	8455856	yes	0.68	0.87
+128	212624	last_day(ltzy)	count	11503280	yes	0.64	0.76
+128	212624	last_day(ltzy)	max	11503280	yes	0.56	0.67
+128	212624	last_day(ntz)	count	11684144	yes	0.78	1.01
+128	212624	last_day(ntz)	max	10520240	yes	0.64	0.83
+128	212624	month(ltzy)	count	7997104	yes	0.61	0.72
+128	212624	month(ltzy)	max	7997104	yes	0.52	0.62
+128	212624	month(ntz)	count	7014064	yes	0.64	0.84
+128	212624	month(ntz)	max	7014064	yes	0.49	0.63
+128	212624	ntz + INTERVAL '1' MONTH	count	17374048	yes	0.68	0.84
+128	212624	ntz + INTERVAL '1' MONTH	max	17205200	yes	0.57	0.71
+128	212624	quarter(ltzy)	count	8390320	yes	0.64	0.77
+128	212624	quarter(ltzy)	max	8390320	yes	0.57	0.67
+128	212624	quarter(ntz)	count	10393408	yes	0.61	0.78
+128	212624	quarter(ntz)	max	7407280	yes	0.49	0.62
+128	212624	trunc(ltzy, 'MONTH')	count	7964336	yes	0.60	0.71
+128	212624	trunc(ltzy, 'MONTH')	max	7964336	yes	0.51	0.60
+128	212624	trunc(ltzy, 'QUARTER')	count	11945648	yes	0.76	0.89
+128	212624	trunc(ltzy, 'QUARTER')	max	11945648	yes	0.65	0.76
+128	212624	trunc(ltzy, 'YEAR')	count	9438896	yes	0.70	0.83
+128	212624	trunc(ltzy, 'YEAR')	max	9438896	yes	0.61	0.72
+128	212624	trunc(ntz, 'MONTH')	count	8182144	yes	0.64	0.82
+128	212624	trunc(ntz, 'MONTH')	max	6981296	yes	0.52	0.67
+128	212624	trunc(ntz, 'QUARTER')	count	10963760	yes	0.80	1.02
+128	212624	trunc(ntz, 'QUARTER')	max	10962608	yes	0.71	0.91
+128	212624	weekofyear(ntz)	count	13874320	yes	1.02	1.30
+128	212624	weekofyear(ntz)	max	10290864	yes	0.89	1.14
+128	212624	year(ltzy)	count	7800496	yes	0.60	0.72
+128	212624	year(ltzy)	max	7800496	yes	0.51	0.61
+128	212624	year(ntz)	count	6819248	yes	0.62	0.81
+128	212624	year(ntz)	max	6817456	yes	0.49	0.64
+128	212800	add_months(z9, 1)	count	17664224	yes	-	-
+128	212800	add_months(z9, 1)	max	17565920	yes	-	-
+128	212800	dateadd(z9, 7)	count	4016352	yes	-	-
+128	212800	dateadd(z9, 7)	max	4016352	yes	-	-
+128	212800	dayofyear(z9)	count	9778264	yes	-	-
+128	212800	dayofyear(z9)	max	9144160	yes	-	-
+128	212800	year(z9)	count	8143024	yes	-	-
+128	212848	weekofyear(z9)	count	11274080	yes	-	-
+128	212848	weekofyear(z9)	max	11274080	yes	-	-
+128	213152	add_months(n9, 1)	count	17698256	yes	-	-
+128	213152	date_add(n9, 1)	count	3033664	yes	-	-
+128	213152	last_day(n9)	count	11774240	yes	-	-
+128	213152	last_day(n9)	max	10520768	yes	-	-
+128	213152	month(n9)	count	7630400	yes	-	-
+128	213152	month(n9)	max	7014592	yes	-	-
+128	213152	quarter(n9)	count	7924000	yes	-	-
+128	213152	quarter(n9)	max	7407808	yes	-	-
+128	213152	trunc(n9, 'MONTH')	count	9431328	yes	-	-
+128	213152	trunc(n9, 'MONTH')	max	6981824	yes	-	-
+128	229504	greatest(ntz, ntz2)	count	427232	yes	0.86	1.24
+128	229504	greatest(ntz, ntz2)	max	427232	yes	0.69	1.00
+128	229504	greatest(t, t2)	count	427232	yes	0.74	1.06
+128	229504	greatest(t, t2)	max	427232	yes	0.57	0.82
+128	229504	least(ntz, ntz2)	count	427232	yes	0.88	1.28
+128	229504	least(ntz, ntz2)	max	427232	yes	0.68	0.98
+128	229504	least(t, t2)	count	427232	yes	0.79	1.16
+128	229504	least(t, t2)	max	427232	yes	0.60	0.87
+128	230800	greatest(i, l)	count	757904	yes	0.82	1.18
+128	230800	greatest(i, l)	max	756272	yes	0.68	0.98
+128	231616	greatest(ts, ts2)	count	429344	yes	0.79	1.15
+128	231616	greatest(ts, ts2)	max	429344	yes	0.60	0.87
+128	231616	least(ts, ts2)	count	429344	yes	0.78	1.12
+128	231616	least(ts, ts2)	max	429344	yes	0.58	0.81
+128	232672	greatest(dt, dt2)	count	430400	yes	0.73	1.04
+128	232672	greatest(dt, dt2)	max	430400	yes	0.57	0.82
+128	234848	greatest(y1, l)	count	1005600	yes	0.89	1.32
+128	234848	greatest(y1, l)	max	956448	yes	0.68	1.00
+128	235312	greatest(l, l2)	count	433040	yes	0.74	1.08
+128	235312	greatest(l, l2)	max	433040	yes	0.55	0.81
+128	278688	l2 > l	count	279968	yes	0.81	1.30
+128	278688	l2 > l	max	279968	yes	0.62	0.93
+128	278688	try_divide(x, x2)	count	490320	yes	0.80	1.30
+128	278688	try_divide(x, x2)	max	476736	yes	0.57	0.94
+128	294800	IF(NOT (x > 1.5D OR f > 1.5F), i, 7)	count	990688	yes	1.32	2.11
+128	294800	IF(NOT (x > 1.5D OR f > 1.5F), i, 7)	max	851232	yes	1.14	1.83
+128	311440	if(x IS NULL, x2, NULL)	count	312560	yes	0.89	1.57
+128	311440	if(x IS NULL, x2, NULL)	max	312560	yes	0.61	1.04
+128	376496	zeroifnull(l)	count	377456	yes	0.59	0.94
+128	376496	zeroifnull(l)	max	377456	yes	0.42	0.68
+128	376496	zeroifnull(x)	count	377456	yes	0.62	1.06
+128	376496	zeroifnull(x)	max	377456	yes	0.40	0.68
+128	376816	xxhash64(l, i)	count	4003808	yes	0.68	0.90
+128	376816	xxhash64(l, i)	max	3851504	yes	0.55	0.74
+128	377104	nullifzero(l)	count	460064	yes	0.53	0.78
+128	377104	nullifzero(l)	max	378144	yes	0.36	0.54
+128	377104	nullifzero(x)	count	460064	yes	0.50	0.74
+128	377104	nullifzero(x)	max	378144	yes	0.32	0.47
+128	416240	CASE WHEN b THEN l ELSE l2 END	count	417920	yes	1.13	1.67
+128	416240	CASE WHEN b THEN l ELSE l2 END	max	417920	yes	0.96	1.44
+128	416240	IF(b, l, l2)	count	417920	yes	1.14	1.68
+128	416240	IF(b, l, l2)	max	417920	yes	0.96	1.44
+128	416240	IF(b, x, x2)	count	417920	yes	1.08	1.61
+128	416240	IF(b, x, x2)	max	417920	yes	0.86	1.28
+128	422096	add_months(ltzy, i)	count	18414448	yes	0.66	0.75
+128	422096	add_months(ltzy, i)	max	18414448	yes	0.61	0.69
+128	422928	ntz + ym	count	20881440	yes	0.74	0.88
+128	422928	ntz + ym	max	18054736	yes	0.63	0.76
+128	424160	add_months(ntz, i)	count	17532768	yes	0.72	0.85
+128	424160	add_months(ntz, i)	max	17433472	yes	0.66	0.79
+128	424160	timestampadd(MONTH, i, ntz)	count	22548480	yes	0.73	0.86
+128	424160	timestampadd(MONTH, i, ntz)	max	18055968	yes	0.64	0.76
+128	431936	IF(i > 3, x, x2)	count	663296	yes	1.13	1.72
+128	431936	IF(i > 3, x, x2)	max	663296	yes	0.93	1.42
+128	433488	CASE WHEN t < t2 THEN t ELSE t2 END	count	434768	yes	0.82	1.17
+128	433488	CASE WHEN t < t2 THEN t ELSE t2 END	max	434768	yes	0.65	0.94
+128	433488	if(t < t2, t, t2)	count	434768	yes	0.73	1.04
+128	433488	if(t < t2, t, t2)	max	434768	yes	0.55	0.78
+128	435952	CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END	count	437232	yes	0.81	1.15
+128	435952	CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END	max	437232	yes	0.64	0.90
+128	436304	if(dt < dt2, dt, dt2)	count	519504	yes	0.70	0.98
+128	436304	if(dt < dt2, dt, dt2)	max	437584	yes	0.53	0.76
+128	436656	CASE WHEN ts < ts2 THEN ts ELSE ts2 END	count	437936	yes	0.75	1.06
+128	436656	CASE WHEN ts < ts2 THEN ts ELSE ts2 END	max	437936	yes	0.57	0.81
+128	439312	CASE WHEN dt > INTERVAL '0' SECOND THEN dt ELSE dt2 END	count	440592	yes	0.72	1.02
+128	439312	CASE WHEN dt > INTERVAL '0' SECOND THEN dt ELSE dt2 END	max	440592	yes	0.55	0.80
+128	440752	if(ntz IS NULL, ntz2, ntz)	count	466608	yes	0.91	1.41
+128	440752	if(ntz IS NULL, ntz2, ntz)	max	442032	yes	0.69	1.06
+128	442512	if(x IS NULL, x2, x)	count	468368	yes	0.82	1.37
+128	442512	if(x IS NULL, x2, x)	max	443792	yes	0.57	0.93
+128	442768	if(s1 IS NULL, l, l2)	count	469024	yes	1.13	1.71
+128	442768	if(s1 IS NULL, l, l2)	max	444448	yes	0.93	1.44
+128	444704	if(y1 IS NULL, l, l2)	count	470960	yes	1.23	2.00
+128	444704	if(y1 IS NULL, l, l2)	max	446384	yes	0.98	1.63
+128	445328	if(l IS NULL, l2, l)	count	471184	yes	0.87	1.47
+128	445328	if(l IS NULL, l2, l)	max	446656	yes	0.62	1.06
+128	473888	coalesce(dt, dt2)	count	475168	yes	0.87	1.35
+128	473888	coalesce(dt, dt2)	max	475168	yes	0.65	1.02
+128	473888	coalesce(t, t2)	count	475168	yes	0.80	1.24
+128	473888	coalesce(t, t2)	max	475168	yes	0.61	0.95
+128	474240	coalesce(ts, ts2)	count	475520	yes	0.76	1.12
+128	474240	coalesce(ts, ts2)	max	475520	yes	0.54	0.80
+128	474240	ifnull(ts, ts2)	count	475520	yes	0.86	1.26
+128	474240	ifnull(ts, ts2)	max	475520	yes	0.65	0.96
+128	474240	nvl(ts, ts2)	count	475520	yes	0.74	1.07
+128	474240	nvl(ts, ts2)	max	475520	yes	0.55	0.81
+128	474240	nvl2(dt2, dt, dt2)	count	475520	yes	0.77	1.17
+128	474240	nvl2(dt2, dt, dt2)	max	475520	yes	0.57	0.90
+128	474240	nvl2(l2, l, l2)	count	475520	yes	0.72	1.03
+128	474240	nvl2(l2, l, l2)	max	475520	yes	0.54	0.79
+128	474416	coalesce(ntz, ntz2)	count	475696	yes	0.86	1.29
+128	474416	coalesce(ntz, ntz2)	max	475696	yes	0.68	1.03
+128	474416	ifnull(ntz, ntz2)	count	475696	yes	0.78	1.18
+128	474416	ifnull(ntz, ntz2)	max	475696	yes	0.56	0.84
+128	474416	nvl(ntz, ntz2)	count	475696	yes	0.74	1.07
+128	474416	nvl(ntz, ntz2)	max	475696	yes	0.57	0.84
+128	474416	nvl2(ntz, ntz2, ntz)	count	475696	yes	0.77	1.16
+128	474416	nvl2(ntz, ntz2, ntz)	max	475696	yes	0.56	0.85
+128	474768	coalesce(l, l2)	count	476048	yes	0.73	1.12
+128	474768	coalesce(l, l2)	max	476048	yes	0.53	0.81
+128	474768	coalesce(x, x2)	count	476048	yes	0.73	1.14
+128	474768	coalesce(x, x2)	max	476048	yes	0.52	0.82
+128	474768	ifnull(x, x2)	count	476048	yes	0.73	1.11
+128	474768	ifnull(x, x2)	max	476048	yes	0.49	0.73
+128	474768	nvl(x, x2)	count	476048	yes	0.73	1.13
+128	474768	nvl(x, x2)	max	476048	yes	0.52	0.80
+128	474768	nvl2(x, x2, x)	count	476048	yes	0.68	1.00
+128	474768	nvl2(x, x2, x)	max	476048	yes	0.49	0.71
+128	474944	nvl2(t2, t, t2)	count	476224	yes	0.74	1.10
+128	474944	nvl2(t2, t, t2)	max	476224	yes	0.55	0.81
+128	475296	nullif(dt, dt2)	count	476736	yes	0.68	1.00
+128	475296	nullif(dt, dt2)	max	476736	yes	0.51	0.76
+128	475296	nullif(l, l2)	count	476736	yes	0.68	0.99
+128	475296	nullif(l, l2)	max	476736	yes	0.51	0.73
+128	475296	nullif(ntz, ntz2)	count	476736	yes	0.71	1.03
+128	475296	nullif(ntz, ntz2)	max	476736	yes	0.55	0.74
+128	475296	nullif(t, t2)	count	558656	yes	0.79	1.13
+128	475296	nullif(t, t2)	max	476736	yes	0.62	0.89
+128	475296	nullif(ts, ts2)	count	476736	yes	0.71	1.03
+128	475296	nullif(ts, ts2)	max	476736	yes	0.53	0.76
+128	475408	round(l, -12)	count	2934656	yes	0.53	0.69
+128	475408	round(l, -12)	max	2934656	yes	0.40	0.52
+128	488160	ntz + dt	count	980800	yes	1.58	2.17
+128	488160	ntz + dt	max	980800	yes	1.38	1.91
+128	488512	timestampadd(MICROSECOND, l, ntz)	count	981152	yes	1.39	1.94
+128	488512	timestampadd(MICROSECOND, l, ntz)	max	981152	yes	1.22	1.72
+128	488688	ntz - ntz2	count	1055056	yes	1.35	1.88
+128	488688	ntz - ntz2	max	981328	yes	1.21	1.71
+128	488832	f / f2	count	1346304	yes	0.59	0.83
+128	488832	f / f2	max	1342720	yes	0.43	0.60
+128	489008	y1 / i	count	1563696	yes	0.68	0.94
+128	489008	y1 / i	max	1539024	yes	0.52	0.72
+128	489216	x / x2	count	760672	yes	0.63	0.91
+128	489216	x / x2	max	686944	yes	0.44	0.62
+128	489888	s1 / i	count	1793760	yes	0.70	0.98
+128	489888	s1 / i	max	1638016	yes	0.54	0.76
+128	490064	timestampadd(HOUR, i, ts)	count	1409040	yes	3.76	5.30
+128	490064	timestampadd(HOUR, i, ts)	max	1409040	yes	3.46	4.83
+128	490112	dt / -1	count	662944	yes	-	-
+128	490112	dt / -1	max	589216	yes	-	-
+128	490416	timestampadd(HOUR, i, ntz)	count	1435792	yes	1.58	2.17
+128	490416	timestampadd(HOUR, i, ntz)	max	1409392	yes	1.42	1.98
+128	490416	timestampadd(SECOND, i, ntz)	count	1411632	yes	1.29	1.76
+128	490416	timestampadd(SECOND, i, ntz)	max	1409392	yes	1.13	1.56
+128	490416	x / i	count	1172528	yes	0.72	1.01
+128	490416	x / i	max	1015792	yes	0.54	0.76
+128	490624	CAST(t AS TIMESTAMP)	count	2687344	yes	8.87	11.26
+128	490624	CAST(t AS TIMESTAMP)	max	2687296	yes	8.89	11.35
+128	490640	ltzy - TIMESTAMP '2021-06-01 00:00:00'	count	2850928	yes	0.89	1.06
+128	490640	ltzy - TIMESTAMP '2021-06-01 00:00:00'	max	2850928	yes	0.81	0.96
+128	490640	ntz + INTERVAL '1' DAY	count	909424	yes	1.04	1.49
+128	490640	ntz + INTERVAL '1' DAY	max	884848	yes	0.86	1.25
+128	490720	timestampadd(NANOSECOND, i, z9)	count	5506016	yes	-	-
+128	490720	timestampadd(NANOSECOND, i, z9)	max	5504864	yes	-	-
+128	491840	date_trunc('DAY', n9)	count	4145504	yes	-	-
+128	491840	date_trunc('DAY', n9)	max	4063584	yes	-	-
+128	518960	IF(x2 IS NULL, 0.0D, pow(x, x2))	count	766080	yes	0.85	1.08
+128	518960	IF(x2 IS NULL, 0.0D, pow(x, x2))	max	766080	yes	0.69	0.86
+128	536928	bitmap_bit_position(l)	count	718784	yes	0.52	0.73
+128	536928	bitmap_bit_position(l)	max	636576	yes	0.35	0.49
+128	540752	try_cast(l AS INT)	count	1328272	yes	0.54	0.81
+128	540752	try_cast(l AS INT)	max	1016976	yes	0.34	0.52
+128	540752	try_cast(l AS TINYINT)	count	1082464	yes	72.51	105.50
+128	540752	try_cast(l AS TINYINT)	max	771168	yes	75.71	112.18
+128	540752	try_cast(t AS TINYINT)	count	3408992	yes	68.21	94.25
+128	540752	try_cast(t AS TINYINT)	max	2049120	yes	66.67	91.28
+128	540992	try_cast(l AS SMALLINT)	count	1328584	yes	73.77	107.19
+128	540992	try_cast(l AS SMALLINT)	max	1065504	yes	78.27	116.92
+128	541184	try_cast(t AS SMALLINT)	count	3944080	yes	37.35	49.44
+128	541184	try_cast(t AS SMALLINT)	max	2343456	yes	38.45	51.20
+128	549216	nanvl(x, x2)	count	681664	yes	0.67	1.00
+128	549216	nanvl(x, x2)	max	550496	yes	0.49	0.72
+128	589360	least(t, NULL)	count	688704	yes	0.50	0.71
+128	589360	least(t, NULL)	max	688704	yes	0.33	0.47
+128	592000	greatest(dt, NULL)	count	691344	yes	0.47	0.66
+128	592000	greatest(dt, NULL)	max	691344	yes	0.32	0.45
+128	595680	CASE WHEN dt < dt2 THEN dt END	count	597120	yes	0.64	0.88
+128	595680	CASE WHEN dt < dt2 THEN dt END	max	597120	yes	0.48	0.66
+128	601312	CASE WHEN t < t2 THEN t END	count	651904	yes	0.69	0.96
+128	601312	CASE WHEN t < t2 THEN t END	max	602752	yes	0.55	0.76
+128	606064	CASE WHEN ntz < ntz2 THEN ntz END	count	607504	yes	0.74	1.03
+128	606064	CASE WHEN ntz < ntz2 THEN ntz END	max	607504	yes	0.57	0.78
+128	606416	CASE WHEN l < l2 THEN l END	count	607856	yes	0.70	0.94
+128	606416	CASE WHEN l < l2 THEN l END	max	607856	yes	0.54	0.75
+128	607296	CASE WHEN ts < ts2 THEN ts END	count	608736	yes	0.67	0.92
+128	607296	CASE WHEN ts < ts2 THEN ts END	max	608736	yes	0.52	0.70
+128	622672	try_cast(x AS BIGINT)	count	1180768	yes	0.49	0.71
+128	622672	try_cast(x AS BIGINT)	max	918624	yes	0.30	0.43
+128	622912	try_cast(x AS INT)	count	853568	yes	0.47	0.68
+128	622912	try_cast(x AS INT)	max	853568	yes	0.30	0.43
+128	622912	try_cast(x AS SMALLINT)	count	1360416	yes	0.48	0.69
+128	622912	try_cast(x AS SMALLINT)	max	1147424	yes	0.31	0.44
+128	705120	hash(x)	count	5213344	yes	0.53	0.78
+128	705120	hash(x)	max	4589632	yes	0.36	0.55
+128	706112	hash(i, l, x, f)	count	14332960	yes	1.22	1.68
+128	706112	hash(i, l, x, f)	max	12964160	yes	1.08	1.50
+128	706240	if(d < d2, l, NULL)	count	1365824	yes	0.96	1.31
+128	706240	if(d < d2, l, NULL)	max	1363840	yes	0.82	1.11
+128	727376	minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))	count	4250928	yes	-	-
+128	727376	minute(greatest(ltzy, ltzy + INTERVAL '-90' MINUTE))	max	4250928	yes	-	-
+128	752256	dt * 1.5	count	5006048	yes	0.66	0.84
+128	752256	dt * 1.5	max	3703520	yes	0.53	0.67
+128	753136	truncate(l, -2)	count	2917392	yes	0.57	0.70
+128	753136	truncate(l, -2)	max	2917392	yes	0.43	0.52
+128	860192	nvl(z9, z9b)	count	2630144	yes	-	-
+128	860192	nvl(z9, z9b)	max	2630144	yes	-	-
+128	892496	xxhash64(x)	count	3294184	yes	0.38	0.50
+128	892496	xxhash64(x)	max	2613712	yes	0.26	0.34
+128	893440	bitmap_bucket_number(l)	count	1321056	yes	0.40	0.51
+128	893440	bitmap_bucket_number(l)	max	1091392	yes	0.29	0.37
+128	919024	CASE WHEN n7 < CAST(n9 AS TIMESTAMP_NTZ(7)) THEN n7 ELSE CAST(n9 AS TIMESTAMP_NTZ(7)) END	count	3622784	yes	-	-
+128	919024	CASE WHEN n7 < CAST(n9 AS TIMESTAMP_NTZ(7)) THEN n7 ELSE CAST(n9 AS TIMESTAMP_NTZ(7)) END	max	3377024	yes	-	-
+128	1007984	CASE WHEN x < x2 THEN x ELSE x2 END	count	1571392	yes	0.49	0.62
+128	1007984	CASE WHEN x < x2 THEN x ELSE x2 END	max	1009264	yes	0.37	0.47
+128	1083232	greatest(x, x2)	count	1575872	yes	0.47	0.58
+128	1083232	greatest(x, x2)	max	1084352	yes	0.37	0.46
+128	1083232	least(x, x2)	count	1674176	yes	0.45	0.55
+128	1083232	least(x, x2)	max	1084352	yes	0.33	0.41
+128	1139504	greatest(n8, n7)	count	3155136	yes	-	-
+128	1139504	greatest(n8, n7)	max	2909376	yes	-	-
+128	1139504	greatest(z7, CAST(z9 AS TIMESTAMP_LTZ(7)))	count	3597504	yes	-	-
+128	1139504	greatest(z7, CAST(z9 AS TIMESTAMP_LTZ(7)))	max	3597504	yes	-	-
+128	1240416	ntz - dt	count	1683904	yes	1.02	1.24
+128	1240416	ntz - dt	max	1634752	yes	0.89	1.09
+128	1241648	timestampadd(DAY, l, ntz)	count	2176848	yes	0.99	1.22
+128	1241648	timestampadd(DAY, l, ntz)	max	1734480	yes	0.85	1.04
+128	1241648	timestampadd(HOUR, l, ntz)	count	1783728	yes	1.12	1.38
+128	1241648	timestampadd(HOUR, l, ntz)	max	1734480	yes	0.99	1.22
+128	1241648	timestampadd(WEEK, l, ntz)	count	1734480	yes	0.94	1.14
+128	1241648	timestampadd(WEEK, l, ntz)	max	1734480	yes	0.81	1.00
+128	1241824	timestampadd(HOUR, l, ts)	count	1734656	yes	2.67	3.26
+128	1241824	timestampadd(HOUR, l, ts)	max	1734656	yes	2.58	3.16
+128	1242304	ntz2 - d	count	2190080	yes	0.96	1.19
+128	1242304	ntz2 - d	max	2062976	yes	0.89	1.10
+128	1243888	timestampadd(DAY, i, ntz)	count	2507120	yes	0.98	1.21
+128	1243888	timestampadd(DAY, i, ntz)	max	2064560	yes	0.86	1.06
+128	1424080	try_cast(dt AS TINYINT)	count	4603616	yes	49.86	59.77
+128	1424080	try_cast(dt AS TINYINT)	max	2834144	yes	50.55	60.74
+128	1425408	round(x, 0)	count	2831008	yes	0.88	1.14
+128	1425408	round(x, 0)	max	2310784	yes	0.79	1.02
+128	1457152	xxhash64(f, i, x, l)	count	11241440	yes	0.60	0.69
+128	1457152	xxhash64(f, i, x, l)	max	8881152	yes	0.53	0.62
+128	1459568	nullif(x, x2)	count	2437752	yes	0.41	0.52
+128	1459568	nullif(x, x2)	max	1461008	yes	0.30	0.37
+128	1609728	extract(SECOND FROM t)	count	6481136	yes	0.72	0.81
+128	1609728	extract(SECOND FROM t)	max	6039232	yes	0.60	0.67
+256	41120	round(x, 2)	count	2221152	no	1.69	3.25
+256	41120	round(x, 2)	max	2221152	no	1.54	3.02
+256	41120	truncate(x, 2)	count	1893472	no	1.95	4.13
+256	41120	truncate(x, 2)	max	1893472	no	1.78	3.86
+256	41120	x % 2.5D	count	2336096	no	0.87	1.91
+256	41120	x % 2.5D	max	2221408	no	0.61	1.27
+256	41120	x / x2	count	435720	no	1.14	2.47
+256	41120	x / x2	max	435680	no	0.78	1.68
+256	41280	CAST(x AS INT)	count	681856	no	0.86	1.90
+256	41280	CAST(x AS INT)	max	681856	no	0.55	1.21
+256	41280	CAST(x AS TINYINT)	count	962848	no	0.85	1.90
+256	41280	CAST(x AS TINYINT)	max	877216	no	0.56	1.32
+256	41360	pmod(x, x2)	count	6058704	no	1.31	2.49
+256	41360	pmod(x, x2)	max	5780096	no	1.01	1.89
+256	41360	x % x2	count	3221280	no	1.23	2.48
+256	41360	x % x2	max	3073824	no	0.93	1.80
+256	41408	ym * 0.5D	count	1781248	no	0.94	1.85
+256	41408	ym * 0.5D	max	1781248	no	0.65	1.27
+256	41440	f / f2	count	932640	no	1.03	2.06
+256	41440	f / f2	max	928576	no	0.72	1.39
+256	41440	s1 / i	count	1141760	no	1.28	2.73
+256	41440	s1 / i	max	1141280	no	0.99	2.09
+256	41440	try_mod(x, x2)	count	3164192	no	1.12	2.14
+256	41440	try_mod(x, x2)	max	3016736	no	0.81	1.49
+256	41440	x / i	count	681856	no	1.29	2.72
+256	41440	x / i	max	682336	no	0.97	2.03
+256	41440	y1 / i	count	1125440	no	1.30	2.68
+256	41440	y1 / i	max	1124960	no	1.00	2.12
+256	41520	ym * x	count	1848928	no	1.32	2.59
+256	41520	ym * x	max	1848928	no	0.98	1.87
+256	41520	ym / f	count	2330240	no	1.23	2.32
+256	41520	ym / f	max	2327616	no	0.94	1.74
+256	41520	ym / x	count	2084352	no	1.40	2.69
+256	41520	ym / x	max	2084352	no	0.93	1.77
+256	172800	pow(x, x2)	count	468752	no	1.07	1.49
+256	172800	pow(x, x2)	max	468752	no	0.88	1.19
+256	172960	IF(x2 IS NULL, 0.0D, pow(x, x2))	count	630064	no	1.07	1.48
+256	172960	IF(x2 IS NULL, 0.0D, pow(x, x2))	max	630064	no	0.86	1.15

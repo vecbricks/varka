@@ -37,7 +37,7 @@ public final class VarkaKernelWarmupEvent extends Event {
   @Label("Shape Hash")
   public @Nullable String shapeHash;
 
-  /** {@code COMPILED}, or {@code RELEASED} when the warm-up stopped without seeing the compile. */
+  /** {@code COMPILED}, or {@code RELEASED} when the warm-up stopped without that verdict. */
   @Label("Outcome")
   public @Nullable String outcome;
 

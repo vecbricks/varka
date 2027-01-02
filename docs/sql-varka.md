@@ -3156,8 +3156,15 @@ every task of the shape runs the kernel. The per-shape state is
 row path meanwhile are counted in `numWarmupBatches` - on a Varka node above
 another, that includes the batches the node below sends from its own row path
 while its kernel warms. The warm-up is per cache entry, so a session with its
-own artifact class loader warms its own class. A shape without a verdict a
-minute after its warm-up was queued is released and runs its kernel as it is.
+own artifact class loader warms its own class. C2 can finish a kernel and leave
+it allocating, as at 128 bits on x86, which has no mask of two 64-bit lanes.
+Once the warm-up finds C2's code in use and the kernel allocating the same for
+some two seconds while C2 is idle, it releases the shape, which runs its kernel
+from then on. Such a kernel can be slower than the row path: on x86 at 128 bits
+some choices, hashes, casts and other expressions over 64-bit values are, and
+Varka keeps them. `sql/varka/ci/never-slower.tsv` lists them with their measured
+ratios. A shape without a verdict a minute after its warm-up was queued is
+released too and runs its kernel as it is.
 
 A warmed kernel is emitted under a class name of its own
 (`VarkaFusedProjection_w...`), and C1 is kept off those classes by one
@@ -3607,8 +3614,8 @@ and a Varka projection stacks directly on top - while
 `VarkaFilterColumnarToRowExec` consumes the selection bitmap at the row
 boundary, emitting only the selected rows during row conversion with no
 compaction at all. Compaction copies fixed-width Arrow columns Arrow-to-Arrow
-(keeping them kernel-servable), those of 4 and 8 bytes a value by
-`SelectionVectorOps` and other widths a row at a time, and the struct of a
+(keeping them kernel-servable), those of one bit and of 1, 2, 4, 8 and 16 bytes
+a value by `SelectionVectorOps`, and the struct of a
 nanosecond timestamp, its microseconds by `SelectionVectorOps` and its
 nanoseconds a row at a time; everything else goes through the standard
 row-to-column converter; a selection vector never travels to a non-Varka consumer, because

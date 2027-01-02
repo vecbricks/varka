@@ -23,12 +23,14 @@ import javax.management.ObjectName
 
 import scala.collection.mutable
 import scala.jdk.CollectionConverters._
+import scala.util.Using
 
 import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmth.State
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmupProbe._
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmupProbe.Nulls
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.C2Code
+import org.apache.spark.sql.varka.execution.VarkaFusedProjection_wAllocating
 
 /**
  * The kernel warm-up (`VARKA-212.md` 10): the copy of a batch it runs on, its verdict on a
@@ -332,6 +334,90 @@ class VarkaKernelWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(entry.warmth().state() === State.RELEASED)
     assert(outcome.state() === State.RELEASED, outcome)
     assert(outcome.calls() < VarkaKernelWarmup.SPIN_CALLS, outcome)
+  }
+
+  test("a kernel is settled once its allocation stays the same between two looks at an idle C2") {
+    val steady = VarkaKernelWarmup.STEADY_PROBES
+    // The probe that settles the kernel, if one does, and how often C2's load was read.
+    def settledAt(bytes: Iterator[Long], loads: Int*): (Option[Int], Int) = {
+      val settling = new VarkaKernelWarmup.Settling
+      var looks = 0
+      val load: java.util.function.IntSupplier = () => {
+        looks += 1
+        loads(math.min(looks, loads.size) - 1)
+      }
+      val probe = bytes.zipWithIndex.collectFirst { case (b, k) if settling.settled(b, load) => k }
+      (probe, looks)
+    }
+    def same: Iterator[Long] = Iterator.fill(6 * steady)(475520L)
+    assert(settledAt(same, 0) === (Some(2 * steady), 2))
+    // A loop whose compile waits allocates the same in each probe too: C2 is not idle then.
+    assert(settledAt(same, 1) === (None, 5))
+    assert(settledAt(same, 0, 1, 0, 0) === (Some(4 * steady), 4))
+    // A load that cannot be read says nothing.
+    assert(settledAt(same, -1) === (None, 5))
+    // A compile that lands changes the bytes, and the stretch begins again.
+    val landing = Iterator.fill(2 * steady)(900000L) ++ same
+    assert(settledAt(landing, 0) === (Some(4 * steady), 3))
+    // Allocation that never stays the same never asks C2, whose answer stops the JVM each time.
+    assert(settledAt(Iterator.tabulate(6 * steady)(k => 1000L + k % 2), 0) === (None, 0))
+  }
+
+  test("a loop method runs as C2's code by its own code or inlined into a newer caller's") {
+    import VarkaKernelWarmup.KernelCode
+    val loop = "loopMasked0([J[J)I"
+    def compiled(codes: KernelCode*): Boolean =
+      VarkaKernelWarmup.loopCompiled(codes.asJava, loop, false)
+    def code(id: Long, tier: Int, state: Int, name: String): KernelCode =
+      new KernelCode(id, tier.toString, state.toString, name + "([J[J)I")
+    // What `try_cast(s1 AS TINYINT)` had on an EPYC 7763 at 128 bits, a minute after its last
+    // compile: `run` holds the loop, whose own code is not entrant (`VARKA-680.md` 9.5).
+    val inlined = Seq(code(37026, 4, 1, "loopMasked0"), code(37429, 4, 0, "run"),
+      code(37286, 4, 1, "run"), code(37316, 4, 0, "runMasked"), code(37327, 4, 1, "loopMasked0"),
+      code(37317, 4, 0, "epilogueMasked0"))
+    assert(compiled(inlined: _*))
+    assert(compiled(code(5, 4, 0, "loopMasked0")), "its own code is in use")
+    assert(compiled(code(5, 4, 1, "loopMasked0"), code(6, 4, 0, "runMasked")))
+    assert(compiled(code(5, 4, 1, "loopMasked0"), code(6, 4, 0, "stageMasked1")))
+    // C2 never compiled the loop: it refused it, or nothing asked. A caller's code says nothing.
+    assert(!compiled(code(6, 4, 0, "run"), code(7, 4, 0, "runMasked")))
+    assert(!compiled(code(5, 3, 0, "loopMasked0"), code(6, 4, 0, "run")), "C1's code alone")
+    // No caller's code that is C2's, in use, newer than the loop's and of the loop's side.
+    assert(!compiled(code(5, 4, 1, "loopMasked0")))
+    assert(!compiled(code(5, 4, 1, "loopMasked0"), code(4, 4, 0, "run")))
+    assert(!compiled(code(5, 4, 1, "loopMasked0"), code(6, 4, 1, "run")))
+    assert(!compiled(code(5, 4, 1, "loopMasked0"), code(6, 3, 0, "run")))
+    assert(!compiled(code(5, 4, 1, "loopMasked0"), code(6, 4, 0, "runDense")))
+    assert(!compiled(code(5, 4, 1, "loopMasked0"), code(6, 4, 0, "epilogueMasked0")))
+  }
+
+  test("a kernel that allocates for good is released as settled, long before its deadline",
+      C2Code) {
+    assume(VarkaKernelWarmup.canWarm(), "this JVM cannot warm kernels")
+    val boxing = new VarkaFusedProjection_wAllocating
+    assert(!VarkaKernelWarmup.loopsCompiled(boxing.getClass, false), "nothing has called it")
+    assert(!VarkaKernelWarmup.loopsCompiled(classOf[VarkaFusedKernel], false), "it has no loop")
+    val warmth = new VarkaKernelWarmth
+    assert(warmth.tryClaim())
+    val queued = Using.resource(Arena.ofConfined()) { arena =>
+      val data = arena.allocate(64 * 4L, 64)
+      VarkaKernelWarmup.start(warmth, "allocates000000", boxing, false,
+        Array(data.address()), Array(0L), Array(0), Array(4), false, 64, Array(8),
+        Array.empty[Int], Array.empty[Long])
+    }
+    assert(queued, "the warm-up was not queued")
+    assert(VarkaKernelWarmup.awaitIdle(150000), "the warm-up did not finish")
+    val outcome = VarkaKernelWarmup.recentOutcomes().asScala.last
+    assert(outcome.shapeHash() === "allocates000000")
+    assert(outcome.settled(), s"$outcome; ${VarkaKernelWarmup.lastReleaseJitState()}")
+    assert(outcome.state() === State.RELEASED && warmth.state() === State.RELEASED)
+    assert(outcome.calls() >= VarkaKernelWarmup.SPIN_CALLS)
+    // No input is nullable, so the warm-up calls no masked loop and waits for none.
+    assert(VarkaKernelWarmup.loopsCompiled(boxing.getClass, false))
+    assert(!VarkaKernelWarmup.loopsCompiled(boxing.getClass, true), "its masked loop never ran")
+    // Four arrays of a hundred thousand bytes over 4096 rows, and their headers.
+    assert(outcome.lastProbeBytesPerRow() === 98L, outcome)
+    assert(VarkaKernelWarmup.lastReleaseJitState().startsWith("JIT: "))
   }
 
   test("a claim goes to exactly one caller, and handing it back lets another take it") {

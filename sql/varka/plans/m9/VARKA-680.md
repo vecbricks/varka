@@ -72,7 +72,8 @@ baselines, Varka on and off, on one core.
   row is tried there, so that a kernel which begins to hand back ordinary days still fails.
 - **The kernel warm-up is on** (part 680f), as it is by default. A query's first run then takes the row
   path and starts its kernel's warm-up, so the class waits for that and plans the query again, until a
-  run starts no warm-up. That plan is read and timed. A row tried on the next table is warmed anew. `-Dvarka.neverSlower.warmup=off` switches it
+  run starts no warm-up. That plan is read and timed. A kernel that C2 has compiled and that still
+  allocates is timed too, and its line ends with its bytes a row (9.3). A row tried on the next table is warmed anew. `-Dvarka.neverSlower.warmup=off` switches it
   off for a comparison, and the `run` line says `on` or `off` (9.2).
 - **What ran is recorded**: the plan's `Fusion` class and the nodes' batch counts. A time says
   nothing about a kernel that served no batch.
@@ -89,7 +90,7 @@ the kernel's and other batches, then the best and the median nanoseconds of the 
 | `declined` | the plan has no Varka node | counted: both arms run rows |
 | `fallback` | a kernel is planned and hands batches back on the last set tried | not measured |
 | `error` | the row raises on the last set tried | not measured |
-| `cold` | the kernel serves the row uncompiled: its warm-up gave up or failed; nothing is timed | fails as not warmed |
+| `cold` | the warm-up reached its deadline, or the kernel failed in it, and nothing says that C2 is done with the kernel; nothing is timed | fails as not warmed |
 
 ### 3.2 The compositions beside the table
 
@@ -98,10 +99,10 @@ like coverage rows, family `composition`. It starts with `(d < d2) AND (l < l2)`
 
 A composition of form `columns` is a whole list of entries, `AS v1`, `AS v2` and on. Five stand there
 since 1 January 2027, because every other row computes one column: a plain column, `d` or the decimal
-`d9s4`, beside one computed, and two beside two. Such a projection cannot use row 871's block
-writer and merges its rows one at a time (`VarkaColumnarToRowExec.mergeProjection`). The INT and date
-ones have a twin with every entry computed, whose rows the writer does write; the difference is the
-merge's cost. They cost at most about 1.5 minutes a shard, by the 11.6 s a row that the
+`d9s4`, beside one computed, and two beside two. Such a projection merged its rows one at a time
+(`VarkaColumnarToRowExec.mergeProjection`) until row 914 gave row 871's block writer the plain
+columns too. The INT and date ones have a twin with every entry computed; the difference was the
+merge's cost, and is now the plain column's. They cost at most about 1.5 minutes a shard, by the 11.6 s a row that the
 longest JVM took (section 9), at both widths and with all repeats.
 
 ### 3.3 The verdict
@@ -115,7 +116,8 @@ larger of its best and its median ratio, row path over Varka, so a row is slow o
 3. The **band** is the spread of a row's readings, largest less smallest, and at least **0.03**.
    A row is slow when its median reading plus the band is under 1.0X.
 4. A slow row that is not listed fails the gate. A listed row fails when its median plus the band
-   is under its listed ratio.
+   is under its listed ratio. That band is a tenth of the listed ratio at least, but for a listed
+   ratio of 1, whose row wins by its best run (part 680h, 9.4).
 5. A median under 1.0X within the band is reported as unsettled and passes.
 6. A row with fewer than three readings that is under 1.30 fails as not repeated: a job that lost
    its reruns must not pass.
@@ -128,17 +130,20 @@ larger of its best and its median ratio, row path over Varka, so a row is slow o
    `0.60/0.45`, or `1/0.04` for a row whose best run wins, and covers a slow median only by the
    second: else a line for a late compile would excuse a kernel that is slow once compiled.
 10. **Not warmed** (part 680f). A row that any JVM found `cold` fails by that name, and no line of the
-    list excuses it: in production such a kernel serves batches uncompiled after its minute. It is not
-    timed again, and a JVM that such rows push past its limit names them as it fails.
+    list excuses it: in production such a kernel serves batches after its minute, compiled or not. It is
+    not timed again, and a JVM that such rows push past its limit names them as it fails. A kernel that
+    C2 has compiled and that still allocates is no such row (part 680g): its times are production's,
+    so its ratio judges it and the list can hold it. The report names it with its bytes a row.
 11. **Two kinds of run** (part 680f). Files with the warm-up on and off are refused together. The
     list's ratios are those of warmed runs, so a run with it off is judged without the list. Each
     table and report names its kind; one without the word is from before this part, and had it off.
 
 **The list** is `sql/varka/ci/never-slower.tsv`: width, consumer, ratio, owner (`VARKA-<n>`), the row's SQL,
 and a note. An entry whose SQL is in neither the table nor the compositions fails, and so does one
-with no owner. G7 wants no temporal row on the list: each is to be made faster or declined. The
-tool counts those that are, and the row closes at a count of zero; until then an entry keeps the
-gate able to fail on a new loser. A row is temporal when it reads a column of a date, time,
+with no owner. At 256 bits G7 wants no temporal row on the list: each is to be made faster or declined, and
+the row closes at a count of zero there. At 128 bits the list holds the known losses, temporal ones
+too, which the owner keeps in Varka until milestone 10 (9.4). The tool counts the temporal lines of a
+width. A listed row that needs its line no longer is named in the report and fails nothing. A row is temporal when it reads a column of a date, time,
 timestamp or interval type, casts to one, or its family's name says so (`Calendar fields` holds
 `make_date` over three numbers).
 
@@ -217,7 +222,9 @@ pool, two widths each, and up to twelve lists to own.
 | 680c, `varka-680c-nightly` | the two workflow files, their script and its self-test | 800 lines |
 | 680e, `varka-680e-gate-median` | rule 9, the table `tiny`, and the reading of `atan2` (9.1) | 400 lines |
 | 680f, `varka-680f-gate-warm-up` | the kernel warm-up on, rules 10 and 11, twelve shards (9.2) | 600 lines |
-| 680d | a run with the plant and one without, the list's entries, both widths' committed results; a row each for what the list holds | results |
+| 680g, `varka-680g-cold-rows` | a warm-up ends when C2 is done with a kernel that still allocates, and the gate times that kernel (9.3) | 500 lines |
+| 680h, `varka-680h-known-losses` | the known losses at 128 bits on the list, and how much worse a listed row must get to fail (9.4) | 400 lines |
+| 680d | a run with the plant and one without, both widths' committed results | results |
 
 ## 6. Tests
 
@@ -228,6 +235,8 @@ pool, two widths each, and up to twelve lists to own.
   every row of the table plans on them, the six casts of `tiny` run as kernels there, and so does every composition of 3.2.
 - `VarkaNeverSlowerWarmupSuite`, which runs apart with the suites that time the JIT: a row is a
   kernel's once it is compiled, `cold` when its warm-up has not ended, and warmed again on the next table.
+- `VarkaKernelWarmupSuite` (680g): when allocation counts as settled, over made-up probes and C2
+  loads; and a kernel that allocates in every call is released as settled.
 - The self-test of `dev/varka_never_slower_ci.py`, with a function in the JVM's place: a good night,
   a slow row and its repeats, the plant and a plant not found, a JVM that died, one that ended
   early and said nothing, a shard that never drew its CPU, one that was lost, and two CPUs.
@@ -256,8 +265,8 @@ pool, two widths each, and up to twelve lists to own.
    with its row work included, which is what a user gets.
 5. **The pool loses its 7763s.** Then every night is green and not measured. The warning is all
    that says so; decision (b) is the way out here too.
-6. **The list is empty until the first full run is read**, so each slow row fails the nights before
-   that, and the failures gather in one issue.
+6. **A row near 1 changes sides.** 49 rows were unsettled in the run that the 128-bit list is from
+   (9.4). One that reads slow another night fails, since it has no line.
 
 ## 8. What stays as it is
 
@@ -446,3 +455,164 @@ runs are of one slice, at each width, which show that and the cure of 9.1 at onc
 
 It should show a normal compile of `atan2`'s `loopMasked0` and no OSR one before it, the row's median
 near its best, no `cold` row, and the run's own minutes, which replace the estimate.
+
+### 9.3 The rows named cold, and what they are (680g)
+
+*2 January 2027.* Run 53216909286, the first full one with the warm-up on, named 36 of some 220 rows of
+each 128-bit shard `cold`, and 38 rows at 256 bits. At a minute each they took every first 128-bit
+JVM past its 45 minutes, so that half gave no verdict. Eleven of the twelve shards were read; shard 0
+never drew a 7763. The rows are in `results/VARKA-680-cold-53216909286.txt`.
+
+**What a user sees for such a kernel.** Spark's row path for a minute, and the next new shapes wait
+behind it, since one thread warms them all. After that the kernel, compiled by C2 and allocating 10 to
+393 bytes a row for the JVM's life. Whether that is slower than Spark depends on the width. Run
+53061248870 timed these rows with the warm-up off. The handover of row 871 came later, and by the rows
+that both runs timed it saves about 25 ns a row, which the last two columns take off:
+
+| width, consumer | rows timed then | not slower | median ratio | not slower, less 25 ns | median, less 25 ns |
+|---|---:|---:|---:|---:|---:|
+| 256, `count` | 19 | 15 | 1.23 | 19 | 2.47 |
+| 256, `max` | 19 | 3 | 0.93 | 19 | 1.74 |
+| 128, `count` | 171 | 32 | 0.73 | 98 | 1.04 |
+| 128, `max` | 170 | 19 | 0.56 | 43 | 0.79 |
+
+So at 256 bits `cold` was too strict a word for kernels that by this estimate all win. At 128 bits most
+lose under `max`, down to 0.34 for `xxhash64(x)`, and it was the wrong word for a slow kernel. Others
+win there by far: `try_cast(i AS TINYINT)` and `try_multiply(y1, y2)` by over 100X.
+
+**What ended the warm-ups. Proven**, from the 418 outcomes and the JIT listings beside them:
+
+- Each ended at the deadline of 60 s with C2's queue empty. None failed, and none was a kernel that
+  allocates nothing.
+- Every loop method in the listings is at tier 4, but for one of `try_cast(s1 AS TINYINT)`, whose
+  caller is. So C2 had refused none for its size.
+- The allocation is steady: for the 207 shapes read under both consumers, the last probes of the two
+  warm-ups agree to the byte.
+- At 128 bits C2 refuses an operation of 182 of the 192 shapes: `sql/varka/width_audit.json` lists
+  masks of two 64-bit lanes, which x86 lacks, and the library's Java code runs instead
+  (`m7/VARKA-374.md`). Some 150 other shapes with such a refusal do warm, as their objects never leave
+  the compiled code.
+
+**Inferred**, and not shown by a run:
+
+- The other 10 shapes at 128 bits write a TINYINT from an int kernel, 80 bytes for each group of four
+  lanes. AVX2 has no masked store of bytes (`m8/VARKA-550.md` 0.5).
+- 17 of the 19 shapes at 256 bits allocate 40 bytes a group of four lanes, the size of one mask. All
+  guard a DOUBLE lane in a kernel driven by LONG, so the mask is likely left by `VectorMask.cast`
+  (`VarkaVectorWalk.emitToDrivingLane`). But `dt / x` and `CAST(x AS BIGINT)` guard alike and warm. The
+  other two hold `pow(x, x2)`, at 42 bytes a row at either width, as from a call a row.
+
+The audit file comes from a laptop with AVX-512, so it cannot settle the second group. This run of seven
+rows, `x / x2` and `CAST(x AS INT)` among them, can. It is not dispatched, and the fix does not wait for it:
+
+    gh workflow run benchmark.yml -R vecbricks/varka --ref <a branch with this part> \
+      -f class=VarkaNeverSlowerBenchmark -f expected-cpu="AMD EPYC 7763" -f generate-tpcds=false \
+      -f extra-java-options="--add-modules=jdk.incubator.vector -XX:MaxVectorSize=32 -Dvarka.neverSlower.slice=143/230 -XX:+UnlockDiagnosticVMOptions -XX:CompileCommand=PrintIntrinsics,org.apache.spark.sql.varka.execution.VarkaFusedProjection_*::*"
+
+A line `** not supported` or `** Rejected` under a loop method names the operation; a listing without
+one leaves the cast's box as the cause.
+
+**The fix has two halves.**
+
+- *The warm-up* releases a kernel once C2 is done with it, `VarkaKernelWarmup.Settling`: its
+  probes allocate the same to the byte for about a second that begins and ends with C2 idle, and each
+  of its loop methods runs as C2's code (`loopCompiled`, 9.5), which a method that C2 refused does not. That is
+  some 2 s after the warm-up's 16,000 calls and not at 60 s. Until C2 is idle, or where its queue cannot
+  be read, the deadline stands. Answers do not depend on it, as both paths give Spark's. What it costs:
+  a kernel slower than Spark begins to serve a minute sooner, as it would have for the rest of the
+  JVM's life. What it gives: the winners and the shapes waiting behind them get that minute.
+- *The gate* times such a kernel, and its line ends with the bytes a row. Its ratio judges it. `cold` is
+  left for a warm-up that reached the deadline without settling, or failed. 9.5 has the one shape that was named so.
+
+**The minutes at 128 bits, by estimate.** From the run's own times a kernel row costs 5.3 s, a declined
+one 0.3 s, a cold one over 60 s, and the setup 150 s. A cold row that settles costs about 8 s:
+
+| first JVM of a 128-bit shard, 258 rows | time |
+|---|---:|
+| as it ran: cut at its limit with 162 to 244 rows read | over 45 min |
+| 110 kernel rows, 42 that settle, 106 declined | 18 min |
+| every row at 8 s and the longest setup, 350 s | 40 min |
+| no row settles | 56 min |
+
+So twelve shards and 45 minutes stay. Two repeats of 50 rows add about 9 minutes each. The compositions
+of 3.2 with several columns are among the 258. At 256 bits the first JVMs took 27 to 35 minutes.
+
+**The owner's decision.** Should a kernel that C2 leaves allocating at two 64-bit lanes stay on the
+row path? (a) No: it stays fused, and where it is slow it goes on the list. (b) Yes, for every such
+kernel, which gives up those that win by 100X. **Answered on 2 January 2027: (a)**, for every
+expression that is slower than Spark at 128 bits (9.4).
+
+### 9.4 The known losses at 128 bits (680h)
+
+*2 January 2027.* Run 53233948050 of part 680g is the first that read every row at 128 bits:
+`results/VARKA-680-gate-53233948050-128-bits.txt`, EPYC 7763, warm-up on. Of 3100 checks, each one row
+under one consumer, 1547 pass, 1276 are declined, 227 are slow, 49 unsettled and 1 not warmed.
+
+**The owner decided that day** that the expressions slower than Spark at 128 bits stay in Varka, as
+known losses on the gate's list, and that milestone 10 makes them faster. The word of 1 January kept the
+choices and hashes of dates and times; this one covers those of numbers and all the others. Decision 15
+of `PLAN.md` still holds for what already declines. At 256 bits it lists nothing.
+
+**What the gate promises now.** At 256 bits no kernel is slower than Spark's row path. At 128 bits none
+is but the listed ones, and none of those gets clearly slower than it was.
+
+| kind | `max` | `count` |
+|---|---:|---:|
+| choices: `CASE`, `if`, `coalesce`, `nvl2`, `nullif` and their kin | 63 | 24 |
+| `greatest`, `least` | 27 | 19 |
+| `hash`, `xxhash64` | 19 | 12 |
+| casts | 11 | 6 |
+| date and time arithmetic | 12 | 0 |
+| quotients | 6 | 1 |
+| `try_cast` | 4 | 4 |
+| rounding: `date_trunc`, `round`, `truncate` | 4 | 1 |
+| `bit_get`, `bitmap_bit_position`, `bitmap_bucket_number` | 3 | 2 |
+| `extract` | 3 | 0 |
+| `l2 > l` as a value | 1 | 0 |
+| **listed** | **153** | **69** |
+
+**Which row ends them.** Row 800, for 221 of the 222: `sql/varka/width_audit.json` has C2 refuse a mask of
+two 64-bit lanes in each. `extract(MONTH FROM ym)` has none. It writes a `TINYINT` from an int kernel, so
+its loss is the narrow store of row 603. Four casts to a nanosecond timestamp are slow under `max` at 256
+bits too (run 53233456344), so masks are not all of their loss: `CAST(dy AS TIMESTAMP_NTZ(9))`, `ntzy` and
+`ltzy` to 9 digits, and `t9` to 8. Their 256-bit checks still fail.
+
+**What is not listed:**
+
+- The five checks of plain columns beside computed ones, 3 under `max` and 2 under `count`. The run's
+  branch lacks row 914, whose writer should cure them; they fail until a run shows that.
+- `try_cast(s1 AS TINYINT)` under `count`, not warmed, which no line can excuse (rule 10). 9.5 mends the
+  rule that named it, and the next run times it.
+- The 49 unsettled checks, which do not fail (rule 5).
+
+**How much worse is worse.** The smallest band, 0.03, is less than a kernel's median moves from run to
+run. Runs 53216909286 and 53233456344 timed 80 checks at 256 bits in three JVMs each. With the first run
+as the list, the second would fail 3 of them by the band alone, and none once the band is a tenth of the
+listed ratio at least, as rule 9 has it for medians. The other way round it is 8 and 6, and some of
+those kernels did change speed by a fifth, over two commits. So a listed row fails once it has lost more
+than a tenth.
+For the same reason a line holds the median ratio too where that is under 0.56: a tenth less is under
+the 0.5 of rule 9.
+
+### 9.5 A loop that lives in its caller's code (680i)
+
+*2 January 2027.* 680g's rule asked for C2's code in use under each loop method's own name. Batch 10's
+matrix failed a test of it in every finished configuration that ran it but `mathPortPow=true`, and a real
+kernel broke the rule too.
+
+**The test's stand-in was wrong.** It was a class of the test's own name, so the directive that keeps C1
+away from warmed kernels did not reach it. C1 compiled `run` with the small loop method inlined. HotSpot
+counts an inlined call, but its invocation event asks for the outer method alone
+(`CompilationPolicy::method_invocation_event`), so C2 got `run` and never the loop: `loopDense0` at tier
+2 or 3 and `run` at tier 4, in each failure. It passed where C2 was asked for the loop first. The
+stand-in now has a warmed kernel's name and a loop over the rows, whose back edges have C2 asked for it
+long before `run`, as in the 418 listings of 9.3, where C2 had compiled a loop method of every kernel.
+
+**The rule was wrong too, for one of those 418.** `try_cast(s1 AS TINYINT)` under `count` had both compiles
+of `loopMasked0` thrown away, the last numbered 37327, and `run` in use, numbered 37429. C2 was idle and
+the loop's row count went on, so `run` must hold it: a loop that is still called by itself is asked for
+again. The gate named it not warmed in runs 53216909286 and 53233948050.
+
+**The rule now:** a loop method runs as C2's code when its own is in use, or when C2 compiled it once and a
+method above it on its side has C2's code in use that is newer. One that C2 refused has no code of C2's at
+all, so it still waits for the deadline.

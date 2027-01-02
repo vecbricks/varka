@@ -32,8 +32,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.execution.vectorized.OnHeapColumnVector
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.test.SharedSparkSession
-import org.apache.spark.sql.types.{DateType, DayTimeIntervalType, DecimalType, DoubleType,
-  IntegerType, LongType, StringType, TimestampNTZType, TimestampType, TimeType, UuidType}
+import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DateType, DayTimeIntervalType,
+  DecimalType, DoubleType, IntegerType, LongType, ShortType, StringType, TimestampNTZType,
+  TimestampType, TimeType, UuidType}
 import org.apache.spark.sql.util.ArrowUtils
 import org.apache.spark.sql.vectorized.{ArrowColumnVector, ColumnarBatch}
 
@@ -170,14 +171,34 @@ class VarkaFilterExecSuite extends QueryTest with SharedSparkSession with VarkaT
     assert(batchRows(plan) === Seq(Seq(1, 7), Seq(3, null)))
   }
 
-  test("a column of every 8-byte type keeps its bits and nulls through the compaction") {
-    // Values and nulls are written to and read from Arrow's buffers, so one loop serves the six
-    // types and all 64 bits are compared. The condition reads the date alone. 200 rows end in a
+  test("a column of each fixed width keeps its bits and nulls through the compaction") {
+    // Values and nulls are written to and read from Arrow's buffers, so one loop serves all the
+    // types and every byte is compared. The condition reads the date alone. 200 rows end in a
     // partial word and select two rows in three; column 0 has no null.
     val rows = 200
     val types = Seq(LongType, DoubleType, TimestampType, TimestampNTZType, TimeType(),
-      DayTimeIntervalType())
-    def value(c: Int, i: Int): Long = (c * rows + i + 1) * 0x9E3779B97F4A7C15L
+      DayTimeIntervalType(), BooleanType, ByteType, ShortType, DecimalType(9, 2),
+      DecimalType(18, 2), DecimalType(38, 10))
+    // The width Arrow gives the type's vector, 0 for a bitmap.
+    def widthOf(dt: DataType): Int = dt match {
+      case BooleanType => 0
+      case ByteType => 1
+      case ShortType => 2
+      case _: DecimalType => 16
+      case _ => 8
+    }
+    /** The bytes of a value, one of 0 or 1 for a bit. */
+    def value(c: Int, i: Int): Seq[Byte] = {
+      val bits = (c * rows + i + 1) * 0x9E3779B97F4A7C15L
+      widthOf(types(c)) match {
+        case 0 => Seq((bits >>> 17 & 1).toByte)
+        case width => (0 until width).map(b => ((bits >>> (b % 8 * 8)) + b).toByte)
+      }
+    }
+    def read(vector: BaseFixedWidthVector, i: Int): Seq[Byte] = vector.getTypeWidth match {
+      case 0 => Seq(BitVectorHelper.get(vector.getDataBuffer, i).toByte)
+      case width => (0 until width).map(b => vector.getDataBuffer.getByte(i.toLong * width + b))
+    }
     def isNull(c: Int, i: Int): Boolean = c > 0 && (i + c) % 5 == 0
     val selected = (0 until rows).filter(_ % 3 != 0)
     val allocator = ArrowUtils.rootAllocator.newChildAllocator("varka-test", 0, Long.MaxValue)
@@ -191,10 +212,16 @@ class VarkaFilterExecSuite extends QueryTest with SharedSparkSession with VarkaT
       val sources = types.zipWithIndex.map { case (dt, c) =>
         val vector = ArrowUtils.toArrowField(s"c$c", dt, nullable = true, "UTC")
           .createVector(allocator).asInstanceOf[BaseFixedWidthVector]
-        assert(vector.getTypeWidth === 8, s"$dt")
+        assert(vector.getTypeWidth === widthOf(dt), s"$dt")
         vector.allocateNew(rows)
         for (i <- 0 until rows) {
-          vector.getDataBuffer.setLong(i * 8L, value(c, i))
+          widthOf(dt) match {
+            case 0 =>
+              BitVectorHelper.setValidityBit(vector.getDataBuffer, i, value(c, i).head.toInt)
+            case width => value(c, i).zipWithIndex.foreach { case (byte, b) =>
+              vector.getDataBuffer.setByte(i.toLong * width + b, byte.toInt)
+            }
+          }
           if (isNull(c, i)) {
             vector.setNull(i)
           } else {
@@ -224,7 +251,7 @@ class VarkaFilterExecSuite extends QueryTest with SharedSparkSession with VarkaT
           selected.zipWithIndex.foreach { case (i, pos) =>
             assert(copy.isNull(pos) === isNull(c, i), s"$dt, row $i")
             if (!isNull(c, i)) {
-              assert(copy.getDataBuffer.getLong(pos * 8L) === value(c, i), s"$dt, row $i")
+              assert(read(copy, pos) === value(c, i), s"$dt, row $i")
             }
           }
         }
