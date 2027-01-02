@@ -115,6 +115,12 @@ public final class VarkaMakeTimestampSuite {
   /** {@link #run} with {@code zone} as the session's. */
   private static Outcome run(String list, List<Args> rows, int batchRows, boolean ansi,
       String timestampType, String zone, Consumer consumer) {
+    return run(list, rows, batchRows, ansi, timestampType, zone, consumer, 0);
+  }
+
+  /** {@link #run} of a list with {@code residual} outputs that the compiler leaves to Spark. */
+  private static Outcome run(String list, List<Args> rows, int batchRows, boolean ansi,
+      String timestampType, String zone, Consumer consumer, int residual) {
     var numbered = new ArrayList<Object[]>();
     for (Args a : rows) {
       numbered.add(new Object[] {numbered.size(), a.y(), a.mo(), a.dd(), a.h(), a.mi(),
@@ -136,7 +142,7 @@ public final class VarkaMakeTimestampSuite {
           context, query.list(), fixture, conf, consumer, Options.COLUMN_PATH);
     });
     assertTrue(outcome.ok(), String.join("\n", outcome.findings));
-    assertEquals(0, outcome.residual, context + ": left to the row path");
+    assertEquals(residual, outcome.residual, context + ": left to the row path");
     return outcome;
   }
 
@@ -302,18 +308,44 @@ public final class VarkaMakeTimestampSuite {
       String literal = "(y, mo, dd, h, mi, s, '" + zone + "')";
       List<Args> rows = withNulls(locals(year));
       for (boolean ansi : new boolean[] {true, false}) {
-        for (String list : List.of(
-            "make_timestamp" + FIELDS + " AS v, try_make_timestamp_ltz" + FIELDS + " AS w",
-            "CAST(make_timestamp_ltz" + FIELDS + " AS DATE) AS v")) {
-          assertTrue(run(list, rows, 10_000, ansi, "TIMESTAMP_LTZ", zone, Consumer.COLUMNS)
-              .served(), year + ", " + list);
-        }
+        assertTrue(run("make_timestamp" + FIELDS + " AS v, try_make_timestamp_ltz" + FIELDS
+            + " AS w", rows, 10_000, ansi, "TIMESTAMP_LTZ", zone, Consumer.COLUMNS).served(),
+            year.toString());
         for (Consumer consumer : Consumer.values()) {
           assertTrue(run("try_make_timestamp" + literal + " AS v, make_timestamp_ltz" + literal
               + " AS w", rows, 64, ansi, "TIMESTAMP_LTZ", "Asia/Tokyo", consumer).served(),
               year + ", " + consumer);
         }
       }
+    }
+  }
+
+  @Test
+  @DisplayName("the date of make_timestamp_ltz of six fields equals Spark's across every gap and "
+      + "overlap of a year, in the kernel for a driver of 256-bit vectors, and for one of 128 bits "
+      + "too but under a fixed offset, where the row path answers")
+  void zonedDates() {
+    String list = "CAST(make_timestamp_ltz" + FIELDS + " AS DATE) AS v";
+    var defaults = VarkaEmitOptions.DEFAULTS;
+    try {
+      for (int bits : new int[] {256, 128}) {
+        VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(OPTIONS
+            .withMaxChainDepth(defaults.maxChainDepth()).withChainCapLongBits(bits));
+        for (ZoneYear year : VarkaLocalLineKernels.YEARS) {
+          // The offset is taken away for the instant and added again for the date, each under a
+          // guard, so the tree is 17 levels high. It is 13 under UTC and 15 in a zone whose offset
+          // changes. A tree of ints and longs may have 16 at 128 bits, and 32 from 256 on.
+          boolean tooHigh = bits == 128 && year.zone().equals("+05:30");
+          List<Args> rows = withNulls(locals(year));
+          for (boolean ansi : new boolean[] {true, false}) {
+            Outcome outcome = run(list, rows, 10_000, ansi, "TIMESTAMP_LTZ", year.zone(),
+                Consumer.COLUMNS, tooHigh ? 1 : 0);
+            assertEquals(!tooHigh, outcome.served(), year + ", " + bits + " bits");
+          }
+        }
+      }
+    } finally {
+      VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(OPTIONS);
     }
   }
 
