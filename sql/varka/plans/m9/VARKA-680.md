@@ -116,7 +116,8 @@ larger of its best and its median ratio, row path over Varka, so a row is slow o
 3. The **band** is the spread of a row's readings, largest less smallest, and at least **0.03**.
    A row is slow when its median reading plus the band is under 1.0X.
 4. A slow row that is not listed fails the gate. A listed row fails when its median plus the band
-   is under its listed ratio.
+   is under its listed ratio. That band is a tenth of the listed ratio at least, but for a listed
+   ratio of 1, whose row wins by its best run (part 680h, 9.4).
 5. A median under 1.0X within the band is reported as unsettled and passes.
 6. A row with fewer than three readings that is under 1.30 fails as not repeated: a job that lost
    its reruns must not pass.
@@ -139,9 +140,10 @@ larger of its best and its median ratio, row path over Varka, so a row is slow o
 
 **The list** is `sql/varka/ci/never-slower.tsv`: width, consumer, ratio, owner (`VARKA-<n>`), the row's SQL,
 and a note. An entry whose SQL is in neither the table nor the compositions fails, and so does one
-with no owner. G7 wants no temporal row on the list: each is to be made faster or declined. The
-tool counts those that are, and the row closes at a count of zero; until then an entry keeps the
-gate able to fail on a new loser. A row is temporal when it reads a column of a date, time,
+with no owner. At 256 bits G7 wants no temporal row on the list: each is to be made faster or declined, and
+the row closes at a count of zero there. At 128 bits the list holds the known losses, temporal ones
+too, which the owner keeps in Varka until milestone 10 (9.4). The tool counts the temporal lines of a
+width. A listed row that needs its line no longer is named in the report and fails nothing. A row is temporal when it reads a column of a date, time,
 timestamp or interval type, casts to one, or its family's name says so (`Calendar fields` holds
 `make_date` over three numbers).
 
@@ -221,7 +223,8 @@ pool, two widths each, and up to twelve lists to own.
 | 680e, `varka-680e-gate-median` | rule 9, the table `tiny`, and the reading of `atan2` (9.1) | 400 lines |
 | 680f, `varka-680f-gate-warm-up` | the kernel warm-up on, rules 10 and 11, twelve shards (9.2) | 600 lines |
 | 680g, `varka-680g-cold-rows` | a warm-up ends when C2 is done with a kernel that still allocates, and the gate times that kernel (9.3) | 500 lines |
-| 680d | a run with the plant and one without, the list's entries, both widths' committed results; a row each for what the list holds | results |
+| 680h, `varka-680h-known-losses` | the known losses at 128 bits on the list, and how much worse a listed row must get to fail (9.4) | 400 lines |
+| 680d | a run with the plant and one without, both widths' committed results | results |
 
 ## 6. Tests
 
@@ -262,8 +265,8 @@ pool, two widths each, and up to twelve lists to own.
    with its row work included, which is what a user gets.
 5. **The pool loses its 7763s.** Then every night is green and not measured. The warning is all
    that says so; decision (b) is the way out here too.
-6. **The list is empty until the first full run is read**, so each slow row fails the nights before
-   that, and the failures gather in one issue.
+6. **A row near 1 changes sides.** 49 rows were unsettled in the run that the 128-bit list is from
+   (9.4). One that reads slow another night fails, since it has no line.
 
 ## 8. What stays as it is
 
@@ -535,7 +538,58 @@ one 0.3 s, a cold one over 60 s, and the setup 150 s. A cold row that settles co
 So twelve shards and 45 minutes stay. Two repeats of 50 rows add about 9 minutes each. The compositions
 of 3.2 with several columns are among the 258. At 256 bits the first JVMs took 27 to 35 minutes.
 
-**Decision for the owner.** Should a kernel that C2 leaves allocating at two 64-bit lanes stay on the
-row path? Default and recommendation: (a) no. These choices stay fused and go on the list, as decided
-for them until milestone 10 (row 800), and a slow row is declined by its own rule. (b) Yes, for every
-such kernel: no change to the gate's list, but it gives up the kernels that win by 100X.
+**The owner's decision.** Should a kernel that C2 leaves allocating at two 64-bit lanes stay on the
+row path? (a) No: it stays fused, and where it is slow it goes on the list. (b) Yes, for every such
+kernel, which gives up those that win by 100X. **Answered on 2 January 2027: (a)**, for every
+expression that is slower than Spark at 128 bits (9.4).
+
+### 9.4 The known losses at 128 bits (680h)
+
+*2 January 2027.* Run 53233948050 of part 680g is the first that read every row at 128 bits:
+`results/VARKA-680-gate-53233948050-128-bits.txt`, EPYC 7763, warm-up on. Of 3100 checks, each one row
+under one consumer, 1547 pass, 1276 are declined, 227 are slow, 49 unsettled and 1 not warmed.
+
+**The owner decided that day** that the expressions slower than Spark at 128 bits stay in Varka, as
+known losses on the gate's list, and that milestone 10 makes them faster. The word of 1 January kept the
+choices and hashes of dates and times; this one covers those of numbers and all the others. Decision 15
+of `PLAN.md` still holds for what already declines. At 256 bits it lists nothing.
+
+**What the gate promises now.** At 256 bits no kernel is slower than Spark's row path. At 128 bits none
+is but the listed ones, and none of those gets clearly slower than it was.
+
+| kind | `max` | `count` |
+|---|---:|---:|
+| choices: `CASE`, `if`, `coalesce`, `nvl2`, `nullif` and their kin | 63 | 24 |
+| `greatest`, `least` | 27 | 19 |
+| `hash`, `xxhash64` | 19 | 12 |
+| casts | 11 | 6 |
+| date and time arithmetic | 12 | 0 |
+| quotients | 6 | 1 |
+| `try_cast` | 4 | 4 |
+| rounding: `date_trunc`, `round`, `truncate` | 4 | 1 |
+| `bit_get`, `bitmap_bit_position`, `bitmap_bucket_number` | 3 | 2 |
+| `extract` | 3 | 0 |
+| `l2 > l` as a value | 1 | 0 |
+| **listed** | **153** | **69** |
+
+**Which row ends them.** Row 800, for 221 of the 222: `sql/varka/width_audit.json` has C2 refuse a mask of
+two 64-bit lanes in each. `extract(MONTH FROM ym)` has none. It writes a `TINYINT` from an int kernel, so
+its loss is the narrow store of row 603. Four casts to a nanosecond timestamp are slow under `max` at 256
+bits too (run 53233456344), so masks are not all of their loss: `CAST(dy AS TIMESTAMP_NTZ(9))`, `ntzy` and
+`ltzy` to 9 digits, and `t9` to 8. Their 256-bit checks still fail.
+
+**What is not listed:**
+
+- The five checks of plain columns beside computed ones, 3 under `max` and 2 under `count`. The run's
+  branch lacks row 914, whose writer should cure them; they fail until a run shows that.
+- `try_cast(s1 AS TINYINT)` under `count`, not warmed, which no line can excuse (rule 10).
+- The 49 unsettled checks, which do not fail (rule 5).
+
+**How much worse is worse.** The smallest band, 0.03, is less than a kernel's median moves from run to
+run. Runs 53216909286 and 53233456344 timed 80 checks at 256 bits in three JVMs each. With the first run
+as the list, the second would fail 3 of them by the band alone, and none once the band is a tenth of the
+listed ratio at least, as rule 9 has it for medians. The other way round it is 8 and 6, and some of
+those kernels did change speed by a fifth, over two commits. So a listed row fails once it has lost more
+than a tenth.
+For the same reason a line holds the median ratio too where that is under 0.56: a tenth less is under
+the 0.5 of rule 9.

@@ -68,9 +68,10 @@ median's, `0.60/0.45`, with `1/0.04` for a row that is slow by its median alone.
 `check` fails on
 
   * a slow row that `sql/varka/ci/never-slower.tsv` does not list for this width and consumer;
-  * a listed row whose median plus the band is under the ratio it is listed with;
+  * a listed row that got worse than its line: the median plus the band, here a tenth of the listed
+    ratio at least, is under that ratio;
   * a row slow by its median that is not listed with a median ratio, or whose median ratio plus the
-    spread of its JVMs', a tenth of it at least, is under that one;
+    spread of its JVMs', a tenth of the listed one at least, is under that one;
   * a suspect with fewer than MIN_READINGS readings, since its repeats were lost;
   * a row with status `fallback` or `error`, or with a different status in two JVMs, unless it is
     listed with the ratio `-`;
@@ -83,7 +84,8 @@ It names, without failing, the rows whose compiled kernel allocates, the rows no
 rows under 1 within the band, the listed rows that no longer need their line, the rows judged on
 small values only because their kernel handed the ordinary ones back, and the rows whose time is
 near the floor, where a query's fixed cost hides the kernel's. It counts the listed rows that are
-temporal, which milestone 9 closes at zero. `--out` writes one line a row, which is the committed
+temporal: none may be at 256 bits, and those at 128 are losses the owner keeps until milestone 10.
+`--out` writes one line a row, which is the committed
 result of a width.
 
 The exit status is 1 for a finding, and 2 for arguments or files it cannot judge: no row in any
@@ -113,7 +115,9 @@ MIN_BAND = 0.03
 # A median ratio under this fails whatever the best run says: half the runs took twice Spark's time.
 MEDIAN_FLOOR = 0.5
 MEDIAN_SUSPECT = 1.0
-MEDIAN_BAND = 0.1
+# A listed row has to lose this part of its ratio before it has got worse: between two runs of one
+# kernel the median moves by more than MIN_BAND.
+LISTED_BAND = 0.1
 # A Varka arm under this many times the floor is mostly the fixed cost of running a query.
 NEAR_FLOOR = 2.0
 
@@ -377,12 +381,14 @@ def judge(readings, entry):
     slow = median + band < 1
     if slow and at is None:
         return verdict("slow")
-    if slow and median + band < at:
+    # A ratio of 1 says that the row's best run wins, so it leaves no loss to allow for.
+    if slow and median + (band if at == 1 else max(band, LISTED_BAND * at)) < at:
         return verdict("fell further")
     if by_median < MEDIAN_FLOOR:
-        spread = max(MEDIAN_BAND * by_median, max(medians) - min(medians))
         covered = at is not None and entry.by_median is not None
-        covered = covered and by_median + spread >= entry.by_median
+        if covered:
+            spread = max(LISTED_BAND * entry.by_median, max(medians) - min(medians))
+            covered = by_median + spread >= entry.by_median
         return verdict("listed" if covered else BY_MEDIAN)
     return verdict("listed" if slow else "unsettled" if median < 1 else "passes")
 
@@ -578,6 +584,8 @@ def selftest():
         assert run("i + 1", 0.8, 0.81, 0.8, entry=blind) == "slow"
         assert run("i + 1", 0.8, 0.81, 0.8, entry=at) == "listed"
         assert run("i + 1", 0.78, 0.79, 0.78, entry=at) == "listed"
+        assert run("i + 1", 0.73, 0.74, 0.73, entry=at) == "listed"
+        assert run("i + 1", 0.71, 0.72, 0.71, entry=at) == "fell further"
         assert run("i + 1", 0.6, 0.61, 0.6, entry=at) == "fell further"
         assert run("i + 1", 0.8, 1.2, 0.9) == "unsettled"
         assert run("i + 1", 0.98, 0.98, 0.98) == "unsettled"
@@ -611,6 +619,15 @@ def selftest():
         assert boxing(0.8, 11, 11, 11, entry=at)[0] == "listed"
         assert boxing(0.8, 11)[0] == "not repeated"
         assert said not in boxing(3, 0)[1]
+
+        # A line that its row needs no longer is named, and one of another width excuses nothing.
+        for width, ratio, kind in ((128, 1.4, "passes"), (256, 0.8, "slow")):
+            results = read_results(files(*([row("i + 1", ratio)] for _ in range(3))), 128)
+            entries = {(width, "count", "i + 1"): at}
+            verdicts, lines, failing = check(results, rows, temporal, entries, 128)
+            assert verdicts["count", "i + 1"].kind == kind and failing == (kind == "slow")
+            stale = "listed, and needs its line no longer: 1"
+            assert (stale in lines) == (kind == "passes")
 
         # What a run's line says of the warm-up. A file from before it said so had it off.
         for word, said in (("\ton", "on"), ("\toff", "off"), ("", "off")):
@@ -675,7 +692,12 @@ def selftest():
         assert late(0.01, 0.01, 0.01, entry=line(1, 0.04))[0] == BY_MEDIAN
         assert late(0.45, 0.45, 0.45, best=0.6, entry=line(0.6, 0.45))[0] == "listed"
         assert late(0.3, 0.4, 0.48, best=0.6, entry=line(0.6, 0.45))[0] == "listed"
+        # The median too has to lose a tenth of what is listed.
+        for now, kind in ((0.452, "listed"), (0.44, "fell further")):
+            assert late(now, now, now, best=now, entry=line(0.5, 0.5))[0] == kind
+        assert late(0.44, 0.44, 0.44, best=0.6, entry=line(0.6, 0.5))[0] == BY_MEDIAN
         # A line for the late compile does not cover a kernel that is slow once compiled.
+        assert late(0.04, 0.04, 0.04, best=0.92, entry=line(1, 0.04))[0] == "fell further"
         assert late(0.04, 0.04, 0.04, best=0.06, entry=line(1, 0.04))[0] == "fell further"
 
         first = files([row("i + 1", 0.9, consumer="max"), row("i + 1", 3)])

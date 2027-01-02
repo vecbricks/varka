@@ -755,8 +755,8 @@ served, in ns a row, Spark's row path and then Varka, on an EPYC 7763 at 128 bit
 
 - **The choices stay fused.** The owner decided on 1 January 2027 that the temporal choices that
   lose a little at two lanes under a consumer of rows stay in Varka, on the never-slower gate's list.
-  He was shown the microsecond types. Taking the nanosecond choices the same way is the lead's
-  extension of that word by type (`VARKA-680.md` 9).
+  He was shown the microsecond types. His decision of 2 January 2027 covers the nanosecond choices
+  too (`VARKA-680.md` 9.4).
 - **The null tests** serve the filters and the choices, and fall with them. None was timed alone.
 - **The guards** went to row 878 with the conversions.
 
