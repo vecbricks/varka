@@ -9,7 +9,8 @@ Row I of `PLAN.md`, its last row, and the closing task that `CONTRIBUTING.md` ("
 of every milestone.
 
 **Done when** the post is published, the results are written into `PLAN.md`, and the milestone's
-close is recorded in `sql/varka/plans/README.md`.
+close is recorded in `sql/varka/plans/README.md`. And the key of the model's questions is deleted:
+the provider refused it in a call after 888b merged, and section 9 has the date (3.4).
 
 ## 2. The admission check, done
 
@@ -87,6 +88,12 @@ By the list of `CONTRIBUTING.md`. What is special to this milestone:
 - **Three dates are handed over** to the next milestone's closing row, as they fall after this one:
   how often the interpreter had to follow the IR (`VARKA-890.md` section 7), how often `looked` was
   asked for (`VARKA-883.md` section 6), and whether anybody uses the service (`VARKA-895.md` 3.6).
+- **The key of the model's questions is deleted, and this row owns that.** Its last use is in 888b
+  (section 5, point 3), so nobody deletes it before 888b is merged. Then the owner deletes it at
+  the provider, and the lead runs `varka_book_ask.py --key-refused`, one short call with the old
+  key. When that passes, the lead deletes the file with the key, and 888c writes the date and
+  "refused" into section 9, without the key or the account. **888c is not merged without that
+  line.** If 888b is given up, the key is deleted in the same way before 888c.
 - Lessons for `sql/varka/skills/`: at least how C2 keeps positions, from row 880.
 - Rows that are not done move with a reason to a later milestone, and the lead files them.
 
@@ -100,7 +107,7 @@ No kernel, no spec, no op count. Row 895 stays open if it is open, and the miles
 |---|---|---|
 | `dev/varka_book.py`: `goals` | a | 3.1 |
 | `sql/varka/plans/m13/POST.md`, `POST_SHORT.md`, figures | b | 3.3 |
-| `dev/varka_book_ask.py`: `--page`, with its self-test | b | 5, point 3 |
+| `dev/varka_book_ask.py`: `--page` and `--key-refused`, with their self-tests | b | 3.4; 5, points 3 and 6 |
 | `PLAN.md` section 6; `sql/varka/plans/README.md`; `CHANGELOG.md`; `README.md`; `docs/sql-varka.md`; `m10/SCOPE.md`; `sql/varka/skills/`; `dev/varka_ops/README.md` | c | 3.1, 3.2, 3.4 |
 
 ## 5. Tests, and what each is for
@@ -113,13 +120,16 @@ No kernel, no spec, no op count. Row 895 stays open if it is open, and the miles
    project knows Varka. This way of the tool is new in 888b: `VARKA-887.md` 3.4 lets it answer over
    the built book alone, and the post is not in it. It sends the text of that one file with the
    question, gives no other tool, and keeps the limit of calls and the record of each; its
-   self-test shows that a second file is refused. **The key of row 887 is kept until this is
-   done**, and then deleted. If the owner gives no key (`VARKA-887.md` 10, question 2), one of the
-   readers of row 887 answers the two questions instead. The questions: what is it about, what can
-   I do with it? And `varka_quote_check.py`.
+   self-test shows that a second file is refused. It uses the key of row 887, and what is left of
+   its 20 dollars. The questions: what is it about, what can I do with it? And
+   `varka_quote_check.py`.
 4. 3.2, step 5, by hand, on the public address.
 5. In c: `dev/varka_plan_rows.py check m13`; every row of the table is done, moved or named as
    open; no file but records names milestone 13 as the one in flight.
+6. `varka_book_ask.py --key-refused`, in the self-test against a server that is played: it passes
+   when the server says that it does not know the key, and fails when the server answers, when it
+   says that the limit is used up, and when it does not reply. *A key at its limit is refused too,
+   and still exists.*
 
 ## 6. The measurement
 
@@ -151,8 +161,8 @@ form and its index; (4) which rows of the table are still open.
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
 | a | `[VARKA-888] Check that the book leads from a query to its instructions`; `varka-888a-goals`, from `master` | 250 |
-| b | `[VARKA-888] Tell how a reader gets from hour(t) to one instruction`; `varka-888b-post`, from `master` after 887c merged | 390 |
-| c | `[VARKA-888] Close milestone 13: results, changelog, the public book`; `varka-888c-close`, from `master` after 888b and 894c merged | 350 |
+| b | `[VARKA-888] Tell how a reader gets from hour(t) to one instruction`; `varka-888b-post`, from `master` after 887c merged | 410 |
+| c | `[VARKA-888] Close milestone 13: results, changelog, the public book`; `varka-888c-close`, from `master` after 888b and 894c merged and the key is refused | 350 |
 
 ## 9. Outcome
 

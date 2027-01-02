@@ -95,9 +95,16 @@ marked wrong, and at five marked right.
   If it has more than 12 right, the questions are too easy: the lead is told, and the result says
   so.
 - **Where it runs.** By hand, by the lead, in an empty folder on a machine without this repository.
-  The key is the owner's (section 10, question 2). It is read from a file that the lead names, is
-  never printed, and is no secret of the repository, so no workflow can spend it. The script counts
-  what the calls used and stops at a number given at the start.
+  The script reads the key from a file that the lead names, never prints it, and it is no secret of
+  the repository, so no workflow can spend it.
+- **The key is a new one, made by the owner for these tests alone, with a limit of 20 dollars**
+  (section 10, question 2). The limit is for everything: the runs here, their marking, runs again
+  after 887c, and the reading of the post in 888b. The script counts what the calls used and stops
+  at a number given at the start; the lead gives it what is left of the 20 dollars by the records
+  of the runs before. So the count holds also where a provider's limit starts again each month.
+- **This row does not delete the key**, since 888b still needs it. Row 888 owns that
+  (`VARKA-888.md` 3.4). No file, record or pull request names the key, the account or the
+  provider's address of it.
 - **A cited page must hold the answer.** An answer that is right while its page is silent counts as
   not found, and the page is a finding.
 
@@ -193,7 +200,9 @@ Not started.
 2. **Whose key pays for the questions to the model, and how much may it spend?** Needed before
    887b: 80 questions and their marking. (a) *A key that you make for this alone, with a limit set
    at the provider, and that you delete when row 888 has used it for the post (`VARKA-888.md` 5,
-   point 3).* Recommended: a mistake costs the limit at most. The script's first five questions
-   give the cost of the whole, and the lead tells you before the rest. (b) A key that you have
-   already: nothing to set up, but its limit is not for this. (c) No key: fresh agents of this
-   project answer. Free, but they know Varka before they read, and G7 would not be shown.
+   point 3).* Recommended: a mistake costs the limit at most. (b) A key that you have already:
+   nothing to set up, but its limit is not for this. (c) No key: fresh agents of this project
+   answer. Free, but they know Varka before they read, and G7 would not be shown.
+   **Answer (2 January 2027): (a), with a limit of 20 dollars.** A new key for this alone, deleted
+   after its last use, which is in 888b. The script's first five questions give the cost of the
+   whole; if that is more than the limit, the lead stops and asks before the rest.

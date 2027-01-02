@@ -420,7 +420,7 @@ on 1 January 2027; no part is over 1,000. Which row shows which goal is the tabl
 | F 885 | 4 | 2,150 | 882c, 883b, 884a, 887a |
 | G 886 | 3 | 2,540 | 889b, 893c |
 | H 887 | 3 | 1,350 | part a: the close of milestone 11; parts b and c: 883, 884, 885, 889, 890, 892d |
-| I 888 | 3 | 990 | 887c, 894c; part a only 883b, 884c, 885c |
+| I 888 | 3 | 1,010 | 887c, 894c; part a only 883b, 884c, 885c |
 | J 889 | 3 | 1,930 | 882c, 893c |
 | K 890 | 4 | 3,100 | 881b, 882a, 889b |
 | L 891 | 10 | 6,920 | 880; milestone 11; row 653, parts B and E |
@@ -428,7 +428,7 @@ on 1 January 2027; no part is over 1,000. Which row shows which goal is the tabl
 | N 893 | 3 | 2,100 | 880; milestone 11; part c: 881a |
 | O 894 | 6 | 4,330 | 886c; parts a1, a2 and a3 only 886b |
 | P 895 | 5 | 1,550 | 894d and the owner's choices 1 to 6; parts b and d: 888; part d: the seventh choice |
-| **all** | **64** | **38,500** | |
+| **all** | **64** | **38,520** | |
 
 ## 4. Risks
 
@@ -498,7 +498,8 @@ left as they were written.
 
 Asked on 1 January 2027.
 
-**Answered by the owner on 1 January 2027.** The answer also stands under each question in its plan.
+**Answered by the owner on 1 January 2027, and the model's key on 2 January.** The answer also
+stands under each question in its plan.
 
 | question | where | answer |
 | :--- | :--- | :--- |
@@ -514,6 +515,7 @@ Asked on 1 January 2027.
 | Where does gVisor's `runsc` come from? | 894, 10.3 | gVisor's own source, pinned to a release and raised each week |
 | Who reviews the security? | 894, 10.2 | **a fresh agent only, no person**, against the recommendation |
 | May the machine run nginx, certbot and Docker? | 895, 10.8 | yes, **all three from Ubuntu's own archive**, against the recommendation |
+| Whose key pays for the questions to a model, and up to what? | 887, 10.2 | **a new key for this alone, with a limit of 20 dollars** (2 January 2027); deleted after its last use in 888b, which row 888 owns |
 
 **Still open.** Each plan assumes the recommended answer until the owner gives one.
 
@@ -522,5 +524,4 @@ Asked on 1 January 2027.
 | Which drawing style has the book? | 880, 10.1 | 880c goes on | straight lines, seen on a sheet with two candidates |
 | Which of two maps? | 884, 3.2 | 884a goes on | none yet: seen on a sheet |
 | Who are the three readers? | 887, 10.1 | a month before 887b | three people whom the owner knows from Spark |
-| Whose key pays for the questions to a model, and up to what? | 887, 10.2 | 887b | a new key for this alone, with a limit, deleted when 888b has used it |
 | The seven choices of 2.8 | 895, 10 | 895a1; the last, the day, 895d | there, one by one |
