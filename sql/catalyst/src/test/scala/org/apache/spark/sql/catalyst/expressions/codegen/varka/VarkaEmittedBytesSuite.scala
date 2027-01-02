@@ -392,12 +392,12 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
    * The emissions the oracle pins beyond the defaults: those a session can select, and two
    * reference forms whose frames span the kernel.
    *
-   * Only one field of `VarkaEmitOptions` has a configuration in front of it -
+   * A few fields of `VarkaEmitOptions` have a configuration in front of them. The first was
    * `spark.sql.codegen.varka.emit.useAVX`, which VARKA-121 added so that a machine whose
-   * converts do not become instructions can ask for the magic form. Everything else on the
-   * record reaches the emitter through a test hook alone, and the audit test below records
-   * which of those move bytes. The oracle therefore pins the defaults in full, shape by
-   * shape, and each of these arms as one digest per width: a digest is enough to catch a
+   * converts do not become instructions can ask for the magic form; `VarkaSessionEmit` lists the
+   * others. The rest of the record reaches the emitter through a test hook alone, and the audit
+   * test below records which of those move bytes. The oracle therefore pins the defaults in full,
+   * shape by shape, and each of these arms as one digest per width: a digest is enough to catch a
    * change, and pinning every arm shape by shape would multiply a large file by the arms to
    * say the same thing.
    *
@@ -424,12 +424,20 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
    * so its digest is the defaults', and today the pin holds only that: the flag leaves every
    * emission alone. It covers a contracted form once the row that fuses a math function adds
    * coverage rows for it; the fuzz shapes hold no math node.
+   *
+   * And the steps of a time zone kernel with no mask, `zoneStepMask=false`, which a session
+   * reaches through `spark.sql.codegen.varka.emit.zoneStepMask`, and by default on an x86 host
+   * of two long lanes (VARKA-689). It moves the coverage rows that turn an instant into a local
+   * time or a local time into an instant.
+   *
+   * And the long division with no mask, `longDivide=HALF_FIRST` (VARKA-699), which only a test
+   * reaches. It moves every row that divides a long by a constant.
    */
   private def pinnedArms: Seq[(String, VarkaEmitOptions => VarkaEmitOptions)] =
     Seq(VarkaEmitOptions.USE_AVX_UNKNOWN, 0, 1, 2, 3).map { level =>
       s"useAVX=$level" -> ((o: VarkaEmitOptions) => o.withUseAVX(level))
     } ++ subjectArms ++ laneArms ++ storeArms ++ referenceArms ++ contractArms ++ maskArms ++
-      wideArms
+      wideArms ++ zoneArms ++ divideArms
 
   /**
    * The widening product's two machine options (VARKA-361.md 361b), pinned for the reason the
@@ -474,6 +482,20 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
   private def contractArms: Seq[(String, VarkaEmitOptions => VarkaEmitOptions)] = {
     val arm = optionArms.find(_.name == "mathUlpContract=true").getOrElse(
       fail("the options table has no arm mathUlpContract=true to pin"))
+    Seq(arm.name -> arm.arm)
+  }
+
+  /** The zone steps with no mask, by their table name, as the opt-in arm is pinned. */
+  private def zoneArms: Seq[(String, VarkaEmitOptions => VarkaEmitOptions)] = {
+    val arm = optionArms.find(_.name == "zoneStepMask=false").getOrElse(
+      fail("the options table has no arm zoneStepMask=false to pin"))
+    Seq(arm.name -> arm.arm)
+  }
+
+  /** The long division with no mask, by its table name, as the mask construction is pinned. */
+  private def divideArms: Seq[(String, VarkaEmitOptions => VarkaEmitOptions)] = {
+    val arm = optionArms.find(_.name == "longDivide=HALF_FIRST").getOrElse(
+      fail("the options table has no arm longDivide=HALF_FIRST to pin"))
     Seq(arm.name -> arm.arm)
   }
 
@@ -699,7 +721,11 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
         "without VectorMask.fromLong (VARKA-375); and the widening product's two machine " +
         "options (VARKA-361 361b), its low word as one long multiply " +
         "(decimalWideMulLow=MULVL) and its sign word as a negated logical shift or a compare " +
-        "and choice (decimalSignWord=NEG_LSHR, BLEND). The rest of VarkaEmitOptions is " +
+        "and choice (decimalSignWord=NEG_LSHR, BLEND); and the steps of a time zone kernel with " +
+        "no mask (zoneStepMask=false), which spark.sql.codegen.varka.emit.zoneStepMask " +
+        "reaches; and the long division with no mask (longDivide=HALF_FIRST), which takes half " +
+        "of the divisor less one from the dividend before the divide (VARKA-699). The rest of " +
+        "VarkaEmitOptions is " +
         "test-only."),
       // Always empty: a row that does not resolve or fuse fails `coverageOf`. The key stays so
       // the file keeps its bytes, and the check's skip comparison below stays with it.

@@ -28,6 +28,8 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
 
+import javax.annotation.Nullable;
+
 import jdk.incubator.vector.DoubleVector;
 import jdk.incubator.vector.LongVector;
 import jdk.incubator.vector.VectorSpecies;
@@ -50,7 +52,8 @@ import jdk.incubator.vector.VectorSpecies;
  * The unsigned borrow of {@code u - v}, {@code d} that difference less any borrow in, is the top
  * bit of {@code (~u & v) | ((~u | v) & d)}, the carry of {@code u + v} into {@code s} that of
  * {@code (u & v) | ((u | v) & ~s)} (Hacker's Delight 2-13), and {@code v == 0} the top bit of
- * {@code ~(v | -v)}. Every value is E's, in E's order, so E's argument holds unchanged.
+ * {@code ~(v | -v)}. Every value is E's, in E's order, so E's argument holds unchanged;
+ * {@code pair_remainder.smt2} proves it, and each of these bit forms equal to E's compare or blend.
  *
  * <p><b>The layout.</b> Arrow keeps a decimal as a 16-byte slot, the low word then the high
  * word, and the loop wants a lane group's low words in one vector and its high words in another.
@@ -72,8 +75,12 @@ import jdk.incubator.vector.VectorSpecies;
  * raises on them. A short last block is padded with dividend 0 and divisor 1, on which nothing
  * traps, and its word is masked to its live rows besides.
  *
- * <p>Like {@link IntRangeOps}, it runs vector code beside a kernel rather than inside one, so
- * the shared templates are warmed before its first use (VARKA-389).
+ * <p><b>Its callers.</b> {@link #column} is what a kernel's {@code run} calls for an output of
+ * the batch form ({@link VarkaBatchRemainder}, under
+ * {@code VarkaEmitOptions.decimalRemainderTwoLane}); {@link #remainder} is the same walk over a
+ * caller's word array, for the spike's arm and the suites. Like {@link IntRangeOps}, it is vector
+ * code that no emitted loop holds, so the shared templates are warmed before its first use
+ * (VARKA-389).
  */
 public final class VarkaDecimalRemainderOps {
 
@@ -86,6 +93,9 @@ public final class VarkaDecimalRemainderOps {
   private static final int L = LS.length();
   private static final ByteOrder LE = ByteOrder.LITTLE_ENDIAN;
   private static final ValueLayout.OfLong WORD = ValueLayout.JAVA_LONG.withOrder(LE);
+
+  /** A validity word, which a caller's slice of a bitmap need not align to eight bytes. */
+  private static final ValueLayout.OfLong BITS = ValueLayout.JAVA_LONG_UNALIGNED.withOrder(LE);
 
   /** The rows of a block, and so of one call of {@link #loop64}. */
   public static final int BLOCK_ROWS = 64;
@@ -114,20 +124,21 @@ public final class VarkaDecimalRemainderOps {
     }
   }
 
-  private static final long MASK32 = 0xFFFF_FFFFL;
-  private static final long MASK40 = (1L << 40) - 1;
-  private static final long MASK52 = (1L << 52) - 1;
+  static final long MASK32 = 0xFFFF_FFFFL;
+  static final long MASK40 = (1L << 40) - 1;
+  static final long MASK52 = (1L << 52) - 1;
 
   /** The bits of {@code 2^52}: or'ed onto {@code c < 2^52} they are the double {@code 2^52 + c}. */
-  private static final long EXP52 = 0x4330_0000_0000_0000L;
-  private static final double TWO52 = 0x1p52;
-  private static final double TWO104 = 0x1p104;
+  static final long EXP52 = 0x4330_0000_0000_0000L;
+  static final double TWO52 = 0x1p52;
+  static final double TWO104 = 0x1p104;
 
   /** The shrink of the estimate, {@code 1 - 2^-49}, so that it never exceeds the quotient. */
-  private static final double SHRINK = 1 - 0x1p-49;
+  static final double SHRINK = 1 - 0x1p-49;
 
-  /** The rounds of estimate and multiply-subtract. */
-  private static final int ROUNDS = 3;
+  /** The rounds of estimate and multiply-subtract, and the conditional subtractions after. */
+  static final int ROUNDS = 3;
+  static final int FIXES = 2;
 
   /**
    * This thread's block, from the global arena and never freed: 3 KB a thread that has run a
@@ -170,6 +181,91 @@ public final class VarkaDecimalRemainderOps {
       zeroDivisors[row >>> 6] = live == BLOCK_ROWS ? word : word & ((1L << live) - 1);
       transposeOut(block, out, row, live);
     }
+  }
+
+  /**
+   * One output of a kernel that the remainder writes whole, outside any lane-group loop
+   * ({@code VarkaLoopEmitter}, under {@code VarkaEmitOptions.decimalRemainderTwoLane}): the
+   * remainder of input {@code x} by input {@code y} into output {@code output}, its data and its
+   * validity, with the kernel's own arguments as {@link VarkaFusedKernel#run} takes them.
+   *
+   * <p>A row is valid where both operands are, and a zero divisor among the valid rows is null
+   * where {@code nullOnZero}, fails the batch where {@code failOnZero} (the row engine raises
+   * {@code REMAINDER_BY_ZERO}) and is otherwise a valid 0. An input's validity is read only where
+   * its null count is neither 0 nor {@code length}, as the kernels read it; the output's is
+   * written whole, {@code (length + 7) / 8} bytes, so no zeroing has to come first. Where a whole
+   * input is null every row is, and nothing is divided.
+   *
+   * @return 0, or {@link VarkaFusedKernel#STATUS_DIVIDE_BY_ZERO} where {@code failOnZero} met a
+   *         valid row with a zero divisor; the outputs are then not answers
+   */
+  public static int column(long[] srcData, long[] srcValidity, int[] srcNullCount, int x, int y,
+      long[] dstData, long[] dstValidity, int output, int length, boolean pmod,
+      boolean nullOnZero, boolean failOnZero) {
+    if (length <= 0) {
+      return 0;
+    }
+    long bitmap = (length + 7L) / 8;
+    MemorySegment ov = VarkaSegments.map(dstValidity[output], bitmap);
+    if (srcNullCount[x] == length || srcNullCount[y] == length) {
+      ov.fill((byte) 0);
+      return 0;
+    }
+    long bytes = length * 16L;
+    MemorySegment xs = VarkaSegments.map(srcData[x], bytes);
+    MemorySegment ys = VarkaSegments.map(srcData[y], bytes);
+    MemorySegment out = VarkaSegments.map(dstData[output], bytes);
+    MemorySegment xv = srcNullCount[x] != 0 ? VarkaSegments.map(srcValidity[x], bitmap) : null;
+    MemorySegment yv = srcNullCount[y] != 0 ? VarkaSegments.map(srcValidity[y], bitmap) : null;
+    MemorySegment block = BLOCK.get();
+    int status = 0;
+    for (int row = 0; row < length; row += BLOCK_ROWS) {
+      int live = Math.min(BLOCK_ROWS, length - row);
+      transposeIn(xs, ys, block, row, live);
+      long zeros = loop64(block, pmod);
+      transposeOut(block, out, row, live);
+      long at = (row >>> 6) * 8L;
+      long valid = validity(xv, at, live) & validity(yv, at, live);
+      if (live < BLOCK_ROWS) {
+        valid &= (1L << live) - 1;
+      }
+      long zeroValid = valid & zeros;
+      if (zeroValid != 0) {
+        if (failOnZero) {
+          status = VarkaFusedKernel.STATUS_DIVIDE_BY_ZERO;
+        } else if (nullOnZero) {
+          valid &= ~zeroValid;
+        }
+      }
+      if (live == BLOCK_ROWS) {
+        ov.set(BITS, at, valid);
+      } else {
+        for (int k = 0; k * 8 < live; k++) {
+          ov.set(ValueLayout.JAVA_BYTE, at + k, (byte) (valid >>> (8 * k)));
+        }
+      }
+    }
+    return status;
+  }
+
+  /**
+   * The validity of the {@code live} rows of a block whose bits start at byte {@code at} of
+   * {@code bitmap}, in the low bits, or all ones where there is no bitmap. A short block is read a
+   * byte at a time: a batch's bitmap may end with the byte of its last row, as an IPC reader
+   * slices it.
+   */
+  private static long validity(@Nullable MemorySegment bitmap, long at, int live) {
+    if (bitmap == null) {
+      return -1L;
+    }
+    if (live == BLOCK_ROWS) {
+      return bitmap.get(BITS, at);
+    }
+    long bits = 0;
+    for (int k = 0; k * 8 < live; k++) {
+      bits |= (bitmap.get(ValueLayout.JAVA_BYTE, at + k) & 0xFFL) << (8 * k);
+    }
+    return bits;
   }
 
   /**
@@ -288,7 +384,7 @@ public final class VarkaDecimalRemainderOps {
         rl = dl;
         rh = rh.sub(qh).sub(borrow);
       }
-      for (int fix = 0; fix < 2; fix++) {
+      for (int fix = 0; fix < FIXES; fix++) {
         // r - b over two words; its borrow out is r < b, and r is replaced where it is not.
         var dl = rl.sub(bl);
         var borrow = rl.not().and(bl).or(rl.not().or(bl).and(dl)).lanewise(LSHR, 63);

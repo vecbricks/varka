@@ -315,6 +315,14 @@ public final class VarkaVectorRulesSuite {
       t.gives(v.toLongArray(), List.of(t.lanes(x)));
     });
     c.put("Vector.add(Vector)", vectors((a, b) -> a.add(b)));
+    c.put("Vector.add(long)", t -> {
+      long[][] ab = t.drawPair();
+      long[] a = ab[0];
+      long b = ab[1][t.edgeLane()];
+      Vector<?> sum = t.vector(a) instanceof IntVector v ? v.add((int) b)
+          : ((LongVector) t.vector(a)).add(b);
+      t.gives(sum.toLongArray(), List.of(t.lanes(a), t.lanes(b)));
+    });
     c.put("Vector.min(Vector)", vectors((a, b) -> a.min(b)));
     c.put("Vector.max(Vector)", vectors((a, b) -> a.max(b)));
     c.put("Vector.lanewise(AND, Vector)",
@@ -326,6 +334,7 @@ public final class VarkaVectorRulesSuite {
     c.put("Vector.compare(LT, long)", compareScalar(VectorOperators.LT));
     c.put("Vector.compare(LE, long)", compareScalar(VectorOperators.LE));
     c.put("Vector.compare(GT, long)", compareScalar(VectorOperators.GT));
+    c.put("Vector.compare(GE, long)", compareScalar(VectorOperators.GE));
     c.put("Vector.compare(LT, Vector)", compareVectors(VectorOperators.LT));
     c.put("Vector.compare(GT, Vector)", compareVectors(VectorOperators.GT));
     c.put("Vector.compare(GE, Vector)", compareVectors(VectorOperators.GE));
@@ -334,6 +343,15 @@ public final class VarkaVectorRulesSuite {
       long[] b = t.drawLanes();
       boolean[] m = t.drawMask();
       Vector blended = ((Vector) t.vector(a)).blend(t.vector(b), t.mask(m));
+      t.gives(blended.toLongArray(), List.of(t.lanes(a), t.lanes(b), t.operand(m)));
+    });
+    c.put("Vector.blend(long, VectorMask)", t -> {
+      long[] a = t.drawLanes();
+      long b = t.draw();
+      boolean[] m = t.drawMask();
+      Vector<?> blended = t.vector(a) instanceof IntVector v
+          ? v.blend((int) b, (VectorMask) t.mask(m))
+          : ((LongVector) t.vector(a)).blend(b, (VectorMask) t.mask(m));
       t.gives(blended.toLongArray(), List.of(t.lanes(a), t.lanes(b), t.operand(m)));
     });
     c.put("VectorMask.and(VectorMask)", masks((a, b) -> a.and(b)));

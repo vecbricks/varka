@@ -150,6 +150,21 @@ public final class VarkaTypes {
       }
     }
 
+    /**
+     * Read as several values a row, one on each of {@code lanes}, each from an Arrow vector of its
+     * own: a nanosecond timestamp's microseconds and the nanoseconds within one. No lane holds the
+     * type's value, so {@link VarkaTypes#read(DataType)} is empty for it, and only its own compiler
+     * ({@code VarkaNanosCompiler}) reads its columns.
+     */
+    record AsParts(List<LaneType> lanes) implements Admission {
+      public AsParts {
+        lanes = List.copyOf(lanes);
+        if (lanes.size() < 2) {
+          throw VarkaErrors.illegalArgument("a value in parts has at least two, not " + lanes);
+        }
+      }
+    }
+
     /** Planned and not built: {@code row} builds the type's lane. */
     record Owed(String row) implements Admission {
       public Owed {
@@ -286,6 +301,7 @@ public final class VarkaTypes {
         case Admission.OnLane(LaneType lane) -> Optional.of(lane);
         case Admission.ByPrecision by -> Optional.of(by.lane());
         case Admission.AsCondition c -> Optional.empty();
+        case Admission.AsParts p -> Optional.empty();
         case Admission.Owed o -> Optional.empty();
         case Admission.Declined d -> Optional.empty();
       };
@@ -435,14 +451,16 @@ public final class VarkaTypes {
 
   /**
    * The width a kernel gives an output of {@code dataType}, read from the type's storage: its
-   * bytes a row for a plain value, sixteen for a decimal's slot at every precision, and
+   * bytes a row for a plain value, sixteen for a decimal's slot at every precision, eight for a
+   * nanosecond timestamp, whose output is its microseconds' and is followed by the nanoseconds'
+   * own ({@code CompiledVarkaProjection}), and
    * {@link VarkaReproduction.KernelCall#BIT_OUTPUT} for a BOOLEAN's bitmap. The one answer the
    * evaluator's destinations and the kernel warm-up share (VARKA-566). Allocates nothing, so a
    * batch can ask it.
    */
   public static int outputWidth(DataType dataType) {
     VarkaTypeId id = idOf(dataType);
-    // A declined type's storage is known, but no kernel writes it.
+    // A declined type's storage is known, but no output is of it.
     if (id == null || info(id).admission() instanceof Admission.Declined) {
       throw VarkaErrors.illegalArgument("no Varka output is of type " + dataType);
     }
@@ -468,6 +486,14 @@ public final class VarkaTypes {
    */
   public static boolean isLtz(DataType dataType) {
     return DataTypes.TimestampType.equals(dataType);
+  }
+
+  /**
+   * Whether {@code dataType} is a nanosecond timestamp, {@code TIMESTAMP_NTZ(p)} or
+   * {@code TIMESTAMP_LTZ(p)} with {@code p} from 7 to 9.
+   */
+  public static boolean isNanos(DataType dataType) {
+    return dataType instanceof TimestampNTZNanosType || dataType instanceof TimestampLTZNanosType;
   }
 
   /** The facts about {@code id}. */
@@ -512,6 +538,7 @@ public final class VarkaTypes {
                 .map(b -> (Read) new Read.Lanes(by.lane(), b.words(), info.storage()))
             : Optional.empty();
         case Admission.AsCondition c -> Optional.empty();
+        case Admission.AsParts p -> Optional.empty();
         case Admission.Owed o -> Optional.empty();
         case Admission.Declined d -> Optional.empty();
       };
@@ -617,6 +644,7 @@ public final class VarkaTypes {
         }
         case Admission.AsCondition c -> Optional.of(column + " read as a value, which row "
             + c.valuesRow() + " builds; it is read as a condition");
+        case Admission.AsParts p -> Optional.of(column + ": " + NANOS_IN_PARTS);
         case Admission.Owed o -> Optional.of(column + ": the " + id + " lane is row "
             + o.row() + "'s");
         case Admission.Declined d -> Optional.of(column + ": " + d.decision());
@@ -656,9 +684,9 @@ public final class VarkaTypes {
     return table;
   }
 
-  // The decision that declines a nanosecond timestamp until its layout is built.
-  private static final String NANOS_DECLINED = "its value is two words, the microseconds "
-      + "and the nanoseconds within one, which no kernel reads before row 699";
+  // Why an operator that is not VarkaNanosCompiler's declines a nanosecond timestamp.
+  private static final String NANOS_IN_PARTS = "its value is two words, the microseconds "
+      + "and the nanoseconds within one, which this operator does not read";
 
   // One case per id, with no default, so a new id does not compile until its facts are written.
   private static Info entry(VarkaTypeId id) {
@@ -751,18 +779,20 @@ public final class VarkaTypes {
       // A nanosecond timestamp, TIMESTAMP_NTZ(p) or TIMESTAMP_LTZ(p) with p from 7 to 9: one
       // id a kind, the precision a form (`m9/VARKA-660.md` 4.4). The storage is the eight
       // bytes of Arrow's nanosecond timestamp, which Spark's standard mapping writes
-      // (`ArrowUtils.toArrowType`); the cache writes a struct of two vectors, and that
-      // layout is row 699's to register.
+      // (`ArrowUtils.toArrowType`); the cache writes a struct of two vectors, a value's two
+      // parts, which is the layout a kernel reads (VarkaDerivedKind).
       case TIMESTAMP_NTZ_NANOS -> new Info(id, "ntz_ns", "TIMESTAMP_NTZ(9)",
-          new Admission.Declined(NANOS_DECLINED), plain(64),
+          new Admission.AsParts(List.of(LaneType.LONG, LaneType.SHORT)), plain(64),
           List.of(new TimestampNTZNanosType(7), new TimestampNTZNanosType(8),
               new TimestampNTZNanosType(9)),
-          List.of(), new Conformance.NotLanded());
+          List.of(LaneType.LONG, LaneType.SHORT),
+          new Conformance.Suite("TimestampNtzNanos"));
       case TIMESTAMP_LTZ_NANOS -> new Info(id, "ltz_ns", "TIMESTAMP_LTZ(9)",
-          new Admission.Declined(NANOS_DECLINED), plain(64),
+          new Admission.AsParts(List.of(LaneType.LONG, LaneType.SHORT)), plain(64),
           List.of(new TimestampLTZNanosType(7), new TimestampLTZNanosType(8),
               new TimestampLTZNanosType(9)),
-          List.of(), new Conformance.NotLanded());
+          List.of(LaneType.LONG, LaneType.SHORT),
+          new Conformance.Suite("TimestampLtzNanos"));
     };
   }
 

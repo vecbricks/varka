@@ -24,11 +24,13 @@ import java.util.List;
 import org.apache.spark.sql.Dataset;
 import org.apache.spark.sql.Row;
 import org.apache.spark.sql.SparkSession;
+import org.apache.spark.sql.varka.bench.DateSurfaceBenchmark.Fusion;
 import org.apache.spark.storage.StorageLevel;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import static org.apache.spark.sql.varka.bench.DateSurfaceBenchmark.planViolation;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -104,13 +106,44 @@ public class TimestampsTest {
     assertEquals("America/Los_Angeles", spark.conf().get("spark.sql.session.timeZone"));
   }
 
-  /** An entry held to a kernel before there is one would fail the Varka arm. */
+  /** An entry that is not held to a kernel may time the row path under Varka's name. */
   @Test
-  public void noEntryIsHeldToAKernelYet() {
+  public void everyEntryIsHeldToAKernel() {
     assertEquals(16, Timestamps.ENTRIES.size());
     for (Surface.Entry e : Timestamps.ENTRIES) {
-      assertFalse(e.expectFused(), e.label());
+      assertTrue(e.expectFused(), e.label());
     }
+  }
+
+  /** Every name of a refused entry is an entry's, or its refusal would fail the narrow run. */
+  @Test
+  public void theRefusedEntriesAreEntries() {
+    List<String> labels = Timestamps.ENTRIES.stream().map(Surface.Entry::label).toList();
+    assertTrue(labels.containsAll(Timestamps.REFUSED_AT_TWO_LANES));
+  }
+
+  /** At two lanes a refused entry alone may plan with no Varka node, and none may in part. */
+  @Test
+  public void onlyARefusedEntryMayPlanWithoutAVarkaNode() {
+    for (Surface.Entry e : Timestamps.ENTRIES) {
+      boolean refused = Timestamps.REFUSED_AT_TWO_LANES.contains(e.label());
+      for (boolean twoLanes : new boolean[] {false, true}) {
+        assertTrue(planViolation(e, Fusion.FUSED, twoLanes).isEmpty(), e.label());
+        assertTrue(planViolation(e, Fusion.PARTIAL, twoLanes).isPresent(), e.label());
+        assertEquals(refused && twoLanes, planViolation(e, Fusion.PLAIN, twoLanes).isEmpty(),
+            e.label());
+      }
+    }
+    var unheld = new Surface.Entry("x", "x", null, false);
+    assertTrue(planViolation(unheld, Fusion.PLAIN, false).isEmpty());
+  }
+
+  @Test
+  public void twoLanesAreAnX86VectorOfSixteenBytes() {
+    assertTrue(DateSurfaceBenchmark.twoLongLanesOnX86("amd64", "16"));
+    assertFalse(DateSurfaceBenchmark.twoLongLanesOnX86("amd64", "32"));
+    assertFalse(DateSurfaceBenchmark.twoLongLanesOnX86("aarch64", "16"));
+    assertFalse(DateSurfaceBenchmark.twoLongLanesOnX86("amd64", "n/a"));
   }
 
   @Test

@@ -44,6 +44,7 @@ import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.AccessFlag;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -419,6 +420,25 @@ public final class VarkaLoopEmitter {
       // VarkaShapeKey rejects a null the same way, so this closes the other door in.
       throw VarkaErrors.illegalArgument("emit options must not be null");
     }
+    List<VarkaBatchRemainder> batch = VarkaBatchRemainder.of(outputs, options);
+    if (!batch.isEmpty()) {
+      int[] before = trace.counters();
+      int budget = options.methodByteBudget();
+      int limit = budget == 0 ? VarkaEmitBudget.METHOD_CODE_CAP : budget;
+      int most = Math.max(1, (limit - BATCH_RUN_FIXED_BYTES) / BATCH_CALL_BYTES);
+      if (batch.size() > most) {
+        trace.plannedDeclines++;
+        trace.noteEmission(outputs, EnumSet.noneOf(VarkaEmitMechanism.class), before, 0, true);
+        throw new VarkaEmitDeclined(VarkaMethodNames.DISPATCH + " calls " + batch.size()
+            + " decimal remainders, over the " + most + " that " + limit + " bytes hold",
+            List.of(), most);
+      }
+      trace.builds++;
+      byte[] bytes = emitBatchRemainders(className, sourceFile, planFragment, outputs, batch,
+          numInputs, numLiterals);
+      trace.noteEmission(outputs, EnumSet.noneOf(VarkaEmitMechanism.class), before, 1, false);
+      return bytes;
+    }
     // The batch arguments are laid out over the outputs the caller passed, since it lays them out
     // the same way to fill them, and the rewrites below may change the order a walk meets nodes.
     List<VarkaBatchArgs.Program> layout = VarkaBatchArgs.layout(outputs, numLiterals, options);
@@ -511,6 +531,83 @@ public final class VarkaLoopEmitter {
     // SizeLoop.fallBack's.
     return new SizeLoop(className, sourceFile, planFragment, outputs, numInputs, numLiterals,
         analysis, options, trace).run();
+  }
+
+  /** The most bytes one call of {@link #emitBatchRemainders} takes in {@code run}: 27, rounded. */
+  private static final int BATCH_CALL_BYTES = 32;
+
+  /** The bytes of that {@code run} outside its calls, 8 at most, rounded. */
+  private static final int BATCH_RUN_FIXED_BYTES = 16;
+
+  /** {@link VarkaDecimalRemainderOps#column}'s descriptor. */
+  private static final MethodTypeDesc REMAINDER_COLUMN = MethodTypeDesc.of(ConstantDescs.CD_int,
+      LONG_ARRAY, LONG_ARRAY, INT_ARRAY, ConstantDescs.CD_int, ConstantDescs.CD_int, LONG_ARRAY,
+      LONG_ARRAY, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_boolean,
+      ConstantDescs.CD_boolean, ConstantDescs.CD_boolean);
+
+  /**
+   * The class of a kernel whose every output is a {@link VarkaBatchRemainder}: a {@code run} that
+   * calls {@link VarkaDecimalRemainderOps#column} once an output, in output order, and returns the
+   * OR of their statuses, with no driver, loop or epilogue (VARKA-604). The helper writes each
+   * output's data and validity whole, so nothing is zeroed first, and it reads an input's validity
+   * by its null count as the drivers do; a batch with no rows returns at once there. {@code run}
+   * makes at most as many calls as the byte budget holds, which the caller checked.
+   */
+  private static byte[] emitBatchRemainders(String className, String sourceFile,
+      String planFragment, List<VarkaVectorIR> outputs, List<VarkaBatchRemainder> forms,
+      int numInputs, int numLiterals) {
+    for (VarkaBatchRemainder f : forms) {
+      if (f.x() >= numInputs || f.y() >= numInputs) {
+        throw VarkaErrors.illegalArgument("a decimal remainder over input " + Math.max(f.x(), f.y())
+            + " of " + numInputs);
+      }
+    }
+    ClassDesc classDesc = ClassDesc.of(className);
+    String source = sourceFile != null
+        ? sourceFile : className.substring(className.lastIndexOf('.') + 1) + ".java";
+    VarkaDebugInfo debugInfo = new VarkaDebugInfo(
+        "outputs=" + VarkaBodyEmitter.renderOutputs(outputs) + ", numInputs=" + numInputs
+            + ", numLiterals=" + numLiterals,
+        planFragment != null ? planFragment : "", "");
+    Lane lane = Lane.LONG;
+    ClassDesc ops = ClassDesc.of(VarkaDecimalRemainderOps.class.getName());
+    return ClassFile.of().build(classDesc, (ClassBuilder b) -> b
+        .withFlags(AccessFlag.PUBLIC, AccessFlag.FINAL)
+        .withInterfaceSymbols(FUSED_KERNEL)
+        .with(java.lang.classfile.attribute.SourceFileAttribute.of(source))
+        .with((java.lang.classfile.ClassElement) debugElement(debugInfo))
+        .withMethodBody("<init>", INIT, AccessFlag.PUBLIC.mask(), (CodeBuilder cb) -> {
+          cb.aload(0);
+          cb.invokespecial(ConstantDescs.CD_Object, "<init>", INIT);
+          cb.return_();
+        })
+        .withMethodBody(VarkaMethodNames.DISPATCH, lane.runDesc, AccessFlag.PUBLIC.mask(),
+            (CodeBuilder cb) -> {
+              int status = lane.pLength + 1;
+              cb.loadConstant(0);
+              cb.istore(status);
+              for (int o = 0; o < forms.size(); o++) {
+                VarkaBatchRemainder f = forms.get(o);
+                cb.aload(P_SRC_DATA);
+                cb.aload(P_SRC_VALIDITY);
+                cb.aload(P_NULL_COUNT);
+                cb.loadConstant(f.x());
+                cb.loadConstant(f.y());
+                cb.aload(P_DST_DATA);
+                cb.aload(P_DST_VALIDITY);
+                cb.loadConstant(o);
+                cb.iload(lane.pLength);
+                cb.loadConstant(f.kind() == VarkaVectorIR.DivKind.PMOD ? 1 : 0);
+                cb.loadConstant(f.mode() == VarkaVectorIR.Overflow.NULL ? 1 : 0);
+                cb.loadConstant(f.mode() == VarkaVectorIR.Overflow.FAIL ? 1 : 0);
+                cb.invokestatic(ops, "column", REMAINDER_COLUMN);
+                cb.iload(status);
+                cb.ior();
+                cb.istore(status);
+              }
+              cb.iload(status);
+              cb.ireturn();
+            }));
   }
 
   /**
@@ -1992,6 +2089,10 @@ public final class VarkaLoopEmitter {
       if (node instanceof VarkaLeafNodes.DecimalWord w && nodes.contains(w.sibling())) {
         // The column's shared load is the first word's, which weighs it whole.
         weight -= DECIMAL_PAIR_LOAD_WEIGHT;
+      }
+      if (node instanceof VarkaDivisionNodes.PairRemainder r && nodes.contains(r.sibling())) {
+        // The two words' shared computation is the first word's, which weighs it whole.
+        weight -= VarkaEmitBudget.pairRemainderWeight(r.kind());
       }
       if (isChrono(node)) {
         VarkaVectorIR date = chronoChild(node);

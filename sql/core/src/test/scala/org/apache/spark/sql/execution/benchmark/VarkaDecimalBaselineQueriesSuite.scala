@@ -33,8 +33,8 @@ import org.apache.spark.sql.execution.{CoalesceExec, CollectLimitExec, GlobalLim
 import org.apache.spark.sql.execution.adaptive.AdaptiveSparkPlanExec
 import org.apache.spark.sql.execution.exchange.{ReusedExchangeExec, ShuffleExchangeExec}
 import org.apache.spark.sql.internal.SQLConf
-import org.apache.spark.sql.types.{BooleanType, DataType, DecimalType, DoubleType, FloatType,
-  IntegerType, LongType, ShortType, TimeType}
+import org.apache.spark.sql.types.{BooleanType, DataType, DayTimeIntervalType, DecimalType,
+  DoubleType, FloatType, IntegerType, LongType, ShortType, TimeType}
 
 /**
  * The decimal baseline's sections, run at a small scale on both sessions in every build, so a
@@ -115,7 +115,7 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
       assert(schema.map(f => f.name -> f.dataType) === expected)
 
       val sections = VarkaDecimalBaselineBenchmark.sections(false, true).asScala
-      assert(sections.size === 180)
+      assert(sections.size === 184)
       // The result type of each shape, as Spark's decimal rules give it: the chain widens at each
       // node and is capped at 38, and the cast is the one the precision names. The time sections
       // are time_to_seconds, DECIMAL(14, 6), and the seconds with their fraction, DECIMAL(8, 6).
@@ -163,7 +163,10 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
           DecimalType(18, 2), DecimalType(18, 2))).flatten ++
         Seq.fill(2)(Seq(DecimalType(38, 4), DecimalType(38, 2), DecimalType(38, 4),
           DecimalType(20, 2))).flatten ++
-        Seq.fill(2)(Seq(DecimalType(38, 15), DecimalType(38, 6), DecimalType(38, 9))).flatten
+        Seq.fill(2)(Seq(DecimalType(38, 15), DecimalType(38, 6), DecimalType(38, 9))).flatten ++
+        // The casts to an interval.
+        Seq.fill(2)(Seq(DayTimeIntervalType(DayTimeIntervalType.DAY),
+          DayTimeIntervalType(DayTimeIntervalType.SECOND))).flatten
       // The one section null on most rows by design; named once, so a reworded title fails here.
       val mostlyNullTitle = "try_cast(x AS SMALLINT), past the range on most rows"
       assert(sections.count(_.title.contains(mostlyNullTitle)) === 2)
@@ -316,10 +319,12 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
         for (declines <- Seq(false, true)) {
           varkaSpark.conf.set(key, declines.toString)
           // The cast to DOUBLE at DECIMAL(9, 2) fuses at a named emit level, not at the unknown
-          // one the shared sessions have (VARKA-350.md 11.6).
+          // one the shared sessions have (VARKA-350.md 11.6), and the 64-bit remainders at
+          // level 3 alone (VARKA-577).
           for (level <- Seq(-1, 2, 3)) {
             withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, level.toString) {
-              val sections = VarkaDecimalBaselineBenchmark.sections(declines, level != -1)
+              val sections = VarkaDecimalBaselineBenchmark.sections(
+                declines, level != -1, 0, level == 3)
               for (s <- sections.asScala) {
                 withClue(s"${s.title}, refusal $declines, level $level") {
                   withSettings(s) {

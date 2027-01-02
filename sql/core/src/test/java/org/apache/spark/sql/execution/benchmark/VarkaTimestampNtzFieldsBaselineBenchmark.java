@@ -67,10 +67,10 @@ import org.apache.spark.sql.types.TimeType;
  * section's plan on the Varka session against the section's {@code fuses} flag, the list of the
  * sections a step of VARKA-340 has fused, and fails when an unlisted section fuses or a listed one
  * does not ({@link VarkaSqlBenchmarkBase#requireBaseline}). Each step of VARKA-340 listed the
- * sections it fused, and every section is listed but {@code CAST(tm AS TIME(3))}, which nothing
- * fuses yet and VARKA-672 will list, so the same class and the same labels time the
- * fused code. {@code datediff(ntz, d)} and {@code add_months(ntz, 1)} fused before they had a
- * section, by the lowerings of the cast to {@code DATE} and of the functions of a date, so they
+ * sections it fused, VARKA-873 listed {@code CAST(tm AS TIME(3))}, and every section is listed, so
+ * the same class and the same labels time the fused code. {@code datediff(ntz, d)} and
+ * {@code add_months(ntz, 1)} fused before they had a section, by the lowerings of the cast to
+ * {@code DATE} and of the functions of a date, so they
  * have no run in which both arms are the row path. Under a session that declines two-lane checks
  * {@code make_timestamp_ntz(d, tm)} is not (VARKA-710), and neither is the truncating
  * {@code CAST(ntz AS TIME(3))} (VARKA-709). A listed
@@ -236,7 +236,7 @@ public class VarkaTimestampNtzFieldsBaselineBenchmark extends VarkaSqlBenchmarkB
       out.add(new Section("TIMESTAMP_NTZ add_months(ntz, 1)" + density,
           "SELECT add_months(" + ntz + ", 1)" + from, DataTypes.DateType, one, false, true));
       out.add(new Section("TIME CAST(tm AS TIME(3))" + density,
-          "SELECT CAST(" + tm + " AS TIME(3))" + from, new TimeType(3), one, false, false));
+          "SELECT CAST(" + tm + " AS TIME(3))" + from, new TimeType(3), one, false, true));
     }
     return out;
   }

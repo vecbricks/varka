@@ -189,7 +189,8 @@ class VarkaEmitterFramesSuite extends VarkaEmitterTestBase {
     // right after the temporaries of a then-arm node, and check the answers.
     val col1 = new ColumnRef(1)
     val lit = new LiteralSlot(0)
-    // The magic-form long division's four vector temporaries (useAVX=2 selects the form), beside
+    // The magic-form long division's four vector temporaries (useAVX=2 selects the form once the
+    // form with no mask, which the matrix runs too, is pinned off), beside
     // a pick whose word the conditional's own word reads after both arms, on masked batches.
     val long0 = new ColumnRef(0, LaneType.LONG)
     val long1 = new ColumnRef(1, LaneType.LONG)
@@ -201,7 +202,8 @@ class VarkaEmitterFramesSuite extends VarkaEmitterTestBase {
     checkLongMatrix(Seq(division), 2, Array(1L << 40), Seq(1, 7, 64, 129), combos(2),
       (c, i) => (1L << 40) + i.toLong * (c + 1) * (1L << 20) - (i % 5),
       "a magic-form division in the then arm, a pick in the else arm",
-      base = VarkaMatrix.base.withUseAVX(2))
+      base = VarkaMatrix.base.withUseAVX(2)
+        .withLongDivide(VarkaEmitOptions.LongDivide.CORRECTED))
     // A range test's three temporaries in a dense body, beside the else arm's shared value.
     val shared = new AddDays(col1, lit)
     val ranged = new IfElse(new Compare(CompareOp.GT, col, lit),

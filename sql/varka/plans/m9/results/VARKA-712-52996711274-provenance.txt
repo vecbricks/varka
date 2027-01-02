@@ -1,0 +1,10 @@
+suites:      VarkaWidthAuditSuite and VarkaOperatorCensusSuite, the Arm job of
+             .github/workflows/varka-width-audit.yml, at 128 bits
+host:        GitHub's Arm runner; the files record no CPU model
+run:         https://github.com/vecbricks/varka/actions/runs/52996711274 (attempt 1, by a push)
+commit:      ca296d99ae5 (master of vecbricks/varka)
+date:        2026-12-31T16:08:51Z (the run's start)
+files:       VARKA-712-width-audit-52996711274-aarch64.json: 1286 shapes, 57 declined
+             Unchanged from the artifacts width-audit-aarch64 and operator-census-aarch64. In the
+             audit one shape has a refusal, CAST(y1 AS FLOAT). The run's x86 files are not kept:
+             nothing quotes them.

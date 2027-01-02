@@ -272,7 +272,9 @@ private[sql] class VarkaProjectEvaluatorFactory(
      */
     private def fallback(input: ColumnarBatch): ColumnarBatch = {
       val capacity = math.max(input.numRows(), 1)
-      val vectors: Seq[WritableColumnVector] = if (offHeapColumnVectorEnabled) {
+      // Nothing would free off-heap vectors made once the task has ended.
+      val offHeap = offHeapColumnVectorEnabled && !kernels.taskEnded
+      val vectors: Seq[WritableColumnVector] = if (offHeap) {
         OffHeapColumnVector.allocateColumns(capacity, rowPath.outputSchema).toImmutableArraySeq
       } else {
         OnHeapColumnVector.allocateColumns(capacity, rowPath.outputSchema).toImmutableArraySeq

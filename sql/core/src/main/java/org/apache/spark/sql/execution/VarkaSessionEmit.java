@@ -44,7 +44,9 @@ import org.apache.spark.sql.internal.SQLConf;
  * its kernels (VARKA-308). Each emit setting overrides the base options or, unset, leaves them
  * (the families switched off are not an emit setting and are passed beside the options instead):
  * a session that says nothing must not undo a variant a suite drives through the test hook, and a
- * session that sets a value, {@code false} included, must get it. The
+ * session that sets a value, {@code false} included, must get it. One setting differs on an x86
+ * host of two long lanes: unset, {@code zoneStepMask} is false there and is laid over the test
+ * hook's, so a suite that wants the masked steps there sets the configuration. The
  * executors cannot read the session's configuration, so the settings travel with the plan, and a
  * kernel's options are derived from them in one place, {@code VarkaColumnarToRowExec.emitOptions},
  * which the compiler asks at planning and the evaluator asks on the executor: the two must agree,
@@ -92,13 +94,20 @@ import org.apache.spark.sql.internal.SQLConf;
  *        trees the plan admitted. An executor of a narrower vector then emits such a tree at its
  *        own lane count: the answers are the same, and a deep chain is slower there than on the row
  *        path ({@code VARKA-620.md} 9).
+ * @param zoneStepMask whether the steps of a time zone kernel may use a vector mask
+ *        ({@code spark.sql.codegen.varka.emit.zoneStepMask}, VARKA-689). Unset, the answer of the
+ *        driver's host, which the plan carries to every executor: false where
+ *        {@link VarkaKernelPlan#twoLaneMasksFallBack(VarkaHostIsa.Reading)} holds,
+ *        whatever the two-lane refusal is set to, since each masked step runs as a Java loop
+ *        there; null, which leaves the base options' setting, on any other host. An emit option.
  */
 public record VarkaSessionEmit(
     int useAVX, @Nullable Boolean exactRefusalStatus, Set<VarkaFamily> familiesOff,
-    boolean declineTwoLaneConditions, @Nullable Boolean mathUlpContract, int longBits)
+    boolean declineTwoLaneConditions, @Nullable Boolean mathUlpContract, int longBits,
+    @Nullable Boolean zoneStepMask)
     implements Serializable {
 
-  private static final long serialVersionUID = 5L;
+  private static final long serialVersionUID = 6L;
 
   private static final SparkLogger LOG = SparkLoggerFactory.getLogger(VarkaSessionEmit.class);
 
@@ -169,6 +178,14 @@ public record VarkaSessionEmit(
     this(useAVX, exactRefusalStatus, familiesOff, declineTwoLaneConditions, null, 0);
   }
 
+  /** The settings with the form of a time zone kernel's steps left to the base options. */
+  public VarkaSessionEmit(int useAVX, @Nullable Boolean exactRefusalStatus,
+      Set<VarkaFamily> familiesOff, boolean declineTwoLaneConditions,
+      @Nullable Boolean mathUlpContract, int longBits) {
+    this(useAVX, exactRefusalStatus, familiesOff, declineTwoLaneConditions, mathUlpContract,
+        longBits, null);
+  }
+
   /**
    * The settings that decide which conjuncts a predicate and which entries a projection admit, as
    * every compile of this session's plan - at planning, in EXPLAIN and in a task - passes them.
@@ -195,7 +212,8 @@ public record VarkaSessionEmit(
 
   /**
    * The same, with the host given: the level {@link #USE_AVX_FROM_HOST} resolves from it, and so
-   * do the two-lane refusal where the session does not set it and the long vector's width.
+   * do the two-lane refusal and the form of a zone kernel's steps, each where the session does not
+   * set it, and the long vector's width.
    * Unlike {@link #of(SQLConf)} it reads no width from the test hook's options, so the session
    * carries {@code host}'s own; an explicit {@code chainCapLongBits} in a base still wins in
    * {@link #apply}.
@@ -206,7 +224,8 @@ public record VarkaSessionEmit(
 
   /**
    * The same, with this many lanes in the host's preferred long species in place of this JVM's:
-   * a test's way to state the two-lane default for a host its own JVM is not. It reads no width
+   * a test's way to state the two-lane defaults, the refusal's and that of a zone kernel's steps,
+   * for a host its own JVM is not. It reads no width
    * from the test hook's options, as {@link #of(SQLConf, VarkaHostIsa.Reading)} does not.
    */
   static VarkaSessionEmit of(SQLConf conf, VarkaHostIsa.Reading host, int preferredLongLanes) {
@@ -216,8 +235,8 @@ public record VarkaSessionEmit(
   }
 
   /**
-   * The binding itself, with the host's two-lane answer asked only where the session does not
-   * set the refusal.
+   * The binding itself. The host's two-lane answer is the default of two settings, the refusal and
+   * the form of a zone kernel's steps, and setting one leaves the other's default alone.
    */
   private static VarkaSessionEmit bind(SQLConf conf, VarkaHostIsa.Reading host,
       BooleanSupplier twoLaneMasksFallBack, int longBits) {
@@ -230,11 +249,16 @@ public record VarkaSessionEmit(
     }
     Option<Object> twoLane = conf.varkaDeclineTwoLaneConditions();
     Option<Object> contract = conf.varkaMathUlpContract();
+    Option<Object> stepMask = conf.varkaEmitZoneStepMask();
+    boolean fallsBack = twoLaneMasksFallBack.getAsBoolean();
+    // Null and not true elsewhere, so that a base with the other form keeps it.
+    Boolean hostStepMask = fallsBack ? Boolean.FALSE : null;
     int level = conf.varkaEmitUseAVX();
     return new VarkaSessionEmit(level == USE_AVX_FROM_HOST ? resolve(host) : level,
         exact.isDefined() ? (Boolean) exact.get() : null, off,
-        twoLane.isDefined() ? (Boolean) twoLane.get() : twoLaneMasksFallBack.getAsBoolean(),
-        contract.isDefined() ? (Boolean) contract.get() : null, longBits);
+        twoLane.isDefined() ? (Boolean) twoLane.get() : fallsBack,
+        contract.isDefined() ? (Boolean) contract.get() : null, longBits,
+        stepMask.isDefined() ? (Boolean) stepMask.get() : hostStepMask);
   }
 
   /**
@@ -249,8 +273,9 @@ public record VarkaSessionEmit(
    *
    * <p>Such a host resolves to a level rather than to the emitter's default because the default
    * level is unknown, at which the kernel plan declines a {@code BIGINT} conversion to
-   * {@code FLOAT} or {@code DOUBLE} ({@link VarkaEmitOptions#levelUnknown()}); level 3
-   * admits it, lowering both as one {@code convertShape}, and lowers every other node as the
+   * {@code FLOAT} or {@code DOUBLE} ({@link VarkaEmitOptions#levelUnknown()}) and a
+   * {@code BIGINT} division by a value, which converts too; level 3 admits them, lowering each
+   * conversion as one {@code convertShape}, and lowers every other node as the
    * unknown level does, since the emitter reads the level only through
    * {@link VarkaEmitOptions#convertsFallBack()}, which is false at both. Its key renders the
    * level, so such a session caches its classes apart from the default's, with the same bytes.
@@ -272,11 +297,13 @@ public record VarkaSessionEmit(
       LOG.warn("Varka could not read this JVM's CPU features (" + host.failure() + "), so "
           + "spark.sql.codegen.varka.emit.useAVX=-2 keeps the emitter's default level: a 64-bit "
           + "constant division keeps the conversion form, which falls back to Java on a CPU "
-          + "without AVX512DQ, and a BIGINT cast to FLOAT or DOUBLE declines. The likely cause "
+          + "without AVX512DQ, and a BIGINT cast to FLOAT or DOUBLE declines. A BIGINT division "
+          + "by a column declines too. The likely cause "
           + "is a JVM started without "
           + "--add-exports=java.base/jdk.internal.vm.vector=ALL-UNNAMED, which Spark's launcher "
           + "adds. An explicit level fuses those casts without the read: 2 by their exact AVX2 "
-          + "forms, with the magic division, and 3 as one instruction on a CPU with AVX512DQ.");
+          + "forms, with the magic division, and 3 as one instruction on a CPU with AVX512DQ. "
+          + "Only 3 fuses the division by a column.");
     }
     if (host.conversionsFallBack()) {
       return host.longBits() >= MAGIC_MIN_LONG_BITS
@@ -307,7 +334,7 @@ public record VarkaSessionEmit(
    */
   public VarkaEmitOptions apply(VarkaEmitOptions base) {
     if (useAVX == VarkaEmitOptions.USE_AVX_UNKNOWN && exactRefusalStatus == null
-        && mathUlpContract == null
+        && mathUlpContract == null && zoneStepMask == null
         && (longBits == 0 || base.chainCapLongBits() != 0)) {
       return base;
     }
@@ -320,6 +347,9 @@ public record VarkaSessionEmit(
     }
     if (mathUlpContract != null) {
       options.mathUlpContract(mathUlpContract);
+    }
+    if (zoneStepMask != null) {
+      options.zoneStepMask(zoneStepMask);
     }
     if (longBits != 0 && base.chainCapLongBits() == 0) {
       options.chainCapLongBits(longBits);

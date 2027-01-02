@@ -34,12 +34,12 @@ import org.apache.spark.sql.util.QueryExecutionListener;
  * The cost of a projection that fuses in part under a columnar consumer, a {@code noop} write
  * (VARKA-613), over the day-time baseline's table at each null density, each query timed on both
  * sessions. Four shapes tell the candidate decline rules apart: (a) the baseline's blend,
- * {@code extract(DAY)} fused beside {@code CAST(dt AS INTERVAL HOUR)}, {@code MINUTE} and
- * {@code DAY} of the same column, residual casts that truncate, on the row path; (b) the same
- * with the three residual casts over the other column {@code dt2}; (c) three fused arithmetic
- * entries, {@code -dt}, {@code abs(dt)} and {@code dt * 3}, beside the residual
- * {@code CAST(dt AS INTERVAL HOUR)} of their column; and (d) the same three
- * beside {@code make_dt_interval(i, i2, i3)}, which reads none of their columns. The control is
+ * {@code extract(DAY)} fused beside three products of the same column by an int column,
+ * {@code dt * i2} the first, residual entries on the row path since a product by a column has no
+ * lowering; (b) the same with the three residual products over the other column {@code dt2};
+ * (c) three fused arithmetic entries, {@code -dt}, {@code abs(dt)} and {@code dt * 3}, beside
+ * the residual {@code dt * i2} of their column; and (d) the same three
+ * beside {@code dt2 * i2}, a product by a column, which reads none of their columns. The control is
  * {@code extract(DAY FROM dt)} alone, which fuses whole. Each query's plan on the Varka session
  * is written to the results file with the Varka node's line per entry, so the output shows each
  * shape is the split it is named for.
@@ -54,24 +54,28 @@ public class VarkaPartialProjectionProbe extends VarkaSqlBenchmarkBase {
   /** The shapes over one density's columns, each a title and a query. */
   static List<String[]> shapes(String nulls) {
     String dt = "dt" + nulls;
-    String i = "i" + nulls;
     String from = " FROM " + VarkaDayTimeIntervalBaselineBenchmark.VIEW;
     String arithmetic = "-" + dt + " AS a, abs(" + dt + ") AS b, " + dt + " * 3 AS c, ";
     return List.of(
         new String[] {"control, extract(DAY FROM dt) alone" + nulls,
             "SELECT extract(DAY FROM " + dt + ") AS a" + from},
         new String[] {"a. the blend" + nulls,
-            "SELECT extract(DAY FROM " + dt + ") AS a, CAST(" + dt + " AS INTERVAL HOUR) AS b, "
-                + "CAST(" + dt + " AS INTERVAL MINUTE) AS c, "
-                + "CAST(" + dt + " AS INTERVAL DAY) AS d"
-                + from},
+            "SELECT extract(DAY FROM " + dt + ") AS a, " + products(dt) + from},
         new String[] {"b. other inputs" + nulls,
-            "SELECT extract(DAY FROM " + dt + ") AS a, CAST(dt2 AS INTERVAL HOUR) AS b, "
-                + "CAST(dt2 AS INTERVAL MINUTE) AS c, CAST(dt2 AS INTERVAL DAY) AS d" + from},
+            "SELECT extract(DAY FROM " + dt + ") AS a, " + products("dt2") + from},
         new String[] {"c. heavy, shared" + nulls,
-            "SELECT " + arithmetic + "CAST(" + dt + " AS INTERVAL HOUR) AS d" + from},
+            "SELECT " + arithmetic + dt + " * i2 AS d" + from},
         new String[] {"d. heavy, other" + nulls,
-            "SELECT " + arithmetic + "make_dt_interval(" + i + ", i2, i3) AS d" + from});
+            "SELECT " + arithmetic + "dt2 * i2 AS d" + from});
+  }
+
+  /**
+   * Three residual entries over {@code interval}: it is at most 2^31 seconds in the baseline's
+   * table and {@code i2} at most 1000, so no product overflows.
+   */
+  private static String products(String interval) {
+    return interval + " * i2 AS b, " + interval + " * (i2 + 1) AS c, " + interval
+        + " * (i2 - 1) AS d";
   }
 
   /** The plan's tree, then each Varka projection node's line per entry. */

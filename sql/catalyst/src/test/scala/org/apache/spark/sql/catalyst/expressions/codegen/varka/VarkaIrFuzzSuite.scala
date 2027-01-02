@@ -37,7 +37,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.{
   AddDays, NextDay, ThursdayOf}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.{
+  ConstDivide, IntDivide}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.{
   ZoneForm, ZoneIndex, ZoneStep}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.{
@@ -46,6 +47,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar.Dr
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.{ColumnRef, LiteralSlot}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.{Fma, MathUnary}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR._
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.{ToInstant, ToLocal}
 import org.apache.spark.sql.catalyst.util.{DateTimeConstants, DateTimeUtils}
 import org.apache.spark.sql.types.{DateType, TimestampNTZType}
 
@@ -430,13 +432,17 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
   }
 
   private def drawInt(iteration: Int, drawSeed: Long = seed,
-      base: VarkaEmitOptions = VarkaMatrix.base, nulling: Boolean = false): VarkaFuzzCase = {
+      base: VarkaEmitOptions = VarkaMatrix.base, nulling: Boolean = false,
+      products: Boolean = false): VarkaFuzzCase = {
     val rnd = VarkaIrGrammar.shapeRandom(drawSeed, iteration)
     // The shape itself comes from the shared draw, so this suite and the emitted-bytes oracle
     // run over one corpus; `rnd` is left where the lane values and null patterns below pick up.
-    // The nulling draw is the same grammar with nulling range guards among its guards.
+    // The nulling draw is the same grammar with nulling range guards among its guards, and the
+    // products' draw is it with checked multiplies among its values.
     val drawn =
-      if (nulling) VarkaIrGrammar.drawNullingShape(rnd) else VarkaIrGrammar.drawShape(rnd)
+      if (nulling) VarkaIrGrammar.drawNullingShape(rnd)
+      else if (products) VarkaIrGrammar.drawCheckedProductShape(rnd)
+      else VarkaIrGrammar.drawShape(rnd)
     val roots = drawn.roots
     val (numInputs, numLiterals) = (drawn.numInputs, drawn.numLiterals)
     val (smallOrdinal, levelOrdinal) = (drawn.smallOrdinal, drawn.levelOrdinal)
@@ -449,7 +455,9 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     // all-null column, and the fuzzer's first run found exactly that contradiction (44 cases,
     // every one at length 1) before it found anything about the kernel.
     val forceMasked = length > 1 && rnd.nextInt(4) == 0
-    val options = randomOptions(rnd, base, drawSeed, iteration)
+    val drawnOptions = randomOptions(rnd, base, drawSeed, iteration)
+    // A drawn product may overflow, and the reference nulls it; with the check off it would wrap.
+    val options = if (products) drawnOptions.withCheckIntOverflow(true) else drawnOptions
     val values = valueStream(drawSeed, iteration)
     val data = Array.tabulate(numInputs, length) { (c, _) =>
       if (c == levelOrdinal) {
@@ -1225,7 +1233,9 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
 
   test("every known failure still reproduces") {
     val replay = (e: VarkaKnownFailures.Entry) => e.lane match {
-      case "int" => outcomeOf(drawInt(e.iteration, e.seed))
+      // The entry does not say which of the int lane's three draws failed.
+      case "int" => Seq(drawInt(e.iteration, e.seed), drawInt(e.iteration, e.seed, nulling = true),
+        drawInt(e.iteration, e.seed, products = true)).flatMap(outcomeOf(_)).find(_ == e.signature)
       case "long" => outcomeOf(drawLong(e.iteration, e.seed))
       // A narrow draw the plan refuses for this host's width cannot be replayed here, so it
       // stands, as a composition fuzzer's entry does; any other refusal no longer reproduces it.
@@ -1369,17 +1379,20 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     // sequences draw MathUnary's SQRT and the FMA alone, and the per-lane calls' productions,
     // which need the open NaN of two NaN operands in the fuzzer's compare, are left for a later
     // milestone (VARKA-358); `VarkaMathExactSuite` and the coverage rows hold the node meanwhile.
+    // The integral division by a value (VARKA-30) has its own draw, on its own seed, so that no
+    // shape here moves: the integral division test below runs it.
     val missing = permitted -- seen - "NarrowLane" - "WidenLane" - "NullSafeEqual" -
       "BoolColumn" - "CondConst" - "BoolCompare" - "CondIf" - "BoolNullSafeEq" - "CondValue" -
       "BoolOutput" - "DecimalColumn" - "DecimalWord" - "DecimalPair" - "NullValue" -
       "WidenDecimal" - "MathUnary" -
-      "Fma" - "FloatRemainder" - "TableLookup" - "RoundToIntegral" - "RoundToScale" -
+      "Fma" - "FloatRemainder" - "IntDivide" - "TableLookup" - "RoundToIntegral" - "RoundToScale" -
       "InterleaveDecimal" - "CanonicalFloat" -
       "HashStep" - "CanonicalBits" - "ConvertLane" - "CrossLane" - "ReinterpretLane" -
       "MathBinary" - "MathFinish" -
       "WideMul" - "WordConst" - // their own long draws (VARKA-360)
       "ScaleDown" - // the scale-down's own draw (VARKA-363)
       "PairMul" - // in the wide products' draw (VARKA-362a)
+      "PairRemainder" - // VarkaPairRemainderSuite's tables, drawn over 128-bit columns (VARKA-577)
       "ToLocal" - "ToInstant" - "ToInstantKept" - // the zone sequence's (VARKA-684)
       "IsNull" // the null test's own suite, a production with the next refit (VARKA-726)
     assert(missing.isEmpty,
@@ -1399,6 +1412,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
   private val outOfTheLongCorpora = Set("NullSafeEqual", "BoolColumn", "CondConst",
     "BoolCompare", "CondIf", "BoolNullSafeEq", "CondValue", "BoolOutput", "WidenDecimal",
     "NullValue", "InterleaveDecimal",
+    "IntDivide", // the integral division's own draw, long operands included (VARKA-30)
     "WideMul", "WordConst", // the wide products' own draw (VARKA-360)
     "ScaleDown", // the scale-down's own draw (VARKA-363)
     "PairMul", // in the wide products' draw (VARKA-362a)
@@ -2289,6 +2303,277 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     assert((wanted.toSet -- seen).isEmpty, s"never drawn: ${(wanted.toSet -- seen).toSeq.sorted}")
   }
 
+  // The integral division by a value (VARKA-30), which no other draw reaches.
+  private val intDivideSeed = sys.props.get("varka.fuzz.seed").map(_.toLong)
+    .getOrElse(VarkaIrGrammar.INT_DIVIDE_FUZZ_SEED)
+
+  /** The integral divisions of a tree, each node once a path to it. */
+  private def intDivisions(n: VarkaVectorIR): Seq[IntDivide] =
+    (n match {
+      case d: IntDivide => Seq(d)
+      case _ => Nil
+    }) ++ VarkaVectorIR.childrenOf(n).flatMap(intDivisions(_))
+
+  /** The lane of an integral division shape's narrow columns, or the int lane where it has none. */
+  private def intDivideNarrow(roots: java.util.List[VarkaVectorIR]): LaneType =
+    roots.asScala.flatMap(VarkaVectorIR.lanesIn(_).asScala).find(_.isNarrow)
+      .getOrElse(LaneType.INT)
+
+  /**
+   * One integral division draw: None where the plan refused it for its width, and otherwise
+   * whether the kernel answered the drawn batch rather than declining it. A shape with a `FAIL`
+   * division gets a batch with zero divisors one time in four, since one zero declines the whole
+   * batch, and each body's status is then held to the guards' verdict on what that body reads.
+   * Every other batch must be answered by both bodies.
+   */
+  private def runOneIntDivide(iteration: Int): Option[Boolean] = {
+    val rnd = VarkaIrGrammar.shapeRandom(intDivideSeed, iteration)
+    val roots = VarkaIrGrammar.drawIntDivideShape(rnd)
+    val numInputs = VarkaIrGrammar.INT_DIVIDE_COLUMNS
+    val length = lengths(rnd.nextInt(lengths.length))
+    val patternIds = Seq.fill(numInputs)(rnd.nextInt(patternNames.length))
+    val patterns = patternIds.map(pattern(rnd, _, length))
+    val forceMasked = length > 1 && rnd.nextInt(4) == 0
+    val options = randomOptions(rnd, VarkaMatrix.base, intDivideSeed, iteration)
+    val narrow = intDivideNarrow(roots)
+    val fails = roots.asScala.flatMap(intDivisions(_)).exists(_.mode() == Overflow.FAIL)
+    val zeros = !fails || rnd.nextInt(4) == 0
+    def divisor(lane: LaneType, zero: Boolean): Int = {
+      val v = VarkaIrGrammar.intDivideValue(rnd, lane)
+      if (v == 0 && !zero) -1 else v
+    }
+    val lits = Array(divisor(LaneType.INT, false), divisor(LaneType.INT, zeros))
+    val data = Array.tabulate(numInputs, length) { (c, _) =>
+      val lane = if (c < 2) LaneType.INT else narrow
+      if (c % 2 == 0) VarkaIrGrammar.intDivideValue(rnd, lane) else divisor(lane, zeros)
+    }
+    val nulls = Array.tabulate(numInputs, length)((c, i) => patterns(c)(i))
+    val label = s"lane=int-divide seed=$intDivideSeed iteration=$iteration " +
+      s"roots=${roots.asScala.map(VarkaVectorIR.canonical).mkString("[", ", ", "]")} " +
+      s"options=${if (options.isDefault) "(defaults)" else options.canonical()} " +
+      s"length=$length patterns=${patternIds.map(patternNames).mkString(",")} " +
+      s"literals=${lits.mkString(",")} zeros=$zeros forceMasked=$forceMasked"
+    val refusal = VarkaKernelPlan.refusalOf(roots, options)
+    if (refusal.isPresent) {
+      assert(narrow.isNarrow && castWidthRefusal(refusal.get),
+        s"$label: refused for a reason other than a narrow column's width: ${refusal.get}")
+      return None
+    }
+    val className = "org.apache.spark.sql.varka.execution.VarkaFusedFuzzIntDivide" +
+      classCounter.addAndGet(1)
+    emitOrSkip(label, options)(o => VarkaLoopEmitter.emitTraced(
+        className, roots, numInputs, lits.length, o, randomTrace)).map { bytes =>
+      val statuses = try {
+        VarkaKernelChecks.runEachBodyNarrowStatus(label, className, bytes, roots, numInputs, lits,
+          new VarkaKernelChecks.Batch(length, nulls, data, forceMasked)).asScala.map(_.intValue)
+      } catch {
+        case e: VirtualMachineError => throw e
+        case t: Throwable => fail(s"$label: ${Option(t.getMessage).getOrElse(t.toString)}", t)
+      }
+      if (fails && zeros) {
+        val values = Array.tabulate(length, numInputs)((i, c) => data(c)(i).toLong)
+        val bodies = nulls +: VarkaKernelChecks.otherBody(numInputs, length, nulls, forceMasked)
+          .toScala.map(_.nulls()).toSeq
+        assert(statuses.size == bodies.size, label)
+        for ((status, flags) <- statuses.zip(bodies)) {
+          val verdict = VarkaGuardSpecs.verdict(roots, numInputs, lits.map(_.toLong), options,
+            false, values, Array.tabulate(length, numInputs)((i, c) => flags(c)(i)),
+            java.util.List.of[VarkaGuardSpecs.Shift]())
+          assert(if (verdict.must() != 0) status != 0 else status == 0 || verdict.may() != 0,
+            s"$label: status $status where the guards' verdict is $verdict")
+        }
+      } else {
+        assert(statuses.forall(_ == 0), s"$label: declined with no zero divisor to decline on")
+      }
+      statuses.head == 0
+    }
+  }
+
+  test(s"random integral divisions match the reference evaluator (seed $intDivideSeed, " +
+      s"$iterations iterations)") {
+    val reach = VarkaEmitReach.attach(randomTrace, "integral division draws")
+    val ran = try {
+      only.map(Seq(_)).getOrElse(0 until iterations).flatMap(runOneIntDivide(_))
+    } finally {
+      VarkaEmitReach.detach(randomTrace)
+    }
+    val answered = ran.count(identity)
+    info(s"integral division draws: ${ran.size} emitted, $answered answered by the kernel")
+    // Far below the share the draw is built for, about nine in ten: a draw whose batches mostly
+    // decline compares few answers.
+    if (only.isEmpty && ran.size >= 50) {
+      assert(answered * 2 >= ran.size, s"only $answered of ${ran.size} batches answered")
+    }
+    reportReach(reach)
+    reportSkipped()
+  }
+
+  private val longDivideSeed = sys.props.get("varka.fuzz.seed").map(_.toLong)
+    .getOrElse(VarkaIrGrammar.LONG_DIVIDE_FUZZ_SEED)
+
+  /**
+   * One draw of the long lane's division, as `runOneIntDivide`, at the emit level whose
+   * conversions it needs. Three batches in four of a shape with a `FAIL` division hold no zero
+   * divisor, a -1 in its place, and where a `FAIL` quotient also condemns `Long.MIN_VALUE` by -1
+   * no -1 either; all are held to the guards' verdict.
+   */
+  private def runOneLongDivide(iteration: Int): Option[Boolean] = {
+    val rnd = VarkaIrGrammar.shapeRandom(longDivideSeed, iteration)
+    val roots = VarkaIrGrammar.drawLongDivideShape(rnd)
+    val numInputs = VarkaIrGrammar.LONG_DIVIDE_COLUMNS
+    val length = lengths(rnd.nextInt(lengths.length))
+    val patternIds = Seq.fill(numInputs)(rnd.nextInt(patternNames.length))
+    val patterns = patternIds.map(pattern(rnd, _, length))
+    val forceMasked = length > 1 && rnd.nextInt(4) == 0
+    val options = randomOptions(rnd, VarkaMatrix.base, longDivideSeed, iteration)
+      .withUseAVX(VarkaEmitOptions.AVX512_LEVEL)
+    val divisions = roots.asScala.flatMap(intDivisions(_))
+    val fails = divisions.exists(_.mode() == Overflow.FAIL)
+    val overflows = divisions.exists(_.checksOverflow())
+    val edges = !fails || rnd.nextInt(4) == 0
+    def divisor(v: Long, edge: Boolean): Long =
+      if (edge || v != 0 && !(overflows && v == -1)) v else if (overflows) 1 else -1
+    val lits = Array(
+      divisor(VarkaIrGrammar.longDivideValue(rnd), false),
+      divisor(VarkaIrGrammar.longDivideValue(rnd), edges))
+    val data = Array.tabulate(numInputs, length) { (c, _) =>
+      if (c == 0) VarkaIrGrammar.longDivideValue(rnd)
+      else if (c == 1) divisor(VarkaIrGrammar.longDivideValue(rnd), edges)
+      else divisor(VarkaIrGrammar.intDivideValue(rnd, LaneType.INT), edges)
+    }
+    val nulls = Array.tabulate(numInputs, length)((c, i) => patterns(c)(i))
+    val label = s"lane=long-divide seed=$longDivideSeed iteration=$iteration " +
+      s"roots=${roots.asScala.map(VarkaVectorIR.canonical).mkString("[", ", ", "]")} " +
+      s"options=${options.canonical()} length=$length " +
+      s"patterns=${patternIds.map(patternNames).mkString(",")} " +
+      s"literals=${lits.mkString(",")} edges=$edges forceMasked=$forceMasked"
+    val refusal = VarkaKernelPlan.refusalOf(roots, options)
+    if (refusal.isPresent) {
+      assert(castWidthRefusal(refusal.get), s"$label: refused for a reason other than the " +
+        s"widened column's width: ${refusal.get}")
+      return None
+    }
+    val className = "org.apache.spark.sql.varka.execution.VarkaFusedFuzzLongDivide" +
+      classCounter.addAndGet(1)
+    emitOrSkip(label, options)(o => VarkaLoopEmitter.emitTraced(
+        className, roots, numInputs, lits.length, o, randomTrace)).map { bytes =>
+      val statuses = try {
+        VarkaKernelChecks.runEachBodyLongStatus(label, className, bytes, roots, numInputs, lits,
+          new VarkaKernelChecks.LongBatch(length, nulls, data, forceMasked))
+          .asScala.map(_.intValue)
+      } catch {
+        case e: VirtualMachineError => throw e
+        case t: Throwable => fail(s"$label: ${Option(t.getMessage).getOrElse(t.toString)}", t)
+      }
+      if (fails) {
+        val values = Array.tabulate(length, numInputs)((i, c) => data(c)(i))
+        val bodies = nulls +: VarkaKernelChecks.otherBody(numInputs, length, nulls, forceMasked)
+          .toScala.map(_.nulls()).toSeq
+        assert(statuses.size == bodies.size, label)
+        for ((status, flags) <- statuses.zip(bodies)) {
+          val verdict = VarkaGuardSpecs.verdict(roots, numInputs, lits, options, true, values,
+            Array.tabulate(length, numInputs)((i, c) => flags(c)(i)),
+            java.util.List.of[VarkaGuardSpecs.Shift]())
+          assert(if (verdict.must() != 0) status != 0 else status == 0 || verdict.may() != 0,
+            s"$label: status $status where the guards' verdict is $verdict")
+        }
+      } else {
+        assert(statuses.forall(_ == 0), s"$label: declined with no guard to decline on")
+      }
+      statuses.head == 0
+    }
+  }
+
+  test(s"random BIGINT divisions match the reference evaluator (seed $longDivideSeed, " +
+      s"$iterations iterations)") {
+    val reach = VarkaEmitReach.attach(randomTrace, "bigint division draws")
+    val ran = try {
+      only.map(Seq(_)).getOrElse(0 until iterations).flatMap(runOneLongDivide(_))
+    } finally {
+      VarkaEmitReach.detach(randomTrace)
+    }
+    val answered = ran.count(identity)
+    info(s"bigint division draws: ${ran.size} emitted, $answered answered by the kernel")
+    if (only.isEmpty && ran.size >= 50) {
+      assert(answered * 2 >= ran.size, s"only $answered of ${ran.size} batches answered")
+      assert(reach.firstAt(VarkaEmitMechanism.DIVIDE_VALUE_LONG) > 0, "the long route never ran")
+    }
+    reportReach(reach)
+    reportSkipped()
+  }
+
+  test("the BIGINT division draw reaches each kind, mode, divisor and edge value") {
+    val seen = scala.collection.mutable.Set.empty[String]
+    for (k <- 0 until 2000) {
+      val rnd = VarkaIrGrammar.shapeRandom(VarkaIrGrammar.LONG_DIVIDE_FUZZ_SEED, k)
+      for (d <- VarkaIrGrammar.drawLongDivideShape(rnd).asScala.flatMap(intDivisions(_))) {
+        val by = d.divisor() match {
+          case l: LiteralSlot => s"literal ${l.index()}"
+          case _: ColumnRef => "column"
+          case _: WidenLane => "INT column"
+          case other => fail(s"not a drawn divisor: $other")
+        }
+        assert(d.mode() != Overflow.WRAP || by == "literal 0", s"a WRAP division by a $by")
+        seen += s"${d.kind()} ${d.mode()} by $by"
+        if (d.dividend().isInstanceOf[IntDivide]) seen += "nested"
+      }
+      val a = VarkaIrGrammar.longDivideValue(rnd)
+      val b = VarkaIrGrammar.longDivideValue(rnd)
+      if (a == Long.MinValue && b == -1) seen += "least by -1"
+      if (b >= -1 && b <= 1 || b == Long.MinValue) seen += s"by $b"
+      if (math.abs(a) > (1L << 53) && math.abs(b) > (1L << 53)) seen += "both past 2^53"
+    }
+    val wanted = (for {
+      kind <- DivKind.values.toSeq
+      (mode, bys) <- Seq(Overflow.WRAP -> Seq("literal 0"),
+        Overflow.NULL -> Seq("literal 0", "literal 1", "column", "INT column"),
+        Overflow.FAIL -> Seq("literal 0", "literal 1", "column", "INT column"))
+      by <- bys
+    } yield s"$kind $mode by $by") ++ Seq("nested", "least by -1", "by 0", "by 1", "by -1",
+      s"by ${Long.MinValue}", "both past 2^53")
+    assert((wanted.toSet -- seen).isEmpty, s"never drawn: ${(wanted.toSet -- seen).toSeq.sorted}")
+  }
+
+  test("the integral division draw reaches each kind, mode, divisor and edge value") {
+    val seen = scala.collection.mutable.Set.empty[String]
+    for (k <- 0 until 2000) {
+      val rnd = VarkaIrGrammar.shapeRandom(VarkaIrGrammar.INT_DIVIDE_FUZZ_SEED, k)
+      val roots = VarkaIrGrammar.drawIntDivideShape(rnd)
+      for (d <- roots.asScala.flatMap(intDivisions(_))) {
+        val by = d.divisor() match {
+          case l: LiteralSlot => s"literal ${l.index()}"
+          case _: ColumnRef => "column"
+          case w: WidenLane => s"${w.child().laneType()} column"
+          case other => fail(s"not a drawn divisor: $other")
+        }
+        assert(d.mode() != Overflow.WRAP || by == "literal 0", s"a WRAP division by a $by")
+        seen += s"${d.kind()} ${d.mode()} by $by"
+        if (d.dividend().isInstanceOf[IntDivide]) seen += "nested"
+      }
+      for (lane <- Seq(LaneType.BYTE, LaneType.SHORT, LaneType.INT)) {
+        val a = VarkaIrGrammar.intDivideValue(rnd, lane)
+        val b = VarkaIrGrammar.intDivideValue(rnd, lane)
+        assert(a >= lane.minValue() && a <= lane.maxValue(), s"$a is no $lane")
+        if (a == lane.minValue() && b == -1) seen += s"$lane least by -1"
+        if (b >= -1 && b <= 1 || b == lane.minValue()) seen += s"$lane by $b"
+        if (b == 1 << (lane.bits() - 2)) seen += s"$lane by its largest power of two"
+      }
+    }
+    val wanted = (for {
+      kind <- DivKind.values.toSeq
+      (mode, bys) <- Seq(
+        Overflow.WRAP -> Seq("literal 0"),
+        Overflow.NULL -> Seq("literal 0", "literal 1", "column", "BYTE column", "SHORT column"),
+        Overflow.FAIL -> Seq("literal 0", "literal 1", "column", "BYTE column", "SHORT column"))
+      by <- bys
+    } yield s"$kind $mode by $by") ++ Seq("nested") ++
+      Seq(LaneType.BYTE, LaneType.SHORT, LaneType.INT).flatMap { lane =>
+        Seq("0", "1", "-1", lane.minValue().toString, "its largest power of two")
+          .map(b => s"$lane by $b") :+ s"$lane least by -1"
+      }
+    assert((wanted.toSet -- seen).isEmpty, s"never drawn: ${(wanted.toSet -- seen).toSeq.sorted}")
+  }
+
   // The typed null at the narrow and floating lanes (VARKA-578), which no other draw reaches: its
   // own draw over the cast draw's columns, through the cast draw's harness.
   private val nullingLaneSeed = sys.props.get("varka.fuzz.seed").map(_.toLong)
@@ -2360,6 +2645,53 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     }
     reportReach(reach)
     reportSkipped()
+  }
+
+  // The checked int multiply (VARKA-95): its own draw at the int lane, run as the nulling guard's
+  // is. A product that overflows nulls its lane, as the reference does.
+  private val productSeed = sys.props.get("varka.fuzz.seed").map(_.toLong)
+    .getOrElse(VarkaIrGrammar.CHECKED_PRODUCT_FUZZ_SEED)
+
+  test(s"random IR trees with checked int multiplies match the reference evaluator (seed " +
+      s"$productSeed, $iterations iterations)") {
+    val reach = VarkaEmitReach.attach(randomTrace, "checked-product draws")
+    try {
+      only.map(Seq(_)).getOrElse(0 until iterations)
+        .foreach(k => runChecked(drawInt(k, productSeed, products = true)))
+    } finally {
+      VarkaEmitReach.detach(randomTrace)
+    }
+    reportReach(reach)
+    reportSkipped()
+  }
+
+  test("the checked-product draw reaches a failing and a nulling int multiply, one of two " +
+      "columns among them, and the committed draws hold none") {
+    def checked(roots: java.util.List[VarkaVectorIR]): Seq[IntArith] = {
+      def walk(n: VarkaVectorIR): Seq[IntArith] = (n match {
+        case a: IntArith if a.op() == VarkaVectorIR.IntOp.MUL && a.mode() != Overflow.WRAP =>
+          Seq(a)
+        case _ => Seq.empty
+      }) ++ VarkaVectorIR.childrenOf(n).toSeq.flatMap(walk)
+      roots.asScala.toSeq.flatMap(walk)
+    }
+    val draws = 0 until 2000
+    val shapes = draws.map(k => VarkaIrGrammar.drawCheckedProductShape(
+      VarkaIrGrammar.shapeRandom(VarkaIrGrammar.CHECKED_PRODUCT_FUZZ_SEED, k)))
+    assert(shapes.flatMap(s => checked(s.roots)).map(_.mode()).toSet ===
+      Set(Overflow.FAIL, Overflow.NULL))
+    // Two day columns' product leaves the int on many rows, so the nulling arm fires; the month
+    // and the level columns hold small values.
+    assert(shapes.exists { s =>
+      def day(n: VarkaVectorIR): Boolean = n match {
+        case c: ColumnRef => c.ordinal() != s.smallOrdinal && c.ordinal() != s.levelOrdinal
+        case _ => false
+      }
+      checked(s.roots).exists(a => a.mode() == Overflow.NULL && day(a.left()) && day(a.right()))
+    })
+    val committed = draws.flatMap(k => checked(
+      VarkaIrGrammar.drawShape(VarkaIrGrammar.shapeRandom(fuzzSeed, k)).roots))
+    assert(committed.isEmpty, s"a committed draw holds a checked multiply: ${committed.headOption}")
   }
 
   // The 64-bit decimal (VARKA-348): its own draw over decimal columns, each column's slots
@@ -2830,12 +3162,16 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       s"(seed $zoneSeed, $iterations iterations)") {
     val ks = only.map(Seq(_)).getOrElse(0 until iterations)
     var (converted, answered, declined, tables, tablesDeclined) = (0, 0, 0, 0, 0)
+    var (locals, localsAnswered) = (0, 0)
     for (k <- ks) {
       val (c, ids) = drawZone(k)
       val zone = c.roots.asScala.exists(r => zoned(r).nonEmpty)
+      val local = c.roots.asScala.exists(r => zoned(r).exists(!_._1.isInstanceOf[ToLocal]))
       if (zone) converted += 1
+      if (local) locals += 1
       runZone(c, ids).foreach { served =>
         if (served) answered += 1 else declined += 1
+        if (local && served) localsAnswered += 1
         if (zone && c.options.zoneForm == ZoneForm.TABLE) {
           if (served) tables += 1 else tablesDeclined += 1
         }
@@ -2843,9 +3179,11 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     }
     val counts = s"of ${ks.size} draws $converted hold a zone node, $answered were answered, " +
       s"$declined declined and ${ks.size - answered - declined} skipped; a table answered " +
-      s"$tables and declined $tablesDeclined"
+      s"$tables and declined $tablesDeclined; $locals draws hold a local time to an instant, of " +
+      s"which $localsAnswered were answered"
     info(counts)
     if (ks.size >= 100) {
+      assert(localsAnswered * 3 > locals && locals > 0, counts)
       assert(converted * 2 > ks.size && answered * 2 > ks.size && tables * 10 > ks.size, counts)
     }
     // One table in four may read outside its years, which a few draws can miss.
@@ -2865,6 +3203,16 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
           classOf[IfElse])) {
       assert(drawn.exists { case (z, above) => z.zone == zone && above.contains(parent) },
         s"no conversion in zone $zone under ${parent.getSimpleName}")
+    }
+    // Each rule for a local time apart, since one node holds two of them.
+    def conversion(z: Zoned): String = z match {
+      case i: ToInstant => s"ToInstant under ${i.rule}"
+      case _ => z.getClass.getSimpleName
+    }
+    for (rule <- Seq("ToInstant under EARLIER", "ToInstant under GAP_END", "ToInstantKept");
+        parent <- Seq(classOf[IntArith], classOf[Compare])) {
+      assert(drawn.exists { case (z, above) => conversion(z) == rule && above.contains(parent) },
+        s"no $rule under ${parent.getSimpleName}")
     }
     val conversions = Set("ToLocal", "ToInstant", "ToInstantKept")
     assert(drawn.map(_._1.getClass.getSimpleName).toSet == conversions)

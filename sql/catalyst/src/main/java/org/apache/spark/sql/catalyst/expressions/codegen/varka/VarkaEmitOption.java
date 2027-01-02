@@ -32,7 +32,9 @@ import java.util.stream.Collectors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.WidenDecimal;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Builder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.CheckedIntMultiply;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalLoad;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalSignWord;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.TableLookupForm;
@@ -40,6 +42,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalWideMulLow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Division;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.FloorMod7;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.LongDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowConversionForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowGroupStore;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.TruncDateForm;
@@ -47,6 +50,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneIndex;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneStep;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathNodes.MathUnary;
@@ -666,6 +670,16 @@ public sealed interface VarkaEmitOption
           Builder::narrowGroupStore, new ChoiceTag("narrowGroupStore="),
           Optional.<Class<? extends VarkaVectorIR>>empty(),
           new Subject(o -> o.toBuilder().lanesOverride(4).build())),
+      // A machine choice (VARKA-604): at two long lanes the remainder of two 128-bit decimal
+      // columns as a kernel's every output runs as split F behind a 64-row transpose, outside the
+      // lane-group loop, where by default x86 declines it (VARKA-577.md 7.4). Only a shape with a
+      // PairRemainder can move, so the general draws leave it out; its subject is the two long
+      // lanes it reads. Its tag keeps the default's rendering empty.
+      new Flag("decimalRemainderTwoLane", Reason.MACHINE, false,
+          VarkaEmitOptions::decimalRemainderTwoLane, Builder::decimalRemainderTwoLane,
+          new FlagTag("remainderTwoLane", true),
+          new Subject(o -> o.toBuilder().lanesOverride(2).build()),
+          Optional.of(PairRemainder.class)),
       // The floating arithmetic's fault injector (m8/VARKA-504.md, m8/VARKA-548.md 2.3): a test
       // asks for one of the plausible wrong lowerings through the emission's own options rather
       // than a JVM-wide static, so the faulty compile keys apart and no other compile sees it.
@@ -877,6 +891,23 @@ public sealed interface VarkaEmitOption
       new Choice<>("tableLookup", Reason.MACHINE, TableLookupForm.class, TableLookupForm.AUTO,
           VarkaEmitOptions::tableLookup, Builder::tableLookup, new ChoiceTag("tableLookup="),
           Optional.of(TableLookup.class)),
+      // A machine choice (699): whether a long division's rounding is corrected after the divide
+      // or before it. The corrected forms need a mask or a convert, and at two long lanes on x86
+      // C2 compiles no mask, and a convert only with AVX-512DQ; HALF_FIRST needs neither. Every
+      // answer is the same, and the general draws hold long divisions, so the fuzzer and the
+      // matrix draw it. Its tag keeps the defaults' rendering empty.
+      new Choice<>("longDivide", Reason.MACHINE, LongDivide.class, LongDivide.CORRECTED,
+          VarkaEmitOptions::longDivide, Builder::longDivide, new ChoiceTag("longDivide="),
+          Optional.empty()),
+      // A machine choice (VARKA-95): whether a checked int multiply keeps its kernel on the int
+      // lane, with the product's high word from long lanes, or runs the kernel at the long lane.
+      // Every answer is the same. The compiler reads it where it builds the multiply's IntArith,
+      // so no drawn tree, built with no compiler, changes with it, and neither the general draws
+      // nor the steering take it. Its tag keeps the defaults' rendering empty.
+      new Choice<>("checkedIntMultiply", Reason.MACHINE, CheckedIntMultiply.class,
+          CheckedIntMultiply.HALVES, VarkaEmitOptions::checkedIntMultiply,
+          Builder::checkedIntMultiply, new ChoiceTag("checkedIntMultiply="),
+          Optional.of(IntArith.class)),
       // Intel's sin and cos as ports (VARKA-774): IR nodes in place of the per-lane Math call,
       // Math's bits either way on an x86 JDK 25 whose start-up probe agrees. The compiler reads
       // each where it builds the function's MathUnary. On by default, provisionally (row 774d
@@ -909,6 +940,13 @@ public sealed interface VarkaEmitOption
       // differ only in the ladder's last form, zoneForm=TABLE.
       new Choice<>("zoneIndex", Reason.MACHINE, ZoneIndex.class, ZoneIndex.MAP,
           VarkaEmitOptions::zoneIndex, Builder::zoneIndex, new ChoiceTag("zoneIndex="),
+          Optional.of(VarkaVectorIR.Zoned.class)),
+      // A machine choice (689): whether a step has a mask at all. C2 lowers none at two long lanes
+      // on x86, where the step with no mask is the one that is compiled, and a session there
+      // turns the mask off unless it sets the option. Its tag keeps the defaults' rendering empty.
+      new Flag("zoneStepMask", Reason.MACHINE, true,
+          VarkaEmitOptions::zoneStepMask, Builder::zoneStepMask,
+          new FlagTag("zoneStepNoMask", false), Subject.DEFAULTS,
           Optional.of(VarkaVectorIR.Zoned.class)));
 
   /** The option with this name. */

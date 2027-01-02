@@ -275,13 +275,14 @@ public final class VarkaDivisorProofSuite {
       + "is reported")
   void plantedDivisorReported() {
     Map<Long, String> divisors = new TreeMap<>();
-    // A division by 7 on the long lane, which no compiler builds and long_divide.smt2 does not
-    // state, collected through the same walk as the corpus's kernels. The map starts empty, so
-    // the test shows the failure path alone and does not depend on the corpus being proven.
-    var planted = new ConstDivide(new ColumnRef(0, LaneType.LONG), 7L,
+    // A division by 11 on the long lane, which no corpus kernel builds (a query's `l div 11`
+    // does) and long_divide.smt2 does not state by itself, collected through the same walk as
+    // the corpus's kernels. The map starts empty, so the test shows the failure path alone and
+    // does not depend on the corpus being proven.
+    var planted = new ConstDivide(new ColumnRef(0, LaneType.LONG), 11L,
         ConstDivide.EXACT_DIVIDEND_BOUND);
     collect(planted, "planted", divisors);
-    assertEquals(List.of("7 (planted)"),
+    assertEquals(List.of("11 (planted)"),
         new Collected(divisors).unproven(proven()));
   }
 }

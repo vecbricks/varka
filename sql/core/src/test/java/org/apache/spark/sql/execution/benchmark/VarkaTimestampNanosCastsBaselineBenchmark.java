@@ -22,19 +22,17 @@ import java.util.Map;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
- * The baseline for the casts of the nanosecond timestamps before Varka reads the types
- * (VARKA-655): Spark's row path over an Arrow-cached table, so that the rows that fuse a
- * cast between the nanosecond types, the microsecond types and a date report what they
- * change against a committed file.
+ * The baseline for the casts of the nanosecond timestamps (VARKA-655): Spark's row path
+ * over an Arrow-cached table, so that the rows that fuse a cast between the nanosecond
+ * types, the microsecond types and a date report what they change against a committed file.
  *
  * <p>The cast of a {@code TIMESTAMP_LTZ(9)} to a date is the lead form: it runs under UTC,
  * under a fixed offset and under the zone with changes, the last over a week, a year in
- * time order, a year in no order and ten years in no order
- * ({@link VarkaTimestampBaselineBase#LEAD}). Every other form runs under the zone with
- * changes over a year in no order. Five forms cast to or from a {@code TIMESTAMP_NTZ(9)}
- * and read no zone, and one has a microsecond {@code TIMESTAMP_NTZ} twin, which fuses
- * today. Both sessions set {@code spark.sql.timestampNanosTypes.enabled}, the internal
- * flag the types are behind.
+ * time order, a year in no order and ten years in no order ({@link
+ * VarkaTimestampBaselineBase#LEAD}). Every other form runs under the zone with changes
+ * over a year in no order. Five forms cast to or from a {@code TIMESTAMP_NTZ(9)} and read
+ * no zone, and one has a microsecond {@code TIMESTAMP_NTZ} twin. Both sessions set {@code
+ * spark.sql.timestampNanosTypes.enabled}, the internal flag the types are behind.
  *
  * <p>Every cast is the one the form writes: Spark inserts none of its own. The two casts
  * to a date are the ones it does insert under the calendar fields of
@@ -42,11 +40,11 @@ import org.apache.spark.sql.internal.SQLConf;
  * nanoseconds, to the microsecond type of the same kind, are the ones under its clock
  * fields.
  *
- * <p>A baseline is only one while nothing fuses. Every nanosecond form is listed
- * {@code Fusion.NONE} in {@link #forms()}; the run and the class's queries suite fail when
- * a section's plan has another class. A row that fuses a form sets the form's class in its
- * line of {@link #forms()} and, for a lead form, what its kernel does with the batches of
- * the ten years, which span more changes of offset than a kernel's form may cover.
+ * <p>A nanosecond form that does not fuse is listed {@code Fusion.NONE} in {@link
+ * #forms()}; the run and the class's queries suite fail when a section's plan has another
+ * class. A row that fuses a form sets the form's class in its line of {@link #forms()}
+ * and, for a lead form, what its kernel does with the batches of the ten years, which only
+ * the form that reads the zone's tables serves ({@link #overTenYears}).
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -66,18 +64,18 @@ public class VarkaTimestampNanosCastsBaselineBenchmark extends VarkaTimestampBas
    */
   static List<Form> forms() {
     return List.of(
-        Form.nanosLead("ts@ :: date", Fusion.NONE, BatchCheck.KERNEL),
-        Form.nanos("CAST(ts@ AS TIMESTAMP_LTZ)", "", Fusion.NONE),
-        Form.nanos("CAST(ts@ AS TIMESTAMP_LTZ(7))", "", Fusion.NONE),
-        Form.nanos("CAST(tsm@ AS TIMESTAMP_LTZ(9))", "", Fusion.NONE),
-        Form.nanos("CAST(ts@ AS TIMESTAMP_NTZ(9))", "", Fusion.NONE),
-        Form.nanos("CAST(nt@ AS TIMESTAMP_LTZ(9))", "", Fusion.NONE),
-        Form.nanos("CAST(d@ AS TIMESTAMP_LTZ(9))", "", Fusion.NONE),
-        Form.nanosNtz("nt@ :: date", "", Fusion.NONE),
-        Form.nanosNtz("CAST(nt@ AS TIMESTAMP_NTZ)", "", Fusion.NONE),
-        Form.nanosNtz("CAST(nt@ AS TIMESTAMP_NTZ(7))", "", Fusion.NONE),
-        Form.nanosNtz("CAST(ntz@ AS TIMESTAMP_NTZ(9))", "", Fusion.NONE),
-        Form.nanosNtz("CAST(d@ AS TIMESTAMP_NTZ(9))", "", Fusion.NONE),
+        Form.nanosLead("ts@ :: date", Fusion.WHOLE, overTenYears()),
+        Form.nanos("CAST(ts@ AS TIMESTAMP_LTZ)", "", Fusion.WHOLE),
+        Form.nanos("CAST(ts@ AS TIMESTAMP_LTZ(7))", "", Fusion.WHOLE),
+        Form.nanos("CAST(tsm@ AS TIMESTAMP_LTZ(9))", "", Fusion.WHOLE),
+        Form.nanos("CAST(ts@ AS TIMESTAMP_NTZ(9))", "", Fusion.WHOLE),
+        Form.nanos("CAST(nt@ AS TIMESTAMP_LTZ(9))", "", Fusion.WHOLE),
+        Form.nanos("CAST(d@ AS TIMESTAMP_LTZ(9))", "", Fusion.WHOLE),
+        Form.nanosNtz("nt@ :: date", "", Fusion.WHOLE),
+        Form.nanosNtz("CAST(nt@ AS TIMESTAMP_NTZ)", "", Fusion.WHOLE),
+        Form.nanosNtz("CAST(nt@ AS TIMESTAMP_NTZ(7))", "", Fusion.WHOLE),
+        Form.nanosNtz("CAST(ntz@ AS TIMESTAMP_NTZ(9))", "", Fusion.WHOLE),
+        Form.nanosNtz("CAST(d@ AS TIMESTAMP_NTZ(9))", "", Fusion.WHOLE),
         Form.twin("ntz@ :: date", Fusion.WHOLE));
   }
 
@@ -105,6 +103,9 @@ public class VarkaTimestampNanosCastsBaselineBenchmark extends VarkaTimestampBas
 
   @Override
   List<Timed> timed(boolean declinesLongConditions) {
-    return grid(VIEW, forms());
+    // The cast of a date is refused with the microsecond one, which the list names.
+    return refusing(refusing(grid(VIEW, forms()), declinesLongConditions),
+        t -> declinesLongConditions && t.zone().equals(DST)
+            && t.title().startsWith("TIMESTAMP_LTZ(9) CAST(d AS TIMESTAMP_LTZ(9)), "));
   }
 }

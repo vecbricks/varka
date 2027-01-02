@@ -151,15 +151,8 @@ def provenance(nruns):
         except Exception:
             return "?"
 
-    cpu = "?"
-    try:
-        with open("/proc/cpuinfo") as f:
-            for line in f:
-                if line.startswith("model name"):
-                    cpu = line.split(":", 1)[1].strip()
-                    break
-    except OSError:
-        pass
+    # Named by one script, which knows that /proc/cpuinfo of an Arm host has no model.
+    cpu = sh(str(pathlib.Path(__file__).resolve().parent / "varka_datapath.sh"), "--cpu") or "?"
     return [
         f"runs:    {nruns}",
         f"commit:  {sh('git', 'rev-parse', '--short', 'HEAD')}",

@@ -82,8 +82,13 @@ lanes, and section 12 says how this row meets it.
 | # | clause | the check that says it is met | part |
 | ---: | :--- | :--- | :--- |
 | 1 | the candidate representations are measured in hand loops, each held to Spark's methods | the results files of `VarkaNanosRepresentationSpikeBenchmark` are in `sql/catalyst/benchmarks` for the laptop at three widths and the EPYC 7763 at two, with their provenance files; `VarkaNanosRepresentationSpikeSuite` passes | P4, S3 |
-| 2 | the numbers are a cost table, each conversion an equality with its range, proved | `python3 dev/varka_nanos_costs.py check sql/catalyst/benchmarks/VarkaNanosRepresentationSpikeBenchmark-*-results.txt` exits 0; `dev/varka_prove.sh --solver both nanos_representations.smt2 nanos_guards.smt2` and `dev/varka_prove.sh nanos_divisions.smt2` pass | T1, T2b |
-| 3 | a rule names each class's default representation by host and width, among those row 699 builds | section 11 holds the output of `python3 dev/varka_nanos_costs.py rule sql/varka/plans/m9/results/VARKA-662/nanos_representation_costs.tsv` and the owner's answers to section 15 | T2b |
+| 2 | the numbers are a cost table, each conversion an equality with its range, proved | `python3 dev/varka_nanos_costs.py check` exits 0 over vechrono's six results files (`VARKA-662-PARTS.md` section 11); `dev/varka_prove.sh --solver both nanos_representations.smt2 nanos_guards.smt2 nanos_less.smt2` passes | T1, T2b |
+| 3 | a rule names each class's default representation by host and width, among those row 699 builds | section 11 of `VARKA-662-PARTS.md` holds the output of `python3 dev/varka_nanos_costs.py rule` and the owner's answers to section 15 | T2b |
+
+*1 January 2027:* all three are met (`VARKA-662-PARTS.md` 11). Clause 1's check changed with the
+study's place: the results files are vechrono's six, of the EPYC 7763 at 256 and 128 bits and the
+EPYC 9V74 at 512, and vechrono's own tests hold each loop to `java.time`. Clause 3's answers are in
+section 19 here.
 
 **What must be merged before it starts.**
 
@@ -339,7 +344,7 @@ Nothing was timed.
   though the value is not. `VarkaNanosSpikeCheck.result` now multiplies in exact integers. 5.0
   says what the stubs show and what they do not.
 - The three proof files under the solvers of `~/.cache/varka-solvers`.
-  `nanos_representations.smt2`: 34 checks, and `nanos_guards.smt2`: 30 checks, each as expected
+  `nanos_representations.smt2`: 35 checks, and `nanos_guards.smt2`: 30 checks, each as expected
   under Z3 5.1.0 and under cvc5 1.4.1 with `--incremental`, each run well under a second.
   `nanos_divisions.smt2`: 47 checks, each as expected under Z3 in one second; under cvc5 it
   answers four and does not finish the fifth within 60 seconds, so that file is Z3's (4.9).
@@ -1093,10 +1098,10 @@ nothing more.
 
 ### 4.9 The equalities between the forms, and the guards
 
-Each conversion is an equality between the exact values, true under a range condition on one
-word. `sql/varka/proofs/nanos_representations.smt2`, which `dev/varka_nanos_spike_proofs.py`
-writes (appendix J), states each with Java's wrapping operators over the prelude
-`java.smt2`, proves it under its condition, and shows one step outside the condition that it
+Each conversion is an equality between the exact values, true under a range condition on one word.
+`sql/varka/proofs/nanos_representations.smt2`, which `VarkaProofFiles` renders (`VARKA-662-PARTS.md`
+6.3; appendix J's script was never committed), states each with Java's wrapping operators over the
+prelude `java.smt2`, proves it under its condition, and shows one step outside the condition that it
 fails. `floor` is `Math.floorDiv`.
 
 | # | from, to | the conversion | holds for | one step outside |
@@ -1127,17 +1132,14 @@ guards are one word wide so that each is one window of one lane (4.3).
   the 808 below, `Long.MIN_VALUE` to -9223372036854775001, E21 is exact and its first word is
   outside E12's condition, so a kernel that unpacks and packs again declines the batch. The
   proof file states both ends as `sat` checks.
-- *29 December 2026:* the files are rendered by `VarkaProofFiles`, not by the script
-  (`VARKA-662-PARTS.md` 6.3), with the same numbers.
-- Every constant is in the script (`R2_M`, `R1_S`, `R1_D`, `R2_S`, `R2_D`, `R4_S`,
-  `R1_DAYS`), and the proof file is rendered with the same numbers.
+- Every range is derived in the renderer from its unit and the ends of a long.
 
 The file also proves, for R1, R3 and R4, that the order of the first word and then the
 second is the order of the exact values and that equal words are equal values; and that the
 first word of R1 is the floor of the exact value by 1000, where the truncating quotient
-differs. 34 checks. Z3 5.1.0 and cvc5 1.4.1 answer each as expected.
+differs. 35 checks. Z3 5.1.0 and cvc5 1.4.1 answer each as expected.
 
-`sql/varka/proofs/nanos_guards.smt2`, from the same script, proves the three guard forms of
+`sql/varka/proofs/nanos_guards.smt2`, from the same renderer, proves the three guard forms of
 4.3, each stated over the signs of its wrapping terms (the sign of `a | b` is set where
 either's is, of `a & b` where both are, of `a ^ b` where the two differ, of `~a` where `a`'s is
 not; the script computes each guard with the bit operators themselves on every case and holds
@@ -1152,6 +1154,9 @@ it to the same test). 30 checks, each as expected under Z3 and under cvc5:
 | the sum's sign is set exactly where `x + y` is no long, for every `x` and `y` | 1 | `unsat` |
 | the literal's sum declines exactly above the largest long less the literal, in R1 and in R2; the zone's exactly under the smallest long plus eight hours, in both | 4 | `unsat` |
 | the floor's sign is set exactly under the least whole hour that is a long; from there on the lanes' floor is the exact one; and after the literal's sum it needs no guard: each in R1 and in R2 | 6 | `unsat` |
+
+*29 December 2026:* the file of the next paragraph was not built: the loops use vechrono's own
+divisions (`VARKA-662-PARTS.md` section 3).
 
 `sql/varka/proofs/nanos_divisions.smt2`, from the same script, proves each division constant of
 4.2 exact over its whole dividend range: the fifteen bounded divisions, the nine multiply-highs
@@ -1174,11 +1179,15 @@ it builds a node, and its proof is then the line of this table.
 *29 December 2026:* `VARKA-662-PARTS.md` section 7 amends this section: the classes, the layouts,
 the forms with no scalar loop, two more arriving lines, and no laptop reading. *31 December 2026:*
 its item 3 replaces what this section says of a fallback. A loop that fell back is no longer *no
-data*, and no scalar loop stands in for it: the readings are refused.
+data*, and no scalar loop stands in for it: the readings are refused. So of the made-up tables below
+the self-test no longer has 6, C2 and R, beside C, C3, G, H and M, which the parts plan had dropped,
+and F, whose point, that R2 has no part where it is no candidate, Q holds;
+its N, S and P2 have a missing loop where these have a fallback, and its S is undecided where this
+one names a scalar body.
 
-`python3 dev/varka_nanos_costs.py rule <table>` applies it; this section is its text, and the
-tool's self-test holds the twenty-nine made-up tables below to their outcomes. It has no
-judgement. What it cannot decide is the owner's, in section 15.
+`python3 dev/varka_nanos_costs.py rule --table <table>` applies it; this section is its text, and
+the tool's self-test, `--selftest`, holds the made-up tables that still apply to their outcomes. It
+has no judgement. What it cannot decide is the owner's, in section 15.
 
 **What changed on 28 November 2026.** The owner answered section 15 (section 19 has each answer).
 Row 699 builds all three whole-range forms, R1, R3 and R4, whatever the numbers, so the rule
@@ -2390,6 +2399,17 @@ a generated class or a results file by hand; change a formula to make a test pas
 process by pattern; use `git stash`.
 
 ## 11. Outcome
+
+*1 January 2027:* the outcome is written in `VARKA-662-PARTS.md` section 11. Built so far: the loops
+in vechrono (662a, 662b), the proofs of the conversions and guards (662d, its 6.3), and the tool of
+the cost table (662e, its 6.4), then the readings and the table. What follows is the first
+writing's.
+
+*1 January 2027, confirmed by the lead:* the rule's order puts R3, seconds, before R4, days, because
+neither is a default and R3 is named first. The times favour R4: at 512 bits it is the faster of the
+two in every class but the zone. So row 699 may build R4 first. One long at precisions 7 and 8 is
+not asked for. The superseded sections of this file stay for now: they are thousands of lines, and
+their removal is a plan-only pull request of its own.
 
 To be written as the parts merge. Part P4 writes **the pilot's report** (5.5) and its line
 `go` or `stop: <the loops and the calls>`. Part S3 lists the files, the loops whose intrinsic
