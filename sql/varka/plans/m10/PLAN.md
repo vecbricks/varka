@@ -83,7 +83,8 @@ took 606 ms in Spark, 736 ms with the filter alone fused, and 60 ms once the cou
   not name. Of them this plan takes 351, 364 and 366, and since January 2027 four that no goal of
   1.1 needs: 878, three forms of the nanosecond timestamps that row 699 of milestone 9 leaves; 800,
   the expressions slower than Spark at 128 bits; 912, a decimal of 35 to 38 digits cast to
-  `TIMESTAMP`; and 913, `gcd` and `lcm`. The rest go on with the catalogue.
+  `TIMESTAMP`; and 913, `gcd` and `lcm`. A fifth, 696, is about the work and not about Varka: the
+  census's files, one an entry. The rest go on with the catalogue.
 
 ## 2. Design
 
@@ -409,13 +410,13 @@ The table is one file a row under `rows/`, named by the row's number;
 | G6 no shape slower | 819, 823, 824 |
 | G7 the post | 825 |
 | none: moved from milestone 8 | 800 |
-| none: from milestone 9 | 878, 912, 913 |
+| none: from milestone 9 | 696, 878, 912, 913 |
 
 ## 4. Order, and who builds
 
 | wave | rows |
 | :--- | :--- |
-| W0, what there is | 813 the baseline, 814 the census |
+| W0, what there is | 696 the census's files one an entry, then 814 the census; 813 the baseline beside them |
 | W1, the operator | 815 |
 | W2, ungrouped | 816, then 817. **q6 whole** |
 | W3, grouped | 818, after 817. **T2 whole**; then 819. **T3 and T4 whole**, with milestone 9's `year` |
@@ -429,24 +430,30 @@ Claude Opus agents build every row and draft the post (decision 9). The lead rea
 Row 824 runs through every wave from W1: each row brings its cases, and its fuzzer part starts as
 soon as row 816 merges.
 
-**The critical path** is 813 and 814, then 815, 816, 817, 818, 819, 820, 825. Rows 351, 364 and 366
-are beside it and wait for no row here; their built parts are on local branches (`m9/PLAN.md` 3.2)
-and can land as soon as this milestone starts.
+**Row 696 opens the milestone**, by the owner's word of 2 January 2027. Two branches that fuse
+neighbouring entries conflict in the census's files today, and the rows from W1 on change them side
+by side. Row 814 changes the same files, so it comes after 696. Row 813 touches none of them and
+waits for nothing.
+
+**The critical path** is 813 and 814, with 696 before 814, then 815, 816, 817, 818, 819, 820, 825.
+Rows 351, 364 and 366 are beside it and wait for no row here; their built parts are on local
+branches (`m9/PLAN.md` 3.2) and can land as soon as this milestone starts.
 
 **Rows 878, 800, 912 and 913** are beside the path too. No goal of 1.1 needs them, and no row waits for
 them.
 
 - *878*: about 5,250 counted lines by the estimates of its parts, and none has a branch.
 - *800*: by the owner's decision of 2 January 2027, what is slower than Spark at 128 bits stays in
-  Varka, is listed, and is made faster here. The list is `sql/varka/ci/never-slower.tsv`. It is
-  empty on master; on branch `varka-batch10` on 2 January 2027 it holds 222 checks at 128 bits, 221
-  of row 800 and one of row 603. Beside the list the row has the forms that milestone 9 declines
+  Varka, is listed, and is made faster here. The list is `sql/varka/ci/never-slower.tsv`. On
+  2 January 2027 it holds 222 checks at 128 bits, 221 of row 800 and one of row 603. Beside the
+  list the row has the forms that milestone 9 declines
   there, named in its file, and a sum or a key of this milestone that loses there and that its own
   row does not mend (2.4). The known cause is a vector mask that C2 does not compile at two long
   lanes, so a kernel with no mask is tried first. *Done here when* each line that names row 800 is
   gone, by a 128-bit run that reads the expression no slower than Spark, or stays with the time of
   the best form tried and the reason; and each of those declines is replaced by a kernel that is
-  ahead, or stays with its time. - *912*: small. The cast's two-word form is there, and its proofs
+  ahead, or stays with its time.
+- *912*: small. The cast's two-word form is there, and its proofs
   and tests stop at 34 digits.
 - *913*: a measurement first. Spark's `gcd` is a loop whose length differs by row, so it is built
   only if a kernel of the loop is faster, and else declined by name.
