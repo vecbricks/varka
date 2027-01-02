@@ -47,7 +47,7 @@ that part 908a writes is met at 512 bits, or section 9 says why not.
 6. **The sign and the `$`** stand in fixed places in a good format: the sign first, last or both,
    the `$` before the digits. `checkInputDataTypes` (:264) refuses all other formats before a query
    runs. It counts `S` and `MI` apart, so `S999S` is refused and `MI999S` is not.
-7. **Nobody has timed it.** Row 896 has no entry for it (`VARKA-896.md` 3.5), and no benchmark of
+7. **Nobody has timed it.** Row 896 has no entry for it (`VARKA-896.md` 3.4), and no benchmark of
    Spark's has one. 908a adds the entry.
 8. **The calculation was tried in Python**: 10,018 formats, 18 fixed and the rest drawn, with 200
    texts each, some changed or 256 bytes too long. 1,513 have a sign at both ends and are declined.
@@ -114,7 +114,7 @@ bytes would begin with a comma.
 5. **The test**: each word is compared with `literal` by `^`; what stands in front of the body
    becomes 0 by a mask; then `(x | x + room) & 0x80..` must be 0. So a digit's place has a digit, a
    comma's a comma, and no other byte is anywhere.
-6. **The moves** put the digits into three words, and rows 901's steps 4 and 5 make the number. The
+6. **The moves** put the digits into three words, and row 901's steps 4 and 5 make the number. The
    sign is set last.
 
 **In passes over 64 rows**, as in `VARKA-904.md` 3.3 and for its reason: the count of words and

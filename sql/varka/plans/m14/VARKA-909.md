@@ -31,7 +31,7 @@ row had no open difference.
 3. **The shape of a fuzzer is settled** by `m12/VARKA-867.md` 3.1: a case comes from two numbers, a
    list apart from the code says which cases must be ours, and a failure is made smaller and played
    again. This row takes that shape, and `VarkaKnownFailures` with its lanes.
-4. **What the rows leave to this one**: `VARKA-898.md` 7.1, a place where Spark evaluates a cast and
+4. **What the rows leave to this one**: `VARKA-898.md` section 7, risk 1, a place where Spark evaluates a cast and
    nobody knew; `VARKA-899.md` 3.3, the digits' proofs, which row 901 has since planned.
 5. **What others found too late.** Velox took a text with a separator and nothing behind it
    (`c3413b270`), and prepared its pattern once a row (`1355dd3ab`). Comet tests every short text
