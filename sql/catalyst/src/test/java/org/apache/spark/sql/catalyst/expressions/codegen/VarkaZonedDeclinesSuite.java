@@ -137,8 +137,8 @@ public final class VarkaZonedDeclinesSuite {
   }
 
   @Test
-  @DisplayName("a decimal of 35 digits or more into a TIMESTAMP declines since Spark's interpreter "
-      + "and generated code differ there, and one of 34 and a TIMESTAMP into any wide type fuse")
+  @DisplayName("a decimal of 35 digits or more into a TIMESTAMP declines, and one of 34 and a "
+      + "TIMESTAMP into any wide type fuse")
   void widestDecimalsIntoTimestamp() {
     // The chains are past the cap of two long lanes, so the caps are those of a wider vector.
     var defaults = VarkaEmitOptions.DEFAULTS;

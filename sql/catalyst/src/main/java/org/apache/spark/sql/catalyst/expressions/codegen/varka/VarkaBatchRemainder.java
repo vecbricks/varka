@@ -20,6 +20,8 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 import java.util.ArrayList;
 import java.util.List;
 
+import javax.annotation.Nullable;
+
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.InterleaveDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.DecimalWord;
@@ -64,7 +66,7 @@ record VarkaBatchRemainder(int x, int y, DivKind kind, Overflow mode) {
   }
 
   /** {@code root} as this form's shape, or null where it is not one. */
-  static VarkaBatchRemainder of(VarkaVectorIR root) {
+  static @Nullable VarkaBatchRemainder of(VarkaVectorIR root) {
     if (!(root instanceof InterleaveDecimal d)
         || !(d.lo() instanceof PairRemainder lo) || lo.word() != Word.LOW
         || !(d.hi() instanceof PairRemainder hi) || hi.word() != Word.HIGH

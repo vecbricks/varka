@@ -28,6 +28,8 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
 
+import javax.annotation.Nullable;
+
 import jdk.incubator.vector.DoubleVector;
 import jdk.incubator.vector.LongVector;
 import jdk.incubator.vector.VectorSpecies;
@@ -252,7 +254,7 @@ public final class VarkaDecimalRemainderOps {
    * byte at a time: a batch's bitmap may end with the byte of its last row, as an IPC reader
    * slices it.
    */
-  private static long validity(MemorySegment bitmap, long at, int live) {
+  private static long validity(@Nullable MemorySegment bitmap, long at, int live) {
     if (bitmap == null) {
       return -1L;
     }

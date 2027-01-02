@@ -1770,10 +1770,11 @@ primaryExpression
     | name=(TIMESTAMPDIFF | DATEDIFF | DATE_DIFF | TIMEDIFF) LEFT_PAREN (unit=datetimeUnit | invalidUnit=stringLit) COMMA startTimestamp=valueExpression COMMA endTimestamp=valueExpression RIGHT_PAREN    #timestampdiff
     | CASE whenClause+ (ELSE elseExpression=expression)? END                                   #searchedCase
     | CASE value=expression whenClause+ (ELSE elseExpression=expression)? END                  #simpleCase
-    | name=(CAST | TRY_CAST) LEFT_PAREN expression AS dataType RIGHT_PAREN                     #cast
+    | name=(CAST | TRY_CAST) LEFT_PAREN expression AS castTarget RIGHT_PAREN                   #cast
     | primaryExpression collateClause                                                      #collate
     | primaryExpression DOUBLE_COLON dataType                                                  #castByColon
     | STRUCT LEFT_PAREN (argument+=namedExpression (COMMA argument+=namedExpression)*)? RIGHT_PAREN #struct
+    | objectConstructorExpression                                                              #objectConstructor
     | FIRST LEFT_PAREN expression (IGNORE NULLS)? RIGHT_PAREN                                  #first
     | ANY_VALUE LEFT_PAREN expression (IGNORE NULLS)? RIGHT_PAREN                              #any_value
     | LAST LEFT_PAREN expression (IGNORE NULLS)? RIGHT_PAREN                                   #last
@@ -1838,6 +1839,18 @@ primaryExpression
 overlayExpression
     : OVERLAY LEFT_PAREN input=valueExpression PLACING replace=valueExpression
       FROM position=valueExpression (FOR length=valueExpression)? RIGHT_PAREN
+    ;
+
+// Kept out of `primaryExpression` so its generated method stays under the JIT size limit.
+castTarget
+    : dataType ((ADD | RENAME) FIELDS)?
+    ;
+
+// Kept out of `primaryExpression` so its generated method stays under the JIT size limit. The form
+// `OBJECT(name, value, ...)` and the empty `OBJECT()` are ordinary function calls.
+objectConstructorExpression
+    : OBJECT LEFT_PAREN values+=expression AS names+=errorCapturingIdentifier
+      (COMMA values+=expression AS names+=errorCapturingIdentifier)* RIGHT_PAREN
     ;
 
 // The behavior selected by a JSON_VALUE `... ON EMPTY` / `... ON ERROR` clause. NULL and ERROR are
