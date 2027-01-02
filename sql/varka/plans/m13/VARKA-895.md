@@ -169,11 +169,11 @@ opening the front runs with `--invite` (3.5).
 2. **From outside**, `SERVICE/remote_test.py --address <a>`, from a runner that somebody starts by
    hand, by `.github/workflows/varka-service-remote.yml` (`workflow_dispatch`, with the address and
    the word of 3.5 as its inputs). GitHub offers such a button only for a file on the default
-   branch, so 895a2 is merged before the tests run. The log is public: the program reads the word
-   from the event's file, and masks it before anything is printed. It asks: one question; a second
-   one while the first runs; the 11th in a minute; the 5th connection with a whole header and a
-   body that does not end; the 9th that sends nothing; a header that comes byte by byte, a body
-   that does, and one without a length: each ends after 5 seconds; the same over IPv6, if the
+   branch, so 895a2 and 895b are merged before the tests run. The log is public: the program reads
+   the word from the event's file, and masks it before anything is printed. It asks: one question;
+   a second one while the first runs; the 11th in a minute; the 5th connection with a whole header
+   and a body that does not end; the 9th that sends nothing; a header that comes byte by byte, a
+   body that does, and one without a length: each ends after 5 seconds; the same over IPv6, if the
    runner has it; a forged `X-Real-IP`; a foreign `Origin`; a broken start of https; a scan of the
    machine's ports, IPv4 and IPv6, where 443 and 80 answer and no other; port 80 gives nothing but
    a challenge; the days left of the certificate, and on the machine `certbot renew --dry-run`
@@ -275,7 +275,7 @@ No kernel, no op count.
 | `SERVICE/RUNBOOK.md`, `SERVICE/deploy/`: the proxy, the firewall with its quota, the updates, `stale.sh` | a1 | 3.2, 3.6 |
 | `SERVICE/build_image.sh` | a1 | 3.2 |
 | `SERVICE/remote_test.py` | a2; the word and `--daily` b | 3.3, 3.5 |
-| `.github/workflows/varka-service-remote.yml` | a2 | 3.3, point 2: started by hand |
+| `.github/workflows/varka-service-remote.yml` | a2; the word as its input b | 3.3, point 2: started by hand |
 | `SERVICE/load_test.py`: `--invite <word>` | b | 3.3, point 7 |
 | `SERVICE/front.py`, `dev/varka_book_play.py`, `dev/varka_book.py`, `BOOK/style/typed.js` and their tests | b | 3.5 |
 | section 9 of this file | c | results, without names and addresses |
@@ -304,6 +304,8 @@ Hand-kept lists: `sql/varka/.agents/tools.md`; `MAP.md`; the docs job for `remot
    a comparison in `remote_test.py --self-test`.
 8. `remote_test.py --daily` against a front with `--invite` must fail, and against one without must
    pass, in the same self-test. *This is the step that is easily forgotten on the day.*
+9. `load_test.py` and `remote_test.py` against a front with `--invite`, in the same self-test:
+   without the word both must fail, with it both must pass.
 
 ## 6. The measurement
 
