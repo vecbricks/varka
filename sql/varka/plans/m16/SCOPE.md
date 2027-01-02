@@ -2,21 +2,26 @@
 
 *Scope, 2 January 2027. The second of the two milestones that the owner chose for Varka's fallbacks
 to code that Janino compiles. Milestone 15 adds scalar loops inside the kernels. This one replaces
-the generated code that handles one `InternalRow` at a time. It starts after milestone 15. No row of
-it has a number yet.*
+the generated code that handles one `InternalRow` at a time. It starts after milestone 15, which
+follows milestone 14, whose plan comes in a pull request of its own. No row of it has a number yet.*
 
 ## 1. The question
 
-The owner's long-term goal is that Varka replaces Catalyst's code generator. What is left for that,
-after the kernels, is the code that reads one row and writes one row. Can Varka emit it with the
-Class-File API, with the same answers and the same errors as Spark?
+The owner's long-term goal is that Varka replaces Catalyst's code generator. Its date is open, and
+this milestone is a part of the way, not the end of it. What is left for that, after the kernels,
+is the code that reads one row and writes one row. Can Varka emit it with the Class-File API, with
+the same answers and the same errors as Spark?
 
 ## 2. Where Janino's code runs for Varka today
 
 Eleven places in Varka's own operators compile a projection or a predicate. Five evaluate
 expressions, one evaluates and copies, and five only copy rows. Outside Varka's operators it is
-Spark's whole-stage code: 452 of the 650 functions in Varka's census are outside its types (152 of
+Spark's whole-stage code: 452 of the 650 functions in Varka's census are outside its scope (152 of
 them over strings, 88 aggregates, 69 over nested types), and so are joins, sorts and aggregation.
+
+Seven of Spark's generators stand outside whole-stage code (`m10/SCOPE.md`, section 1): those of
+`UnsafeProjection`, `MutableProjection`, `SafeProjection`, predicates, orderings, the joiner of two
+rows and the column accessor. Varka's eleven places use the first two and the predicates.
 
 ## 3. In steps, each useful alone
 
@@ -27,7 +32,8 @@ them over strings, 88 aggregates, 69 over nested types), and so are joins, sorts
 4. **Strings, binary and nested types**, as far as milestones 10 and 14 have brought them by then.
 5. **Whole stages**: joins, aggregation and sorts. Only an outline belongs here. Milestone 10's
    grouping comes first, and so does a plan for joins, which no milestone has yet. This step may
-   become a milestone of its own.
+   become a milestone of its own. The other four generators, and Spark's own uses of the three that
+   Varka calls, belong to it. Steps 1 to 4 retire none of the seven.
 
 ## 4. What is hard
 
@@ -50,7 +56,10 @@ them over strings, 88 aggregates, 69 over nested types), and so are joins, sorts
 
 ## 6. Done when
 
-1. With the switch on, no Varka operator compiles anything with Janino in steps 1 to 3.
+1. With the switch on, no Varka operator compiles with Janino for an expression or a copy whose
+   types Varka knows, after step 3. After step 4 the same holds for the types that step brought.
 2. Spark's own expression suites give the same answers and the same errors with it.
-3. No query of the gate is slower, cold or warm.
+3. No query of TPC-DS over cached tables is slower than with the switch off, in a pair of runs on
+   one CPU model, each query cold and then warm; and `VarkaColdPathBenchmark`, with the new path as
+   an arm, is not slower on its first run. The never-slower gate has no queries and no cold timing.
 4. Steps 4 and 5 each have a plan, or a written reason to stop.
