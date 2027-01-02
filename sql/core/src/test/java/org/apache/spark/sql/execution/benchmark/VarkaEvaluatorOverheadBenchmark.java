@@ -127,7 +127,7 @@ public class VarkaEvaluatorOverheadBenchmark extends VarkaSqlBenchmarkBase {
         condition, seq(input), false, Option.empty(),
         SQLMetrics.createMetric(sc, "rows"), SQLMetrics.createMetric(sc, "batches"), metrics,
         VarkaSessionEmit.DEFAULTS, false, Option.empty(), false,
-        VarkaFallbackPredicate.Sharing.PREDICATE).createEvaluator());
+        VarkaFallbackPredicate.Sharing.PREDICATE, Option.empty()).createEvaluator());
   }
 
   private List<Shape> shapes() {

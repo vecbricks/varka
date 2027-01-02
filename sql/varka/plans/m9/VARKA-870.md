@@ -486,32 +486,36 @@ at 90% kept, a copy is 10% or more of its section and 5% or more of "k dropped, 
 
 The `INT` figure is an upper bound, as it holds a third of what the three copies share. Of the query
 above, with its kernel and its rows, one `INT` is 6.5% on the EPYC 7763. On the EPYC 9V45 it is 4.6%
-at 90% kept, and 13.6% at 1%, where the rule is met. One run gives each figure, and
-shapes that row 915 did not touch moved by up to 0.5 ns between two runs.
+at 90% kept, and 13.6% at 1%, where the rule is met. One run gives each figure.
 
-**What is built.** The rule plans a Varka projection over a Varka filter in one place, and there it
-gives the filter the columns that the projection's entries read, the ones no kernel computes
-included (`VarkaFilterExec.required`). They are the filter's whole output: the compacted batch, the
-batch handed on where every row is kept, and the batch of the row path have those columns and no
-other. An operator that asked for a column left out would fail to bind it when its task starts, so
-there is no stale or empty vector to read by mistake. The predicate reads the child's batch, as
-before.
+**What is built.** Where a Varka projection is planned over a Varka filter, the filter is given the
+columns that the projection's entries read, the ones no kernel computes included
+(`VarkaFilterExec.narrowedTo` sets `required`). There are three such places: the rule's arm for a
+projection that fuses, its arm for one that only forwards columns, and
+`VarkaFilterColumnarToRowExec.columnarSibling`, which the cache's writer asks for. They are the
+filter's whole output: the compacted batch, the batch handed on where every row is kept, and the
+batch of the row path have those columns and no other. An operator that asked for a column left out
+would fail to bind it when its task starts, so there is no stale or empty vector to read by mistake.
+The predicate reads the child's batch, as before.
 
 Unchanged: a filter whose projection reads every column; one with a conjunct left to Spark's row
 filter, which converts rows from the selection and copies no batch; and any query whose projection
 only forwards columns to a row consumer, which is that same row node (VARKA-78). The ordering and
 partitioning a filter reports stay its child's, and the projection above maps them as it did.
 
-**Predictions, registered before the run.** Five sections under the columnar sink drop `k`: "k
-dropped" and the four of an `INT` beside another type. "k read" is the control. Before is
+**Predictions, registered before the run.** Before is
 `results/VARKA-916-filter-before-epyc7763.txt` and `results/VARKA-916-filter-before-epyc9v45.txt`,
-the runs after row 915.
+the runs after row 915. A whole run can be slower than another: on the EPYC 9V45 "k read", which row
+915 did not change, took 3.29 ns a row in one run and 4.17 in the next. So what is compared is a
+section's *copy cost*, its time at 90% kept less its time with every row kept in the same run. That
+of "k read" was 1.31 and 1.34 ns there. Five sections under the columnar sink drop `k`: "k dropped"
+and the four of an `INT` beside another type. Their mean copy cost before is 4.65 ns a row on the
+EPYC 7763 and 1.86 on the EPYC 9V45. "k read" is the control.
 
-1. On the EPYC 7763 at 90% kept, the mean saving of the five sections, less the change of the
-   control, is 0.6 ns a row or more.
-2. On the EPYC 9V45 it is more than zero. The 0.44 ns expected is within what one run's sections
-   move by, so if the mean is under 0.3 ns, a second run on each side decides.
-3. The tables with every row kept, and the control, do not move by a tenth. The saving in "k
-   dropped, computed, to rows" is too small a part of it for one run to show.
+1. On the EPYC 7763 the mean falls by 0.6 ns or more, after the control's change is taken off.
+2. On the EPYC 9V45 it falls by 0.2 ns or more, likewise. Between 0 and 0.2, a second run on each
+   side decides.
+3. With every row kept, the five sections move as the control does. The saving in "k dropped,
+   computed, to rows" is too small a part of it for one run to show.
 
 *Outcome, 2 January 2027: written, not measured, and not compiled on the laptop.*

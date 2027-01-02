@@ -250,7 +250,7 @@ out; the row's `switches` names the family. "Is this expression fused" is the lo
 ### Spark side and engine
 
 - `EX/VarkaEvaluatorBase` 1,066: what evaluators share: cached kernel, `serveBatch`, fallback.
-- `EX/VarkaFilterExec.scala` 713: the two filter nodes and their shared output contract.
+- `EX/VarkaFilterExec.scala` 720: the two filter nodes and their shared output contract.
 - `EX/VarkaFilterCountExec.scala` 222: the fused count node and its per-partition evaluator.
 - `EX/varka/VarkaKernelRunner` 633: one task's kernel instance and its `run` argument arrays.
 - `EX/VarkaKernelEvaluator` 525: the projection's evaluator for one partition.

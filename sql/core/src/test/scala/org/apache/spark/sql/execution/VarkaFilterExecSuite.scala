@@ -386,17 +386,17 @@ class VarkaFilterExecSuite extends QueryTest with SharedSparkSession with VarkaT
       batches += batch
       batch
     }
-    val some = Seq[Integer](1, 2, 50, null, 3, 60, 4)
-    val someKept = Seq(0, 1, 4, 6)
-    val cases = Seq(
-      batchOf("arrow", some: _*) -> someKept,
-      batchOf("arrow", 1, 2, 3) -> Seq(0, 1, 2),
-      batchOf("onheap", some: _*) -> someKept,
-      batchOf("arrow", 50, null, 60) -> Seq.empty[Int],
-      batchOf("onheap", 50, null, 60) -> Seq.empty[Int],
-      batchOf("arrow", some.reverse: _*) -> Seq(0, 2, 5, 6))
     def metric(what: String): SQLMetric = SQLMetrics.createMetric(sparkContext, what)
     try {
+      val some = Seq[Integer](1, 2, 50, null, 3, 60, 4)
+      val someKept = Seq(0, 1, 4, 6)
+      val cases = Seq(
+        batchOf("arrow", some: _*) -> someKept,
+        batchOf("arrow", 1, 2, 3) -> Seq(0, 1, 2),
+        batchOf("onheap", some: _*) -> someKept,
+        batchOf("arrow", 50, null, 60) -> Seq.empty[Int],
+        batchOf("onheap", 50, null, 60) -> Seq.empty[Int],
+        batchOf("arrow", some.reverse: _*) -> Seq(0, 2, 5, 6))
       Seq(false, true).foreach { failKernel =>
         VarkaColumnarToRowExec.setFailKernelForTesting(failKernel)
         val outputs = new VarkaFilterEvaluatorFactory(dLess10, attrs,
@@ -653,6 +653,11 @@ class VarkaFilterExecSuite extends QueryTest with SharedSparkSession with VarkaT
       VarkaFilterColumnarToRowExec(dLess10, child).verboseStringWithOperatorId()
     assert(rendered.contains("Condition : "), rendered)
     assert(rendered.contains(": fused"), rendered)
+    // A filter that leaves columns out says which it gives.
+    assert(!rendered.contains("Output"), rendered)
+    val narrowed = VarkaFilterExec(dLess10, child).narrowedTo(Seq(intAttr))
+      .verboseStringWithOperatorId()
+    assert(narrowed.contains(s"Output [1]: [$intAttr]"), narrowed)
   }
 
   test("EXPLAIN reports the predicate's conjuncts through the fusion report") {

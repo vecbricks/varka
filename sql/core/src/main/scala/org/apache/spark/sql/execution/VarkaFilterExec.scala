@@ -192,14 +192,18 @@ private[sql] trait VarkaFilterExecBase extends UnaryExecNode with PredicateHelpe
     VarkaExpressionCompiler.compilePredicate(condition, child.output,
       VarkaColumnarToRowExec.emitOptions(sessionEmit), sessionEmit.admission)
 
+  // The output's line of formatted EXPLAIN, for a node that says which columns it leaves out.
+  protected def outputLine: Option[String] = None
+
   // The question for a filter is "why didn't my predicate fuse?", answered per conjunct.
   // The condition renders as FilterExec renders its own - a plain line, because
   // ExplainUtils.generateFieldString does not accept a bare expression (formatted EXPLAIN of
   // a Varka filter node would throw on exactly that).
   override def verboseStringWithOperatorId(): String = {
+    val columns = ExplainUtils.generateFieldString("Input", child.output) +: outputLine.toSeq
     s"""
        |$formattedNodeName
-       |${ExplainUtils.generateFieldString("Input", child.output)}
+       |${columns.mkString("\n")}
        |Condition : $condition
        |${ExplainUtils.generateFieldString("Varka", fusionLines)}
        |""".stripMargin
@@ -255,6 +259,9 @@ case class VarkaFilterExec(
   // the child's also where they name a column that is not given: they still hold of the rows, and
   // the projection above maps them to its own columns.
   override def output: Seq[Attribute] = super.output.filter(gives)
+
+  override protected def outputLine: Option[String] =
+    required.map(_ => ExplainUtils.generateFieldString("Output", output))
 
   override def supportsColumnar: Boolean = true
 
