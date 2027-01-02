@@ -83,8 +83,18 @@ head says it in words**: "`divc:3600000000000`: `hour(t)` in the SQL, 3 instruct
 1 of the CPU". It is a live region, so a screen reader says it too. What has no node says "not
 known" there.
 
+**Without a choice the whole mapping is there too**: each instruction has the number of its node in
+the margin, as text, and each part of the SQL has its numbers below it: a part lies inside another,
+so there is one line of numbers for each depth, the outermost last. So it stands on paper and
+without scripts, and needs no colour. An instruction with several nodes shows the first number and
+a plus.
+
 ### 3.3 Steps, comparison, and the address
 
+- **Pointing marks and never scrolls.** A click or Enter keeps the mark until Escape or another
+  click; it does not go away by itself. If marked parts lie outside of what is seen, the line under
+  the head says so, "12 instructions, 9 further down", and a button goes to the next one. In
+  `sin(x)` the marks would be of little use without it.
 - **Steps.** With the script, one step shows, with "down" and "up" and a list of all. "All" shows
   them under each other, as without the script.
 - **Two widths.** The listings of two hosts beside each other, chosen by two buttons. The same node
@@ -143,15 +153,16 @@ tests, with the pinned `setup-node` that the UI job uses.
 3. `node --test` on `play_state.js`: choosing the division of `hour(t)` marks the whole SQL, one
    line of each tree, its bytecode, its instructions; choosing a guard, which has no place of its
    own, marks weakly; two hosts at once; a wrong address falls back. Each with the expected sets
-   written by hand from the records of `hour(t)`.
+   written by hand from the records of `hour(t)`. And the count of marked parts outside of a given
+   window, above and below it.
 4. In Chrome, without its window, by `--dump-dom` on three pages with an address behind the `#`:
    the marked classes in the printed page equal what test 3's function returns. *It fails if
    `play.js` is not called at all.* If the image has no Chrome any more, the step fails and says
    so; it is not skipped.
 5. The page's text without scripts holds all steps and both comparisons: `build` counts the
    sections in the HTML.
-6. By hand, in the pull request: keyboard alone, a screen reader on one page, a phone's width, dark
-   mode, print.
+6. By hand, in the pull request: keyboard alone, the button to the next marked part on `sin(x)`, a
+   screen reader on one page, a phone's width, dark mode, print.
 
 ## 6. The measurement
 
@@ -194,7 +205,7 @@ It is whole without a script.
 
 **Title:** `[VARKA-889] Step through an expression and mark a part in every form`
 **Branch:** `varka-889b-play-marks`, from `master` after 889a merged
-**Size:** about 700 counted lines: the scripts 300, tests 300, CSS and the job's step 100.
+**Size:** about 760 counted lines: the scripts 335, tests 325, CSS and the job's step 100.
 
 ### 8.3 Part 889c: the comparisons
 

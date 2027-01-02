@@ -137,13 +137,22 @@ JSON, version 1, described in `BOOK/answer.schema.md` and written by `varka_expl
   method, the marked listing, Spark's Java. The book's pages are built from the same form, so there
   is one description of it.
 - Every text in it is data. Spark's messages repeat what the visitor typed.
+- **It is 1 MB at most, and whole JSON.** If it would be longer, `varka_explain.py` cuts the
+  listing at the end of a line, then Spark's Java, and sets `"cut": true`; the page then says that
+  the rest is left out. Nobody after it cuts: row 894's keeper stops what is longer, since half of
+  a JSON text cannot be read.
 
 ### 3.4 One question in the JVM
 
 `VarkaExplain` is started with the flags of `--asm`, the position flag of row 880, and a print
-command for `loopDense0` and `loopMasked0` both, since the method is not known yet. Before it says
-"ready" it compiles one fixed expression, `d + 1`, without running its kernel, so that classes are
-loaded and C2's record is clean.
+command for `loopDense0` and `loopMasked0` both, since the method is not known yet. The start also
+names the collector and the count of compiler threads (`-XX:CICompilerCount`), with the values that
+the JVM of the book's captures chooses by itself (`-XX:+PrintFlagsFinal` on that runner). Else a
+small machine, or row 894's sandbox with 2 CPUs, could choose others. *Not checked*: whether a
+loop's listing changes with them. They are constants in `varka_explain.py`, with the runner and the
+date beside them, and a step of the capture workflow prints the JVM's own and fails if they differ.
+Before it says "ready" it compiles one fixed expression, `d + 1`, without running its kernel, so
+that classes are loaded and C2's record is clean.
 
 Then: gates; compile, as a filter if the question says so; emit; links by 893's recorders; the hot
 run; the answer's parts into a file in a folder of its own. HotSpot's listing goes to the process's
@@ -198,6 +207,7 @@ ways. No emitted byte, no op count. No address on the internet, no sandbox, no q
 | `TC/VarkaExpressionGate.java`, `VarkaExpressionGateSuite`, `BOOK/allowed.json` | a | 3.2 |
 | `VarkaSqlResolve.scala` (catalyst tests) | a | `resolveAsWritten` and `resolve` take an `Analyzer`, `SimpleAnalyzer` unless given |
 | `TC/VarkaExplain.java`, `dev/varka_explain.py`, `BOOK/answer.schema.md` | b | 3.3, 3.4 |
+| `.github/workflows/varka-book-capture.yml` | b | 3.4: the collector and the compiler threads |
 | `dev/varka_playground.py`, `BOOK/style/render.js`, the page | c | 3.5 |
 
 Hand-kept lists: `sql/varka/.agents/tools.md`; `dev/varka_regen_generated.sh` and
@@ -234,7 +244,8 @@ Hand-kept lists: `sql/varka/.agents/tools.md`; `dev/varka_regen_generated.sh` an
    into the list by hand fails against `never`.
 5. `varka_explain.py --self-test`, without a JVM: a question with an unknown field, with `no_gates`
    in it, of the wrong version, or cut off gives `refused`; a JVM that ends early gives `failed`;
-   an answer never holds a path of the machine.
+   an answer never holds a path of the machine; one made of a listing of 3 MB is under 1 MB, can be
+   parsed and has `cut`.
 6. `VarkaExplainSuite` (catalyst, Java): for `hour(t)`, a condition, a decimal, a fallback
    (`upper('a')` is refused, `i % i2` falls back if it still does) and an expression with TINYINT:
    the parts are there, and `play` of `hour(t)` equals the recorded one but for the host's part.
@@ -290,7 +301,7 @@ needs groups: tell the lead.
 | part | title and branch | size, counted lines |
 | :--- | :--- | ---: |
 | a | `[VARKA-886] Refuse what the playground must not parse or resolve`; `varka-886a-gates`, from `master` | 800 |
-| b | `[VARKA-886] Answer one typed expression with its forms, in one process`; `varka-886b-explain`, from `master` after 886a merged | 900 |
+| b | `[VARKA-886] Answer one typed expression with its forms, in one process`; `varka-886b-explain`, from `master` after 886a merged | 940 |
 | c | `[VARKA-886] Serve the playground on the reader's own machine`; `varka-886c-local-server`, from `master` after 886b merged | 800 |
 
 If b passes 1,000 lines, the fills of 3.4 go first as a pull request of their own, in

@@ -317,8 +317,9 @@ one to rely on, since a compiler and a JVM have faults.
 | what | limit | what the visitor sees |
 | :--- | :--- | :--- |
 | time | 20 seconds, then the sandbox is killed from outside | "this took too long", and the local tool |
+| the visitor's wait | 75 seconds at most; each layer inside waits less (`VARKA-894.md` 3.5) | "off" |
 | memory | 2 GB for the sandbox, 1 GB for the JVM's heap | the same |
-| answer | 1 MB | the part that fits, and a note |
+| answer | 1 MB; the program cuts its listing to fit (`VARKA-886.md` 3.3) | the answer with a shorter listing, and a note |
 | at once | a fixed count of sandboxes, a short queue behind | "busy, try again in a minute" |
 | one address | one question in flight, 10 requests a minute, 100 a day | "busy", or when it may go on |
 | a day | 1,000 requests; part 894d sets it from the bytes of an answer (`VARKA-894.md` 6) | "off until tomorrow" |
@@ -333,7 +334,7 @@ computing on our machine, which the time limit and the caps bound, and the front
 that goes on. *A link to a typed expression carries the text in the address itself*, behind the
 `#`, which browsers do not send. So nothing is kept to make a link work. What is logged: time,
 size, how it ended, and a count by address that is dropped after a day; never the text beside the
-address. A page says so in three sentences.
+address. The page says so under its field; `VARKA-894.md` 3.6 has the text.
 
 **Kept answers.** Answers are kept by the text and the commit, so a link that many people open
 costs once. A new commit empties them, and after an hour each goes, since an expression may use
@@ -398,7 +399,7 @@ numbers are:
 | M | 892 | The trial of G8: a new expression and a new lowering, spec first | D, L | medium |
 | N | 893 | The links of 2.3: from a node to its SQL and to the line that emits it, and Spark's forms beside Varka's | A, milestone 11 | large |
 | O | 894 | **The service of 2.8, built and attacked, and open to nobody.** The front with its queue, limits and kept answers; the sandbox image; the page's field and what it says when the service is off; a test for each limit and each wall, with an input made to break it, a function named by `IDENTIFIER` and a request that tries to switch the gates off among them; the seconds and the memory of a request; a security review by somebody who did not build it; two offers of a machine at a fixed price, with the measured load. It runs on the builder's machine and on GitHub's runners, so it needs no account | G | large |
-| P | 895 | **The service opened.** The account, the caps, the address, the log's rules, the abuse address and the person who keeps it, as the owner chose them. **Row O's tests of the walls and limits run again on the provider**, since the sandbox, the kernel, Docker and the network are the provider's there; both caps, on requests a day and on traffic a month, are tried with a low value; the security review reads the provider's settings. Then a week for invited readers, then the public; the switch tried in both ways | O; the owner's choices 1 to 6 of 2.8, and for its last part the seventh; its last parts: I | medium |
+| P | 895 | **The service opened.** The account, the caps, the address, the log's rules, the abuse address and the person who keeps it, as the owner chose them. **Row O's tests of the walls and limits run again on the provider**, since the sandbox, the kernel, Docker and the network are the provider's there; both caps, on requests a day and on traffic a month, are tried with a low value; the security review reads the provider's settings. Then a week for invited readers, then the public; the switch tried in both ways | O; the owner's choices 1 to 6 of 2.8 and question 8 of its plan, and for its last part the seventh choice; its last parts: I | medium |
 
 <!-- varka-task-table -->
 
@@ -416,17 +417,17 @@ on 1 January 2027; no part is over 1,000. Which row shows which goal is the tabl
 | D 883 | 2 | 1,400 | 881, 882 |
 | E 884 | 3 | 1,650 | 880, 881c2, 887a; milestone 11 |
 | F 885 | 4 | 2,150 | 882c, 883b, 884a, 887a |
-| G 886 | 3 | 2,500 | 889b, 893c |
+| G 886 | 3 | 2,540 | 889b, 893c |
 | H 887 | 3 | 1,350 | part a: the close of milestone 11; parts b and c: 883, 884, 885, 889, 890, 892d |
 | I 888 | 3 | 990 | 887c, 894c; part a only 883b, 884c, 885c |
-| J 889 | 3 | 1,870 | 882c, 893c |
+| J 889 | 3 | 1,930 | 882c, 893c |
 | K 890 | 4 | 3,100 | 881b, 882a, 889b |
 | L 891 | 10 | 6,920 | 880; milestone 11; row 653, parts B and E |
 | M 892 | 4 | 1,700 | 883a, 891e; 892a also the owner's word on G8 |
 | N 893 | 3 | 2,100 | 880; milestone 11; part c: 881a |
-| O 894 | 5 | 3,170 | 886c; parts a1 and a2 only 886b |
-| P 895 | 4 | 1,190 | 894d, the owner's choices 1 to 6 and the proxy; parts b and d: 888; part d: the seventh choice |
-| **all** | **62** | **36,820** | |
+| O 894 | 6 | 4,190 | 886c; parts a1, a2 and a3 only 886b; the try of gVisor in a1 the owner's word |
+| P 895 | 5 | 1,550 | 894d, the owner's choices 1 to 6 and question 8 (nginx, certbot, Docker); parts b and d: 888; part d: the seventh choice |
+| **all** | **64** | **38,300** | |
 
 ## 4. Risks
 
@@ -442,8 +443,10 @@ on 1 January 2027; no part is over 1,000. Which row shows which goal is the tabl
 - **The service costs money for as long as it runs**, after the milestone too. The price is fixed,
   and the switch is one line. If nobody uses it for three months, the owner is asked whether to
   stop it.
-- **Somebody has to keep it.** A server gets old faster than a book: updates, certificates, mail.
-  The owner names the person before row P (2.8), and without one it is not opened.
+- **Somebody has to keep it.** A server gets old faster than a book: the machine's kernel first,
+  then certificates and mail. The machine installs its updates by itself and goes off if they stop
+  (`VARKA-895.md` 3.2). The owner names the person before row P (2.8), and without one it is not
+  opened.
 - **The interpreter of the IR is new code to keep.** If row K costs too much, the page shows the
   lanes of recorded rows, and G6 loses the reader's own values.
 - **G2 may be out of reach** where C2 loses positions (2.3). Row A says so before anything is built
@@ -503,7 +506,7 @@ Asked on 1 January 2027; each plan assumes the recommended answer until the owne
 | Does every later change go spec first? | 892, 10.2 | 892d closes | only one that adds or changes a promise |
 | Who are the three readers? | 887, 10.1 | a month before 887b | three people whom the owner knows from Spark |
 | Whose key pays for the questions to a model, and up to what? | 887, 10.2 | 887b | a new key for this alone, with a limit, deleted when 888b has used it |
-| Is a plain container enough? | 894, 10.1 | 894d | no: one more wall, gVisor, if the owner agrees to it |
-| Who reviews the security? | 894, 10.2 | 894d, 895a | a fresh agent, then a person |
-| The seven choices of 2.8 | 895, 10 | 895a; the last, the day, 895d | there, one by one |
-| May the machine run nginx and certbot? | 895, 10.8 | 895a | yes, both, from Ubuntu's packages |
+| Is a plain container enough? | 894, 10.1 | 894a1 | no: one more wall, gVisor, if the owner agrees to it |
+| Who reviews the security? | 894, 10.2 | 894d, 895a1 | a fresh agent, then a person |
+| The seven choices of 2.8 | 895, 10 | 895a1; the last, the day, 895d | there, one by one |
+| May the machine run nginx, certbot and Docker, each from where it is kept up to date? | 895, 10.8 | 895a1 | yes: Ubuntu's nginx, certbot's snap, Docker's own source |
