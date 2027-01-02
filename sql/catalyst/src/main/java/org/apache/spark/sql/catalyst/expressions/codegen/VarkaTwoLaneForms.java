@@ -75,8 +75,8 @@ import org.apache.spark.sql.types.YearMonthIntervalType;
  */
 final class VarkaTwoLaneForms {
 
-  /** A refused form, by the expression Spark's optimizer hands over; its test keeps no state. */
-  @SuppressWarnings("ImmutableEnumChecker")
+  /** A refused form, by the expression that Spark's optimizer hands the compiler for it. */
+  @SuppressWarnings("ImmutableEnumChecker") // The predicates are lambdas that keep no state.
   enum Form {
     /** {@code ym * x}; the {@code DOUBLE} column has a refusal of its own, which comes first. */
     YM_TIMES_FLOATING((e, _) ->
