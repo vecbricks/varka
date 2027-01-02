@@ -401,7 +401,7 @@ names a row by its letter; the letters and the numbers are:
   is shown as open on its page and counted.
 - **Figures by hand get old** as prose does. The check of 2.7 asks for a look, and cannot tell a
   good look from a quick one.
-- **Moving about 1,260 rows into spec files** touches what every branch in flight edits. Many
+- **Moving over 1,500 rows into spec files** touches what every branch in flight edits. Many
   are made by functions, and some by hand in Scala, so it is no mechanical change. It is made when
   no other expression work is open.
 
