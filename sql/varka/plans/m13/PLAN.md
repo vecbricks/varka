@@ -370,7 +370,7 @@ report, before its last part:**
 4. Which address gets mail about abuse, and who reads it.
 5. Which CPU it runs on. AVX-512 is what the project leads with, and costs more at some providers.
 6. Who keeps it: updates, certificates, mail. Without a person it is not opened.
-7. The day it opens, after he has read the report on security of rows O and P.
+7. The day it opens, after the owner has read the report on security of rows O and P.
 
 ## 3. Rows
 
