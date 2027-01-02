@@ -243,11 +243,12 @@ class VarkaCodegenGiveUpSuite extends QueryTest with VarkaSharedSessions with Va
   }
 
   /**
-   * The size ladder's projection at `n` entries, whose consume method passes 8000 bytes at 56;
+   * The size ladder's projection at `n` entries, whose consume method passes 8000 bytes at 56
+   * for a nullable date, since without the null checks it stays below;
    * the offsets are this suite's own, so no other test's cached class skips the compile.
    */
   private def ladder(n: Int) = spark.range(0, 100)
-    .selectExpr("date_add(date'2020-01-01', cast(id % 1460 as int)) AS d")
+    .selectExpr("if(id % 1461 = 0, null, date_add(date'2020-01-01', cast(id % 1460 as int))) AS d")
     .selectExpr((1 to n).map(k => s"greatest(add_months(d, ${k + 8000}), " +
       s"date_add(d, ${k + 8000}), last_day(d)) AS c$k"): _*)
 

@@ -51,7 +51,10 @@ import org.apache.spark.sql.types.FloatType;
  * {@code -0.0} and {@code greatest(0.0, -0.0)} is {@code 0.0}, two NaNs give the first one's
  * bits, and {@code (0.1 + 0.2) + 0.3} is {@code 0.6000000000000001} where
  * {@code 0.1 + (0.2 + 0.3)} is {@code 0.6}. Spark answers every member with the first member's
- * value; a Varka kernel evaluates each member as written.
+ * value; a Varka kernel evaluates each member as written. A filter of Spark's leaves out a group
+ * that no conjunct always evaluates, and evaluates a member itself in a conjunct before the first
+ * that does (SPARK-60774); such a group is counted here all the same, which costs its filter the
+ * kernel and changes no answer.
  *
  * <p>Until Varka shares one value as Spark does, such an operator declines: when a group has two
  * members that are not the same expression, one of them holds a floating {@code greatest},

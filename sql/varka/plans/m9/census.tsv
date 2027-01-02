@@ -248,7 +248,7 @@ window_time	WindowTime	datetimeExpressions	out	STRUCT input: nested types, no re
 make_date	MakeDate	datetimeExpressions	in		int	date	int		done			
 make_time	MakeTime	datetimeExpressions	in		int,dec	time			semantics	351	seconds arrive as DECIMAL(16,6)	
 time_trunc	TimeTrunc	datetimeExpressions	in		time	time	time		done			
-time_from_seconds	TimeFromSeconds	datetimeExpressions	in		byte,short,int,bigint,float,double,dec	time	float,double		semantics	351,343	from a decimal or a double	
+time_from_seconds	TimeFromSeconds	datetimeExpressions	in		byte,short,int,bigint,float,double,dec	time			semantics	351,911	from a decimal or a double, whose shortest decimal Spark rounds to a microsecond (SPARK-61087)	
 time_from_millis	TimeFromMillis	datetimeExpressions	in		byte,short,int,bigint	time	byte,short,int,bigint		done	329,778	a byte, short, int or bigint count, widened to the long lane and guarded to the day's worth of its unit (VARKA-778)	
 time_from_micros	TimeFromMicros	datetimeExpressions	in		byte,short,int,bigint	time	byte,short,int,bigint		done	329,778	a byte, short, int or bigint count, widened to the long lane and guarded to the day's worth of its unit (VARKA-778)	
 time_to_seconds	TimeToSeconds	datetimeExpressions	in		time	dec	time		done	157	a DECIMAL(14,6) result, through the decimal store	
@@ -334,6 +334,10 @@ array_prepend	ArrayPrepend	arrayExpressions	out	nested types (array, map, struct
 array_distinct	ArrayDistinct	arrayExpressions	out	nested types (array, map, struct): no representation								
 get	Get	arrayExpressions	out	nested types (array, map, struct): no representation								
 named_struct	CreateNamedStruct	structExpressions	out	nested types (array, map, struct): no representation								
+object	CreateSqlObjectExpressionBuilder	structExpressions	out	nested types (array, map, struct): no representation								
+object_append	ObjectAppendExpressionBuilder	structExpressions	out	nested types (array, map, struct): no representation								
+object_delete	ObjectDeleteExpressionBuilder	structExpressions	out	nested types (array, map, struct): no representation								
+object_pick	ObjectPickExpressionBuilder	structExpressions	out	nested types (array, map, struct): no representation								
 struct	CreateStruct	structExpressions	out	nested types (array, map, struct): no representation								
 str_to_map	StringToMap	mapExpressions	out	nested types (array, map, struct): no representation								
 map	CreateMap	mapExpressions	out	nested types (array, map, struct): no representation								
@@ -466,6 +470,8 @@ timestamp	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double
 time	Cast	conversionExpressions	in		ntz,time,ltz,ntz_ns,ltz_ns	time	ntz,time,ltz,ntz_ns,ltz_ns	ltz,ntz_ns,ltz_ns	done	340,669,674,873	cast alias; ltz is row 669's; the nanosecond types are row 674's	
 binary	Cast	conversionExpressions	out	BINARY: outside the type set								
 string	Cast	conversionExpressions	out	STRING input or output: owner's decision, 14 October 2026								
+to_file	ToFile	conversionExpressions	out	FILE: outside the type set								
+try_to_file	TryToFile	conversionExpressions	out	FILE: outside the type set								
 from_csv	CsvToStructs	csvExpressions	out	parses or produces STRING: owner's decision, 14 October 2026								
 schema_of_csv	SchemaOfCsv	csvExpressions	out	parses or produces STRING: owner's decision, 14 October 2026								
 to_csv	StructsToCsv	csvExpressions	out	parses or produces STRING: owner's decision, 14 October 2026								
@@ -519,11 +525,18 @@ url_encode	UrlEncode	urlExpressions	out	parses or produces STRING: owner's decis
 url_decode	UrlDecode	urlExpressions	out	parses or produces STRING: owner's decision, 14 October 2026								
 parse_url	ParseUrl	urlExpressions	out	parses or produces STRING: owner's decision, 14 October 2026								
 try_parse_url	TryParseUrl	urlExpressions	out	parses or produces STRING: owner's decision, 14 October 2026								
+create_file	CreateFileExpressionBuilder	miscExpressions	out	FILE: outside the type set								
+copy_file	CopyFileExpressionBuilder	miscExpressions	out	FILE: outside the type set								
+try_copy_file	TryCopyFileExpressionBuilder	miscExpressions	out	FILE: outside the type set								
 try_aes_decrypt	TryAesDecrypt	miscExpressions	out	BINARY: outside the type set								
 try_reflect	TryReflect	miscExpressions	out	STRING input or output: owner's decision, 14 October 2026								
 assert_true	AssertTrue	miscExpressions	out	NULL-typed result: raises or returns null, nothing to compute								
 raise_error	RaiseErrorExpressionBuilder	miscExpressions	out	NULL-typed result: raises or returns null, nothing to compute								
 uuid	Uuid	miscExpressions	out	nondeterministic: seeded per partition, its answer depends on row order								
+uuidv4	UuidV4	miscExpressions	out	nondeterministic: seeded per partition, its answer depends on row order								
+uuidv7	UuidV7	miscExpressions	out	nondeterministic: seeded per partition, its answer depends on row order								
+uuid_extract_version	UuidExtractVersion	miscExpressions	out	UUID input: outside the type set								
+uuid_extract_timestamp	UuidExtractTimestamp	miscExpressions	out	UUID input: outside the type set								
 aes_encrypt	AesEncrypt	miscExpressions	out	BINARY: outside the type set								
 aes_decrypt	AesDecrypt	miscExpressions	out	BINARY: outside the type set								
 hmac	Hmac	miscExpressions	out	BINARY: outside the type set								

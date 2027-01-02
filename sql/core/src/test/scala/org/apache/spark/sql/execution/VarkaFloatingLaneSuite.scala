@@ -800,30 +800,26 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
   private val floatSeconds = "varka_float_seconds"
 
   // varka-session-lint: allow time_from_seconds' path test over its own cached fixture, and the
-  // errors a declined batch raises, as the user sees them
-  test("time_from_seconds over a DOUBLE and a FLOAT fuses at the edges of the day, and a value " +
-      "outside it declines its batch and raises the row engine's error") {
+  // errors the row engine raises, as the user sees them
+  test("time_from_seconds over a DOUBLE and a FLOAT is the row engine's, which rounds the " +
+      "value's shortest decimal to a microsecond") {
     def raisesAlike(label: String, q: String): Unit = withClue(q) {
-      val actual = varkaSpark.sql(q)
-      assertFused(actual.queryExecution.executedPlan)
-      val got = intercept[Exception](actual.collect())
+      val got = intercept[Exception](varkaSpark.sql(q).collect())
       val want = intercept[Exception](spark.sql(q).collect())
       assert(rootCause(got).getClass === rootCause(want).getClass, label)
       assert(rootCause(got).getMessage === rootCause(want).getMessage, label)
     }
-    // D2L fuses at a named level; the shared sessions keep the unknown one (343L hand-off
-    // item 7). Every value is inside the day, so the bounded D2L's own window
-    // (wideConversionForm=MAGIC) never declines what the test expects to fuse; this session
-    // runs the default form, and the option matrix runs it under MAGIC with no skip line.
+    // At a named level a DOUBLE converts to BIGINT in a kernel, so the level is not what
+    // declines.
     withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, "2") {
       withBothConf(SQLConf.TIME_TYPE_ENABLED.key, "true") {
-        // Spark admits a FLOAT argument; without that the FLOAT half has nothing to fuse.
-        assert(spark.sql("SELECT time_from_seconds(CAST(1.5 AS FLOAT)) AS v").schema.nonEmpty)
-        // A.4.4's cells: both zeros, the double next above -1e-9 (its product rounds to a count
-        // of 0), the last double second of the day, the float below 86400 (Spark answers
-        // 86399992187500 nanoseconds), and nulls.
-        val rows = Seq(Row(0.0, 86399.99f), Row(-0.0, 0.25f), Row(-9.999999999999999E-10, null),
-          Row(86399.99999999999, 0.0f), Row(0.5, -0.0f), Row(12345.6789, 1.0f), Row(null, null))
+        // Both zeros; a value that rounds to zero from below; the last microsecond of the day,
+        // and a value above it that rounds to it; a half of a microsecond, which rounds up, and
+        // whose product with 10^9 is not a whole number of microseconds; the float below 86400;
+        // and nulls.
+        val rows = Seq(Row(0.0, 86399.99f), Row(-0.0, 0.25f), Row(-4.0E-7, null),
+          Row(86399.999999, 0.0f), Row(86399.9999994, -0.0f), Row(0.0000005, 0.1f),
+          Row(12345.6789, 1.0f), Row(null, null))
         val schema = StructType(Seq(StructField("s", DoubleType), StructField("f", FloatType)))
         for (session <- Seq(spark, varkaSpark)) {
           session.createDataFrame(spark.sparkContext.parallelize(rows, 1), schema)
@@ -831,16 +827,18 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
           session.catalog.cacheTable(floatSeconds)
         }
         for (ansi <- Seq(false, true)) withAnsi(ansi) {
-          val q = s"SELECT time_from_seconds(s) AS a, time_from_seconds(f) AS b FROM $floatSeconds"
-          withClue(s"$q, ansi $ansi") {
-            val actual = varkaSpark.sql(q)
-            assertFused(actual.queryExecution.executedPlan)
-            checkAnswer(actual, spark.sql(q))
+          for (c <- Seq("s", "f")) {
+            val q = s"SELECT time_from_seconds($c) AS a FROM $floatSeconds"
+            withClue(s"$q, ansi $ansi") {
+              val actual = varkaSpark.sql(q)
+              assertNotFused(actual.queryExecution.executedPlan)
+              checkAnswer(actual, spark.sql(q))
+            }
           }
           // Each raises in every mode; a column operand, so the optimizer folds nothing. The
           // filter keeps the one row whose value the expression moves out of the day.
-          for (e <- Seq("s - 1.0E-9D", "s + 86400.0D", "s + CAST('NaN' AS DOUBLE)",
-              "s + CAST('Infinity' AS DOUBLE)")) {
+          for (e <- Seq("s - 1.0E-6D", "s + 86400.0D", "s + 86399.9999996D",
+              "s + CAST('NaN' AS DOUBLE)", "s + CAST('Infinity' AS DOUBLE)")) {
             raisesAlike(s"ansi $ansi",
               s"SELECT time_from_seconds($e) AS a FROM $floatSeconds WHERE s = 0.0D")
           }
