@@ -293,9 +293,10 @@ batches, but a column in them may keep the form it has in the file, a dictionary
   if a live row has that value: the error is kept by its code and raised when a row reads it. `NULL`
   is not in the dictionary, so the rule needs `f(NULL)` beside it. A sum of `DOUBLE` over a run
   still adds row by row (milestone 10, 2.3).
-- **A cast from text gains the same way** (1 January 2027): milestone 14 parses each distinct text
-  of a dictionary once (`m14/PLAN.md` 3.4). Its columns of text are written over row 856's `Offsets`
-  (3.6 there).
+- **A cast from text gains the same way** (1 January 2027): a cast could parse each distinct text of
+  a dictionary once. The owner decided on 2 January 2027 that a row of its own does it, after row
+  858 and outside milestone 14 (`m14/PLAN.md` 8.3). Milestone 14's columns of text are written over
+  row 856's `Offsets` (3.6 there).
 
 ### 2.6 One generated loop, behind a gate
 
