@@ -529,7 +529,7 @@ final class Analysis {
     }
     for (VarkaVectorIR node : under) {
       if (storedLocals.containsKey(node)
-          || isChrono(node) && materialized.containsKey(chronoChild(node))) {
+          || (isChrono(node) && materialized.containsKey(chronoChild(node)))) {
         return true;
       }
     }
