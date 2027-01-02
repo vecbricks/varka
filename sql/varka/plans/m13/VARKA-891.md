@@ -18,12 +18,13 @@ names.
 
 ## 2. The admission check, done
 
-1. **What moves.** `coverage.json` has 1,268 rows in 89 families: 874 projections and 394
-   conditions. 319 rows have a domain, 872 a note, and 14 run another text than they show. No SQL
-   text occurs twice, so the SQL is a key.
+1. **What moves.** `coverage.json` has 1,534 rows in 97 families: 1,104 projections and 430
+   conditions, counted on 2 January 2027 on master (`6f9bc03b098`). At this plan's commit it had
+   1,268 in 89, and milestone 9's batches 7 to 9 add more. 415 rows have a domain, 1,018 a note,
+   and 14 run another text than they show. No SQL text occurs twice, so the SQL is a key.
 2. **Where it is now.** `Row(sql, note, built, executable, domain, math)` at `:254` and `Family` at
-   `:316`. The rows are about 2,700 lines of Scala, `:521` to `:3206`. Many come from functions
-   (`floatingPredicates` at `:526`).
+   `:316`. The rows are about 2,700 lines of Scala, `:521` to `:3206`, and about 3,070 on 2 January
+   2027, in a file of 5,121 lines. Many come from functions (`floatingPredicates` at `:526`).
 3. **Domains are partly computed.** Of the places that set one, 70 are plain text and 78 are text
    with a constant in it; the others call one of about 25 helpers, `tryDomain` and `dayBound` most
    often. `PLAN.md` wants the constant named and not copied.
@@ -257,7 +258,7 @@ rules. The time of the suite and of the docs job's step is read from the runs be
 ### 6.1 Predictions, registered before the run
 
 1. `--move` translates nine of ten rows. The rest are domains by helpers over other helpers.
-2. Reading 1,268 small files adds under five seconds to a test JVM.
+2. Reading 1,534 small files, or what there are by then, adds under five seconds to a test JVM.
 3. Part 891e finds at least three rules that nobody has written down and no test names. They become
    open rules, and each gets a row or a test.
 
@@ -290,8 +291,12 @@ for `open: row <n>`.
 | a | `[VARKA-891] Check that every rule of a spec is tested`; `varka-891a-spec-check`, from `master` | 700 |
 | b1 | `[VARKA-891] Read coverage rows with constants and built trees from files`; `varka-891b1-row-keys`, from `master` after 891a merged | 850 |
 | b2 | `[VARKA-891] Move the TIME rows into files`; `varka-891b2-time-rows`, from `master` after 891b1 merged | 500 |
-| c1 to c3 | `[VARKA-891] Move the <which> coverage rows into files`; `varka-891c1-...`, each after the one before | 950 each |
-| d | `[VARKA-891] Move the last coverage rows, and drop the Scala table`; `varka-891d-last-rows`, after c3 | 700 |
+| c1 | `[VARKA-891] Move the date and interval rows into files`; `varka-891c1-date-rows`, after the one before | 600 |
+| c2 | `[VARKA-891] Move the timestamp rows into files`; `varka-891c2-timestamp-rows`, after c1 | 550 |
+| c3 | `[VARKA-891] Move the whole number rows into files`; `varka-891c3-integer-rows`, after c2 | 600 |
+| c4 | `[VARKA-891] Move the floating point and math rows into files`; `varka-891c4-math-rows`, after c3 | 650 |
+| c5 | `[VARKA-891] Move the decimal rows into files`; `varka-891c5-decimal-rows`, after c4 | 870 |
+| d | `[VARKA-891] Move the last coverage rows, and drop the Scala table`; `varka-891d-last-rows`, after c5 | 700 |
 | e | `[VARKA-891] Write the rules of the deep set's families`; `varka-891e-rules`, after 891d | 900 |
 
 - **a**: `varka_spec.py` without `--move`, the `README.md` of the form, and one spec,
@@ -299,9 +304,14 @@ for `open: row <n>`.
 - **b1**: the keys, the order of 3.2, `VarkaSpecNames` with its suite. The helpers' move alone
   counts about 370 lines, since a moved line counts twice.
 - **b2**: `--move`, and `Time arithmetic` as the first family, with the proof of 3.7.
-- **c, d**: the size counts removed lines too, about 2,700 in all, and `.row` files count nothing
-  (`dev/varka_msg_check.py:260`). c1 takes dates and times, c2 numbers and math, c3 decimals, d
-  conditions and the rest, with an empty-but-true spec file for each family.
+- **c, d**: the size counts removed lines too, about 3,070 in all on 2 January 2027, and a spec
+  file of about five lines for each family, empty but true; `.row` files count nothing
+  (`dev/varka_msg_check.py:260`). By the lines of each family on that day: c1 takes days, calendar
+  fields, intervals, `TIMESTAMP_NTZ` and the rest of TIME; c2 `TIMESTAMP` and the nanosecond
+  timestamps; c3 whole numbers and their conversions; c4 floating point, rounding and math; c5
+  decimals; d conditions and the rest.
+- **Before c1 starts the lines are counted again**, since batches still add rows. A part that comes
+  out above 900 gives a family to the next, or is divided.
 - **e**: the rules of the families that the deep set touches, the wanted IR of its rows, and
   `VarkaSpecIrSuite`. `VARKA-882.md` 3.1 lists the set; no code of row 882 is needed. If it passes
   the cap, the suite and the IR go first and the families' rules second.
