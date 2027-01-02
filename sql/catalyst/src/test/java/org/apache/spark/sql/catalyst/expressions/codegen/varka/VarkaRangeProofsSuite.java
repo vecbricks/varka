@@ -378,6 +378,14 @@ public final class VarkaRangeProofsSuite {
     arm(BoundedDivide.class, List.of(analysis("Any divisor above zero")),
         claims(INTS, BoundedDivide.of(A, 12, 86400)),
         claims(INTS, BoundedDivide.of(TEN, 12, 86400)));
+    nothing(IntDivide.class, "the lattice has no rule for a value divisor",
+        new IntDivide(DivKind.QUOT, Overflow.WRAP, A, B),
+        new IntDivide(DivKind.REM, Overflow.NULL, A, B),
+        new IntDivide(DivKind.QUOT, Overflow.FAIL, L, SEVEN_L),
+        new IntDivide(DivKind.PMOD, Overflow.FAIL, TEN, MINUS_THREE));
+    nothing(PairRemainder.class, "a remainder's word spans its whole lane",
+        new PairRemainder(DivKind.REM, Overflow.NULL, FIVE_L, SEVEN_L, SEVEN_L, FIVE_L,
+            Word.LOW));
     nothing(BitOp.class, "a mask or a shift moves a value anywhere in the lane",
         new BitOp(BitOpKind.AND, TEN, MINUS_THREE), new BitOp(BitOpKind.USHR, A, B),
         new BitOp(BitOpKind.AND, FIVE_L, SEVEN_L));

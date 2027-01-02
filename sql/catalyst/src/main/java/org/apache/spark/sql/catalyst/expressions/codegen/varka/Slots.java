@@ -88,6 +88,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowGroupStore;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.CanonicalBits;
@@ -219,7 +221,17 @@ final class Slots {
   /** the left operand, the right operand and the result of a checked
    *  {@link IntArith}, parked so the overflow mask can read all three. */
   final Map<VarkaVectorIR, int[]> intArithTmp = new HashMap<>();
-  /** The four vector locals {@code emitMagicDivide} needs; empty where it is not emitted. */
+  /**
+   * The locals of an {@link IntDivide}: its dividend, its divisor (moved off {@code -1}
+   * for an int remainder), its remainder and {@code pmod}'s running sum, planned in both
+   * bodies; at the long lane {@link VarkaLongDivideLowering#LOCALS} in all.
+   */
+  final Map<VarkaVectorIR, int[]> intDivideTmp = new HashMap<>();
+  /**
+   * The vector locals of a long-lane {@link ConstDivide}: four for {@code emitMagicDivide}, one
+   * for {@code emitHalfFirstDivide}, none for the conversion form; and the multiply-high form's
+   * one at the int lane.
+   */
   final Map<VarkaVectorIR, int[]> constDivideTmp = new HashMap<>();
   /** The locals of a conversion's AVX2 form ({@link VarkaConversionLowering#scratch}). */
   final Map<VarkaVectorIR, int[]> convertTmp = new HashMap<>();
@@ -240,7 +252,7 @@ final class Slots {
   final Map<VarkaVectorIR, int[]> batchArgLocal = new HashMap<>();
   /**
    * The vector locals of a zone node with steps or a table, as many as {@code
-   * VarkaZoneLowering.vectorLocalCount} says: its operand first.
+   * VarkaZoneLowering.vectorLocalCount} says: its operand first, or the operand's complement.
    */
   final Map<VarkaVectorIR, int[]> zoneTmp = new HashMap<>();
   /** The scratch locals of a {@link MathFinish}: its calling lanes, then its two operands. */
@@ -578,6 +590,19 @@ final class Slots {
    * start of each body, so a group split by the budget loads its own.
    */
   final Set<VarkaLeafNodes.DecimalPair> pairLoaded = new HashSet<>();
+
+  /**
+   * Per {@link PairRemainder}, by its {@link PairRemainder#low()}: the
+   * {@link VarkaPairRemainderLowering#LOCALS} locals its computation parks its operands, its
+   * temporaries, both words of the answer and its zero divisors' mask in.
+   */
+  final Map<PairRemainder, int[]> remainderTmp = new HashMap<>();
+
+  /**
+   * The pair remainders, by their low word, the body being emitted has computed: the first visit
+   * of either word computes and parks both. Cleared with {@link #pairLoaded}.
+   */
+  final Set<PairRemainder> remainderComputed = new HashSet<>();
 
   Slots(int numInputs, int numOutputs) {
     srcSeg = new int[numInputs];
@@ -1140,6 +1165,23 @@ final class Slots {
           if (node instanceof IntArith && analysis.checksIntOverflow(node)) {
             s.intArithTmp.put(node, new int[] {slot++, slot++, slot++});
           }
+          // An integral division by a value holds its two operands, its remainder and pmod's
+          // sum in both bodies: the double route reads each operand twice, once per half.
+          if (node instanceof IntDivide d) {
+            int[] tmp = new int[d.laneType() == VarkaVectorIR.LaneType.LONG
+                ? VarkaLongDivideLowering.LOCALS : 4];
+            for (int k = 0; k < tmp.length; k++) {
+              tmp[k] = slot++;
+            }
+            s.intDivideTmp.put(node, tmp);
+          }
+          if (node instanceof PairRemainder r && !s.remainderTmp.containsKey(r.low())) {
+            int[] tmp = new int[VarkaPairRemainderLowering.LOCALS];
+            for (int k = 0; k < tmp.length; k++) {
+              tmp[k] = slot++;
+            }
+            s.remainderTmp.put(r.low(), tmp);
+          }
           // The magic-number division builds its floor by hand, which needs the quotient, its
           // rounding and the mask saying where the rounding went up held at once. The
           // conversion form needs none, so the slots follow the form rather than the node, and
@@ -1147,6 +1189,11 @@ final class Slots {
           if (node instanceof ConstDivide n
               && VarkaDivisionLowering.takesMagicDivide(analysis, n)) {
             s.constDivideTmp.put(node, new int[] {slot++, slot++, slot++, slot++});
+          }
+          // The form that takes the half first holds the dividend's sign and nothing else.
+          if (node instanceof ConstDivide n
+              && VarkaDivisionLowering.takesHalfFirst(analysis, n)) {
+            s.constDivideTmp.put(node, new int[] {slot++});
           }
           if (node instanceof RoundToIntegral n) {
             int[] tmp = new int[VarkaRoundingLowering.scratch(n)];
@@ -1182,7 +1229,8 @@ final class Slots {
               slot += 2;
             }
             s.batchArgLocal.put(node, locals);
-            int[] tmp = new int[VarkaZoneLowering.vectorLocalCount(program.node(), form)];
+            int[] tmp = new int[
+                VarkaZoneLowering.vectorLocalCount(program.node(), analysis.options)];
             for (int k = 0; k < tmp.length; k++) {
               tmp[k] = slot++;
             }
@@ -1950,6 +1998,17 @@ final class Slots {
         // exactly as MakeDate's arm demands its own. Under WRAP and FAIL nothing is read
         // here: the word is the plain AND, demanded by a root write or by the guard.
         case IntArith x -> {
+          if (x.mode() == Overflow.NULL) {
+            demand(new WordOwner.Own(x));
+          }
+        }
+        // The same rule for a division: under NULL the node stores its own word.
+        case IntDivide x -> {
+          if (x.mode() == Overflow.NULL) {
+            demand(new WordOwner.Own(x));
+          }
+        }
+        case PairRemainder x -> {
           if (x.mode() == Overflow.NULL) {
             demand(new WordOwner.Own(x));
           }

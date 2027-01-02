@@ -273,9 +273,10 @@ public final class VarkaHarnessParitySuite {
   }
 
   @Test
-  @DisplayName("an ArithmeticException is a raised condition only as Math's exact long overflow or "
-      + "longValueExact's, and any other is thrown as the harness's own")
-  void onlyMathsLongOverflowIsAConditionlessRaise() {
+  @DisplayName("an ArithmeticException is a raised condition only as Math's exact long overflow, "
+      + "its int overflow raised by an expression or longValueExact's, and any other is thrown "
+      + "as the harness's own")
+  void onlyMathsExactOverflowIsAConditionlessRaise() {
     String name = ArithmeticException.class.getName();
     assertEquals(Optional.of(name), VarkaAnsiForm.condition(() -> {
       Math.addExact(Long.MAX_VALUE, 1L);
@@ -292,6 +293,16 @@ public final class VarkaHarnessParitySuite {
         new MultiplyDTInterval(Literal.create(micros, new DayTimeIntervalType((byte) 0,
             (byte) 3)), Literal.create(new java.math.BigDecimal("1.5"),
             DataTypes.createDecimalType(2, 1)), false).eval(null);
+        return List.of();
+      }));
+    }
+    // ym * k's int product, and a bigint k's toIntExact, raised by the expression's own
+    // evaluation.
+    for (Literal k : List.of(Literal.create(2, DataTypes.IntegerType),
+        Literal.create(3_000_000_000L, DataTypes.LongType))) {
+      assertEquals(Optional.of(name), VarkaAnsiForm.condition(() -> {
+        new MultiplyYMInterval(Literal.create(Integer.MAX_VALUE, YearMonthIntervalType.apply()), k,
+            false).eval(null);
         return List.of();
       }));
     }

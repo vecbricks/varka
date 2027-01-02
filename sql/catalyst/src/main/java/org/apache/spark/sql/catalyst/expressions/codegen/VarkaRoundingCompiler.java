@@ -23,6 +23,8 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import scala.util.control.NonFatal;
+
 import org.apache.spark.sql.catalyst.expressions.BRound;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Ceil;
@@ -290,6 +292,27 @@ public final class VarkaRoundingCompiler {
     return x;
   }
 
+  /**
+   * The constant scale of {@code whole}, or empty with the reason noted where it is no constant, is
+   * null or fails to evaluate, which leaves the row engine to raise. A checked exception out of
+   * Scala code fails it too.
+   */
+  private static Optional<Integer> foldedScale(RoundBase whole, DeclineSink sink) {
+    Expression scale = whole.right();
+    if (!scale.foldable()) {
+      return sink.decline("a scale that is not a constant", whole);
+    }
+    try {
+      return scale.eval(null) instanceof Integer v
+          ? Optional.of(v) : sink.decline("a null scale", whole);
+    } catch (Throwable t) {
+      if (!NonFatal.apply(t)) {
+        throw t;
+      }
+      return sink.decline("a scale whose evaluation fails", whole);
+    }
+  }
+
   private static Optional<VarkaVectorIR> integral(
       RoundBase whole, RoundingMode mode, boolean ansi, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
@@ -315,13 +338,11 @@ public final class VarkaRoundingCompiler {
       return sink.decline("round, bround or truncate over " + t.simpleString()
           + (t instanceof DecimalType ? " (rows 351, 363)" : ""), whole);
     }
-    Expression scaleExpr = whole.right();
-    if (!scaleExpr.foldable()) {
-      return sink.decline("a scale that is not a constant", whole);
+    Optional<Integer> folded = foldedScale(whole, sink);
+    if (folded.isEmpty()) {
+      return Optional.empty();
     }
-    if (!(scaleExpr.eval(null) instanceof Integer scale)) {
-      return sink.decline("a null scale", whole);
-    }
+    int scale = folded.get();
     if (scale >= 0) {
       return operand(child, lane, inputs, literals, sink);
     }
@@ -344,13 +365,11 @@ public final class VarkaRoundingCompiler {
    */
   private static Optional<VarkaVectorIR> toScale(RoundBase whole, RoundingMode mode,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
-    Expression scaleExpr = whole.right();
-    if (!scaleExpr.foldable()) {
-      return sink.decline("a scale that is not a constant", whole);
+    Optional<Integer> folded = foldedScale(whole, sink);
+    if (folded.isEmpty()) {
+      return Optional.empty();
     }
-    if (!(scaleExpr.eval(null) instanceof Integer scale)) {
-      return sink.decline("a null scale", whole);
-    }
+    int scale = folded.get();
     if (scale < 0) {
       return sink.decline("round, bround or truncate over a double at a negative scale", whole);
     }

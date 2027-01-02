@@ -40,7 +40,7 @@ FAMILIES = {
     "Choice": "IfElse CondValue BoolOutput Greatest Least",
     "Conversion": "GuardedRange WidenLane NarrowLane ConvertLane ReinterpretLane",
     "Decimal": "WidenDecimal InterleaveDecimal WideMul ScaleDown PairMul",
-    "Division": "ConstDivide BoundedDivide FloatRemainder",
+    "Division": "ConstDivide BoundedDivide FloatRemainder IntDivide PairRemainder",
     "Int": "IntArith IntNeg BitOp BitCount",
     "Hash": "HashStep CanonicalBits",
     "Math": "MathUnary Fma TableLookup MathBinary MathFinish",

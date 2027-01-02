@@ -132,7 +132,7 @@ One commit: the compiler, its tests, the coverage rows, this plan.
 
 ## 9. Outcome
 
-Built on `varka-665-try-subtree`. **The done-when is not met.** `try_multiply(dt, x)` and `try_divide(dt, x)` with a floating `x`
+Built on `varka-665-try-subtree`, as it stood before part 665b below. **The done-when was not met.** `try_multiply(dt, x)` and `try_divide(dt, x)` with a floating `x`
 fuse and have a session test, but no coverage row. The plain rows' window cannot be copied: their
 domain is Spark's own `try_` expression, which `VarkaMatrixRuns` rewrites to add the window of the
 bounded conversions, the default form except at two long lanes. A `try_` row has no domain of
@@ -151,3 +151,28 @@ SPARK-62950 too.
 *29 December 2026.* Merged as #2402: the generated files are in, and the `try_add` and
 `try_subtract` lines of `census_curated.txt` name `ym` and `dt`. The two coverage rows with a
 floating `x` are still owed.
+
+**Part 665b** (written on 29 December 2026 and brought onto master by hand on 31 December, on
+`varka-665b-try-dt-floats-r`): the rows `try_multiply(dt, x)` and `try_divide(dt, x)`. Both forms
+fused already. Their domain is the window alone, over the count
+and over a result that is not NULL; `VarkaMatrixRuns` lists the two rows as window-only, so a run
+whose conversions take every value drops it, and no rewrite of the domain's text is needed.
+`VarkaAnsiForm` declines both rows on the right of a false AND, where the count's window is not
+qualified by the left side.
+
+The clause "a subtree with an inexact guard declines" was held before this part: the compiler suite
+asserts the decline reason of `dt * 1.5` and `dt / 1.5` in the `try_` form, and
+`VarkaDayTimeArithmeticSuite` holds both unfused through a session. No test was added for it.
+
+The generated files are owed. A regeneration on 29 December, on the width audit's host, stopped in
+`VarkaWidthAuditSuite`: the emitter declines both rows at the unknown emit level, as it declines
+`dt * x`, since the count of microseconds is converted to a double, and the suite admits such a
+decline only where its list of the known shapes or the committed census names it. The four plain
+forms passed by the census alone. The list now names all six, so every shape recorded as declining
+for that reason is in it. The done-when is met when CI has run `VarkaCoverageSuite` and
+`VarkaCoverageHarnessSuite` over the two rows.
+
+One half of the two rows' domain is not exercised, as far as reading the edges fixture shows: every
+row of it outside the domain is outside by its count, and none has a count inside the window with a
+result past it. So a wrong bound on the result would pass the harness. The plain `dt * x` and
+`dt / x` domains carry the same clause over the same fixture.

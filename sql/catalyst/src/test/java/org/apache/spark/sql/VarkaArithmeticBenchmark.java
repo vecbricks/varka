@@ -26,6 +26,9 @@ import java.util.function.IntPredicate;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoader;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Month;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChronoNodes.Year;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.DateDiff;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFusedKernel;
@@ -36,6 +39,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.Li
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 
 /**
@@ -69,9 +73,16 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
  * {@code VARKA-63.md} 6 is about. Its operands are bounded by the calendar, the compiler proves the
  * result cannot leave the int range, and every node in it is emitted {@code WRAP} - so under ANSI
  * this shape carries no check at all. The section prices that against the same expression with its
- * outer add checked, which is what the emitter would produce without the analysis. A third arm
- * with the multiply checked, by its high-word test (VARKA-95), is owed with that row's kernel
- * section (VARKA-95.md 10).
+ * outer add checked, which is what the emitter would produce without the analysis.
+ *
+ * <p><b>The checked multiply.</b> An overflowing {@code i * j} shows in the product's upper half,
+ * which the int lanes do not hold, so its check costs more than a sum's. The section "the checked
+ * multiply" prices the two forms of {@code checkedIntMultiply} (VARKA-95) against each other and
+ * against the wrapping product: {@code HALVES} takes the high word from long lanes and stays on
+ * the int lane, and {@code LONG_TREE} runs the whole kernel at the long lane. The faster one at
+ * each width is what the option's default is to be chosen by. A section of its own prices them
+ * under {@code CAST(i * j AS BIGINT)}, whose kernel runs at the long lane under either form, so
+ * that {@code HALVES} takes one half of the high word there.
  *
  * <p>To run this benchmark:
  * <pre>
@@ -149,7 +160,8 @@ public class VarkaArithmeticBenchmark extends VarkaBenchmarkBase {
 
   /** The columns and destinations every case runs over. */
   private record Columns(Column nf, Column mx, Column nf2, Column mx2, MemorySegment dst,
-      MemorySegment dstValidity, MemorySegment dst2, MemorySegment dst2Validity) {
+      MemorySegment dstValidity, MemorySegment dst2, MemorySegment dst2Validity,
+      MemorySegment longDst) {
 
     /** One input, null-free or mixed, with the literal values a case's slots expect. */
     void run1(VarkaFusedKernel kernel, boolean mixed, int[] literals) {
@@ -162,6 +174,24 @@ public class VarkaArithmeticBenchmark extends VarkaBenchmarkBase {
               NUM_ROWS);
       // A declined batch would mean a lane overflowed, which no case here is built to do -
       // and the checked arm would then be measured short-circuiting rather than checking.
+      if (status != 0) {
+        throw requirementFailed("the kernel declined a batch: status " + status);
+      }
+    }
+
+    /** {@link #run2} for a kernel driven at the long lane, which reads no literal here. */
+    void run2Long(VarkaFusedKernel kernel, boolean mixed) {
+      run2Long(kernel, mixed, dst);
+    }
+
+    /** {@link #run2Long(VarkaFusedKernel, boolean)} into {@code out}, a BIGINT output's one. */
+    void run2Long(VarkaFusedKernel kernel, boolean mixed, MemorySegment out) {
+      Column a = mixed ? mx : nf;
+      Column b = mixed ? mx2 : nf2;
+      int status = kernel.run(new long[] {a.data().address(), b.data().address()},
+          mixed ? new long[] {a.validity().address(), b.validity().address()} : new long[2],
+          new int[] {a.nulls(), b.nulls()}, new long[] {out.address()},
+          new long[] {dstValidity.address()}, NO_LITERALS, new long[0], NUM_ROWS);
       if (status != 0) {
         throw requirementFailed("the kernel declined a batch: status " + status);
       }
@@ -193,6 +223,21 @@ public class VarkaArithmeticBenchmark extends VarkaBenchmarkBase {
     }
   }
 
+  /**
+   * {@code i * j} as the compiler builds it under {@code checkedIntMultiply=LONG_TREE}: the
+   * product of the widened operands guarded to the ints on the long lane, and narrowed.
+   */
+  private static List<VarkaVectorIR> longTree(Overflow mode, VarkaVectorIR x, VarkaVectorIR y) {
+    return List.of(new NarrowLane(new GuardedRange(new IntArith(IntOp.MUL, Overflow.WRAP,
+        new WidenLane(x, LaneType.LONG), new WidenLane(y, LaneType.LONG)),
+        Integer.MIN_VALUE, Integer.MAX_VALUE, mode)));
+  }
+
+  /** The one int output of {@code roots} as a BIGINT, Spark's cast of it. */
+  private static List<VarkaVectorIR> widened(List<VarkaVectorIR> roots) {
+    return List.of(new WidenLane(roots.getFirst(), LaneType.LONG));
+  }
+
   private static List<VarkaVectorIR> binary(IntOp op, Overflow mode, VarkaVectorIR col,
       VarkaVectorIR lit) {
     return List.of(new IntArith(op, mode, col, lit));
@@ -201,8 +246,7 @@ public class VarkaArithmeticBenchmark extends VarkaBenchmarkBase {
   /**
    * year(d) * 100 + month(d) as the compiler emits it under ANSI: the calendar bounds both
    * operands, the product and the sum are proved to stay in range, and every node is WRAP. The
-   * paired arm checks the outer add - the one check the analysis removes; the multiply's check,
-   * the product's high word (VARKA-95), is not timed here.
+   * paired arm checks the outer add - the one check the analysis removes.
    */
   private static List<VarkaVectorIR> compositeKey(Overflow outer, VarkaVectorIR col,
       VarkaVectorIR lit) {
@@ -223,7 +267,8 @@ public class VarkaArithmeticBenchmark extends VarkaBenchmarkBase {
       Column mx2 = fill(arena, i -> i % 11 == 0, 137);
       var c = new Columns(nf, mx, nf2, mx2,
           arena.allocate(NUM_ROWS * 4L, 8), arena.allocate((NUM_ROWS + 7) / 8L, 8),
-          arena.allocate(NUM_ROWS * 4L, 8), arena.allocate((NUM_ROWS + 7) / 8L, 8));
+          arena.allocate(NUM_ROWS * 4L, 8), arena.allocate((NUM_ROWS + 7) / 8L, 8),
+          arena.allocate(NUM_ROWS * 8L, 8));
 
       VarkaVectorIR col = new ColumnRef(0);
       VarkaVectorIR col1 = new ColumnRef(1);
@@ -303,6 +348,54 @@ public class VarkaArithmeticBenchmark extends VarkaBenchmarkBase {
         benchmark.addCase("datediff(d, d2) + 1, bound proved, no check",
             i -> c.run2(diffWrap, false, one));
         benchmark.addCase("datediff(d, d2) + 1, checked", i -> c.run2(diffChecked, false, one));
+        runCases(benchmark);
+      });
+
+      section("the checked multiply: the product's high word, or the long lane", () -> {
+        var benchmark = benchmark("one output over " + NUM_ROWS + " rows", NUM_ROWS).timed()
+            .build();
+        var wrap = emit(binary(IntOp.MUL, Overflow.WRAP, col, col1), 2, 0, loader, 990);
+        var halves = emit(binary(IntOp.MUL, Overflow.FAIL, col, col1), 2, 0, loader, 991);
+        var tree = emit(longTree(Overflow.FAIL, col, col1), 2, 0, loader, 992);
+        var unchecked =
+            emit(binary(IntOp.MUL, Overflow.FAIL, col, col1), 2, 0, loader, 993, UNCHECKED_ARM);
+        var tryHalves = emit(binary(IntOp.MUL, Overflow.NULL, col, col1), 2, 0, loader, 994);
+        var tryTree = emit(longTree(Overflow.NULL, col, col1), 2, 0, loader, 995);
+
+        benchmark.addCase("i * j, LEGACY wrapping", i -> c.run2(wrap, false, NO_LITERALS));
+        benchmark.addCase("i * j, ANSI, HALVES", i -> c.run2(halves, false, NO_LITERALS));
+        benchmark.addCase("i * j, ANSI, LONG_TREE", i -> c.run2Long(tree, false));
+        benchmark.addCase("i * j, ANSI, check off", i -> c.run2(unchecked, false, NO_LITERALS));
+        // Mixed nulls for try_multiply, whose mask lands in a validity word a dense body drops.
+        benchmark.addCase("i * j, LEGACY wrapping, mixed nulls",
+            i -> c.run2(wrap, true, NO_LITERALS));
+        benchmark.addCase("i * j, ANSI, HALVES, mixed nulls",
+            i -> c.run2(halves, true, NO_LITERALS));
+        benchmark.addCase("i * j, ANSI, LONG_TREE, mixed nulls", i -> c.run2Long(tree, true));
+        benchmark.addCase("try_multiply(i, j), HALVES, mixed nulls",
+            i -> c.run2(tryHalves, true, NO_LITERALS));
+        benchmark.addCase("try_multiply(i, j), LONG_TREE, mixed nulls",
+            i -> c.run2Long(tryTree, true));
+        runCases(benchmark);
+      });
+
+      section("the checked multiply widened: CAST(i * j AS BIGINT)", () -> {
+        var benchmark = benchmark("one output over " + NUM_ROWS + " rows", NUM_ROWS).timed()
+            .build();
+        var wrap = emit(widened(binary(IntOp.MUL, Overflow.WRAP, col, col1)), 2, 0, loader, 996);
+        var halves =
+            emit(widened(binary(IntOp.MUL, Overflow.FAIL, col, col1)), 2, 0, loader, 997);
+        var tree = emit(widened(longTree(Overflow.FAIL, col, col1)), 2, 0, loader, 998);
+
+        for (boolean mixed : new boolean[] {false, true}) {
+          String nulls = mixed ? ", mixed nulls" : "";
+          benchmark.addCase("CAST(i * j AS BIGINT), LEGACY wrapping" + nulls,
+              i -> c.run2Long(wrap, mixed, c.longDst()));
+          benchmark.addCase("CAST(i * j AS BIGINT), ANSI, HALVES" + nulls,
+              i -> c.run2Long(halves, mixed, c.longDst()));
+          benchmark.addCase("CAST(i * j AS BIGINT), ANSI, LONG_TREE" + nulls,
+              i -> c.run2Long(tree, mixed, c.longDst()));
+        }
         runCases(benchmark);
       });
     } finally {

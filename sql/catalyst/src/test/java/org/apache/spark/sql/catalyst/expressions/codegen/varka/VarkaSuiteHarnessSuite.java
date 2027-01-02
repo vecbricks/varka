@@ -894,8 +894,8 @@ public final class VarkaSuiteHarnessSuite {
   // ---------------------------------------------------------------------------------------------
 
   /**
-   * A day-time interval's casts as the registers hold them: the cast to {@code BIGINT} fuses, the
-   * cast to {@code DECIMAL} is owed to row 103, and {@code casts.tsv} has no cast to
+   * A {@code TIME}'s casts as the registers hold them: the cast to {@code BIGINT} fuses, the
+   * cast to {@code DECIMAL} is owed to row 350, and {@code casts.tsv} has no cast to
    * {@code DATE}. Each reports on its own, where one test of the type's whole row read as
    * cancelled for all three. The registers are the defaults' (a configuration may decline the
    * fused cast), so the test pins them.
@@ -904,7 +904,7 @@ public final class VarkaSuiteHarnessSuite {
   @Tag(VarkaSuite.PINS_DEFAULTS)
   @DisplayName("a conformance suite's fused cast passes while an owed cast cancels its own test")
   void castsReportAlone() {
-    var suite = VarkaDayTimeIntervalConformanceSuite.class;
+    var suite = VarkaTimeConformanceSuite.class;
     var results = launch(Stream.of("castToBigint", "castToDecimal", "castToDate")
         .map(m -> DiscoverySelectors.selectMethod(suite, m)).toList(), Optional.empty());
     assertEquals(Set.of("the cast to BIGINT, in LEGACY, ANSI and TRY",
@@ -920,7 +920,7 @@ public final class VarkaSuiteHarnessSuite {
     var toDate = results.get("the cast to DATE, in LEGACY, ANSI and TRY");
     assertEquals(TestExecutionResult.Status.ABORTED, toDate.getStatus(), toDate.toString());
     String none = toDate.getThrowable().map(Throwable::getMessage).orElse("");
-    assertTrue(none.contains("no cast from dt to date"), none);
+    assertTrue(none.contains("no cast from time to date"), none);
   }
 
   /**

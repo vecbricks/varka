@@ -863,8 +863,9 @@ final class VarkaEmitBudget {
 
   /**
    * {@link VarkaDivisionNodes.ConstDivide}'s weight at the long lane: the fourteen lane operations
-   * {@code emitMagicDivide} spends, the larger of the lane's two lowerings - the conversion form
-   * spends three. See the note in {@code ConstDivide.props()}.
+   * {@code emitMagicDivide} spends, the largest of the lane's three lowerings - the conversion
+   * form spends three and {@code emitHalfFirstDivide} thirteen. See the note in
+   * {@code ConstDivide.props()}.
    */
   static final int LONG_CONST_DIVIDE_WEIGHT = 14;
 
@@ -888,6 +889,17 @@ final class VarkaEmitBudget {
    * a local and spends none.
    */
   static final int DECIMAL_PAIR_LOAD_WEIGHT = 9;
+
+  /**
+   * The lane calls of one {@link VarkaDivisionNodes.PairRemainder}'s computation
+   * ({@link VarkaPairRemainderLowering}), which its two words share: 321 for the
+   * two operands' signs, zero test, magnitudes, limbs and shrunk reciprocal, three rounds of an
+   * estimate, seven limb products and a subtraction, two conditional subtractions and the sign
+   * put back; {@code pmod}'s correction adds 7. Mask calls are not lane calls.
+   */
+  static int pairRemainderWeight(VarkaVectorIR.DivKind kind) {
+    return 321 + (kind == VarkaVectorIR.DivKind.PMOD ? 7 : 0);
+  }
 
   /**
    * The long lane count a baked scalar {@code L2F} is weighed at: 512 bits of long lanes, the

@@ -13,21 +13,23 @@
 ; See the License for the specific language governing permissions and
 ; limitations under the License.
 
-; The day-time interval product by an integral literal (VARKA-103 2.2). Spark computes
-; dt * k as Math.multiplyExact(micros, k) in every mode, and VarkaIntervalCompiler emits,
-; per lane,
+; The interval products by an integral literal (VARKA-103 2.2). Spark computes dt * k as
+; Math.multiplyExact(micros, k) and ym * k as Math.multiplyExact(months, k), or for a
+; bigint k toIntExact(multiplyExact(months, k)), in every mode, and VarkaIntervalCompiler
+; emits, per lane,
 ;
 ;   GuardedRange(x, lo, hi)        the batch declines where a lane leaves [lo, hi]
-;   x * k                          wrapping multiply
+;   x * k                          wrapping multiply, by (int) k at the int lane
 ;
 ; with [lo, hi] = [ceil(MIN / k), floor(MAX / k)] for k > 0, the two swapped for k < 0,
-; clamped to the lane (dayTimeProductBounds). For each factor in
-; VarkaProofFiles.DT_FACTORS the solver shows that the guard admits x exactly when the
-; true product is in the lane, and that under the guard the wrapping product is the true
-; one; and, beside them, that a bound moved one further out admits a product past the
-; lane, and that the symmetric bound +-(MAX / |k|) refuses one inside it - rendered only
-; for k = 2, -2, Integer.MIN_VALUE and Long.MIN_VALUE, the factors whose product that
-; reaches the lane's least value exactly lies outside the symmetric bound. Last, the
+; clamped to the lane (dayTimeProductBounds, yearMonthProductBounds). For each factor in
+; VarkaProofFiles.DT_FACTORS at the long lane and YM_FACTORS at the int lane the solver
+; shows that the guard admits x exactly when the true product is in the lane, and that
+; under the guard the wrapping product is the true one; and, beside them, that a bound
+; moved one further out admits a product past the lane, and that the symmetric bound
+; +-(MAX / |k|) refuses one inside it - rendered only for k = 2, -2, Integer.MIN_VALUE,
+; 2^31 at the int lane and Long.MIN_VALUE at the long lane, the factors whose product
+; that reaches the lane's least value exactly lies outside the symmetric bound. Last, the
 ; quotients by a divisor of a day and the decimal literal forms (VARKA-103 2.4), below.
 ;
 ; Rendered by VarkaProofFiles. VarkaProofFilesSuite fails when this file differs from its
@@ -382,6 +384,275 @@
 (push 1)
 (assert (and (<= (- 1) x) (<= x 2)))
 (assert (not (jlong.in (* x 9223372036854775807))))
+(check-sat)
+(pop 1)
+(pop 1)
+
+; ym * k at the int lane
+(push 1)
+(assert (jint.in x))
+
+(echo "jint k = 2: the guard [-1073741824, 1073741823] admits x exactly where x * k is in the lane: expect unsat")
+(push 1)
+(assert (not (= (and (<= (- 1073741824) x) (<= x 1073741823)) (jint.in (* x 2)))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 2: under the guard the wrapping product is the true one: expect unsat")
+(push 1)
+(assert (and (<= (- 1073741824) x) (<= x 1073741823)))
+(assert (not (= (jint.mul x 2) (* x 2))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 2: with the lower bound one lower it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= (- 1073741825) x) (<= x 1073741823)))
+(assert (not (jint.in (* x 2))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 2: with the upper bound one higher it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= (- 1073741824) x) (<= x 1073741824)))
+(assert (not (jint.in (* x 2))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 2: the symmetric bound +-1073741823 refuses a product inside the lane: expect sat")
+(push 1)
+(assert (not (and (<= (- 1073741823) x) (<= x 1073741823))))
+(assert (jint.in (* x 2)))
+(check-sat)
+(pop 1)
+
+(echo "jint k = -2: the guard [-1073741823, 1073741824] admits x exactly where x * k is in the lane: expect unsat")
+(push 1)
+(assert (not (= (and (<= (- 1073741823) x) (<= x 1073741824)) (jint.in (* x (- 2))))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = -2: under the guard the wrapping product is the true one: expect unsat")
+(push 1)
+(assert (and (<= (- 1073741823) x) (<= x 1073741824)))
+(assert (not (= (jint.mul x (- 2)) (* x (- 2)))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = -2: with the lower bound one lower it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= (- 1073741824) x) (<= x 1073741824)))
+(assert (not (jint.in (* x (- 2)))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = -2: with the upper bound one higher it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= (- 1073741823) x) (<= x 1073741825)))
+(assert (not (jint.in (* x (- 2)))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = -2: the symmetric bound +-1073741823 refuses a product inside the lane: expect sat")
+(push 1)
+(assert (not (and (<= (- 1073741823) x) (<= x 1073741823))))
+(assert (jint.in (* x (- 2))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 3: the guard [-715827882, 715827882] admits x exactly where x * k is in the lane: expect unsat")
+(push 1)
+(assert (not (= (and (<= (- 715827882) x) (<= x 715827882)) (jint.in (* x 3)))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 3: under the guard the wrapping product is the true one: expect unsat")
+(push 1)
+(assert (and (<= (- 715827882) x) (<= x 715827882)))
+(assert (not (= (jint.mul x 3) (* x 3))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 3: with the lower bound one lower it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= (- 715827883) x) (<= x 715827882)))
+(assert (not (jint.in (* x 3))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 3: with the upper bound one higher it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= (- 715827882) x) (<= x 715827883)))
+(assert (not (jint.in (* x 3))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = -1: the guard [-2147483647, 2147483647] admits x exactly where x * k is in the lane: expect unsat")
+(push 1)
+(assert (not (= (and (<= (- 2147483647) x) (<= x 2147483647)) (jint.in (* x (- 1))))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = -1: under the guard the wrapping product is the true one: expect unsat")
+(push 1)
+(assert (and (<= (- 2147483647) x) (<= x 2147483647)))
+(assert (not (= (jint.mul x (- 1)) (* x (- 1)))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = -1: with the lower bound one lower it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= (- 2147483648) x) (<= x 2147483647)))
+(assert (not (jint.in (* x (- 1)))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = -2147483648: the guard [0, 1] admits x exactly where x * k is in the lane: expect unsat")
+(push 1)
+(assert (not (= (and (<= 0 x) (<= x 1)) (jint.in (* x (- 2147483648))))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = -2147483648: under the guard the wrapping product is the true one: expect unsat")
+(push 1)
+(assert (and (<= 0 x) (<= x 1)))
+(assert (not (= (jint.mul x (- 2147483648)) (* x (- 2147483648)))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = -2147483648: with the lower bound one lower it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= (- 1) x) (<= x 1)))
+(assert (not (jint.in (* x (- 2147483648)))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = -2147483648: with the upper bound one higher it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= 0 x) (<= x 2)))
+(assert (not (jint.in (* x (- 2147483648)))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = -2147483648: the symmetric bound +-0 refuses a product inside the lane: expect sat")
+(push 1)
+(assert (not (and (<= 0 x) (<= x 0))))
+(assert (jint.in (* x (- 2147483648))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 2147483647: the guard [-1, 1] admits x exactly where x * k is in the lane: expect unsat")
+(push 1)
+(assert (not (= (and (<= (- 1) x) (<= x 1)) (jint.in (* x 2147483647)))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 2147483647: under the guard the wrapping product is the true one: expect unsat")
+(push 1)
+(assert (and (<= (- 1) x) (<= x 1)))
+(assert (not (= (jint.mul x 2147483647) (* x 2147483647))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 2147483647: with the lower bound one lower it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= (- 2) x) (<= x 1)))
+(assert (not (jint.in (* x 2147483647))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 2147483647: with the upper bound one higher it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= (- 1) x) (<= x 2)))
+(assert (not (jint.in (* x 2147483647))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 2147483648: the guard [-1, 0] admits x exactly where x * k is in the lane: expect unsat")
+(push 1)
+(assert (not (= (and (<= (- 1) x) (<= x 0)) (jint.in (* x 2147483648)))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 2147483648: under the guard the wrapping product is the true one: expect unsat")
+(push 1)
+(assert (and (<= (- 1) x) (<= x 0)))
+(assert (not (= (jint.mul x (- 2147483648)) (* x 2147483648))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 2147483648: with the lower bound one lower it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= (- 2) x) (<= x 0)))
+(assert (not (jint.in (* x 2147483648))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 2147483648: with the upper bound one higher it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= (- 1) x) (<= x 1)))
+(assert (not (jint.in (* x 2147483648))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 2147483648: the symmetric bound +-0 refuses a product inside the lane: expect sat")
+(push 1)
+(assert (not (and (<= 0 x) (<= x 0))))
+(assert (jint.in (* x 2147483648)))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 4294967299: the guard [0, 0] admits x exactly where x * k is in the lane: expect unsat")
+(push 1)
+(assert (not (= (and (<= 0 x) (<= x 0)) (jint.in (* x 4294967299)))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 4294967299: under the guard the wrapping product is the true one: expect unsat")
+(push 1)
+(assert (and (<= 0 x) (<= x 0)))
+(assert (not (= (jint.mul x 3) (* x 4294967299))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 4294967299: with the lower bound one lower it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= (- 1) x) (<= x 0)))
+(assert (not (jint.in (* x 4294967299))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = 4294967299: with the upper bound one higher it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= 0 x) (<= x 1)))
+(assert (not (jint.in (* x 4294967299))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = -9223372036854775808: the guard [0, 0] admits x exactly where x * k is in the lane: expect unsat")
+(push 1)
+(assert (not (= (and (<= 0 x) (<= x 0)) (jint.in (* x (- 9223372036854775808))))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = -9223372036854775808: under the guard the wrapping product is the true one: expect unsat")
+(push 1)
+(assert (and (<= 0 x) (<= x 0)))
+(assert (not (= (jint.mul x 0) (* x (- 9223372036854775808)))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = -9223372036854775808: with the lower bound one lower it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= (- 1) x) (<= x 0)))
+(assert (not (jint.in (* x (- 9223372036854775808)))))
+(check-sat)
+(pop 1)
+
+(echo "jint k = -9223372036854775808: with the upper bound one higher it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= 0 x) (<= x 1)))
+(assert (not (jint.in (* x (- 9223372036854775808)))))
 (check-sat)
 (pop 1)
 (pop 1)
@@ -1044,6 +1315,95 @@
 (define-fun dt.y () Int (jlong.add dt.rF 2))
 (define-fun dt.h () Int (jlong.add (jlong.mul dt.qF 17280000000) (jlong.div dt.y 5)))
 (assert (not (= dt.h (dt.half.up (* x 10) 25))))
+(check-sat)
+(pop 1)
+(pop 1)
+
+; make_dt_interval (VARKA-103 2.6): the days in microseconds under their guard, and the
+; hours and the minutes in microseconds, which no int takes past the long.
+(push 1)
+(assert (jint.in x))
+
+(echo "jlong k = 86400000000: the guard [-106751991, 106751991] admits x exactly where x * k is in the lane: expect unsat")
+(push 1)
+(assert (not (= (and (<= (- 106751991) x) (<= x 106751991)) (jlong.in (* x 86400000000)))))
+(check-sat)
+(pop 1)
+
+(echo "jlong k = 86400000000: under the guard the wrapping product is the true one: expect unsat")
+(push 1)
+(assert (and (<= (- 106751991) x) (<= x 106751991)))
+(assert (not (= (jlong.mul x 86400000000) (* x 86400000000))))
+(check-sat)
+(pop 1)
+
+(echo "jlong k = 86400000000: with the lower bound one lower it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= (- 106751992) x) (<= x 106751991)))
+(assert (not (jlong.in (* x 86400000000))))
+(check-sat)
+(pop 1)
+
+(echo "jlong k = 86400000000: with the upper bound one higher it admits an overflow: expect sat")
+(push 1)
+(assert (and (<= (- 106751991) x) (<= x 106751992)))
+(assert (not (jlong.in (* x 86400000000))))
+(check-sat)
+(pop 1)
+
+(echo "jlong k = 3600000000: for every int the wrapping product is the true one: expect unsat")
+(push 1)
+(assert (not (= (jlong.mul x 3600000000) (* x 3600000000))))
+(check-sat)
+(pop 1)
+
+(echo "jlong k = 60000000: for every int the wrapping product is the true one: expect unsat")
+(push 1)
+(assert (not (= (jlong.mul x 60000000) (* x 60000000))))
+(check-sat)
+(pop 1)
+
+; The sum over days x, hours, mins and the unscaled seconds secs. make.exact is an add that
+; does not overflow; make.sN are the kernel's wrapping partial sums, make.tN the true ones.
+(declare-const hours Int)
+(declare-const mins Int)
+(declare-const secs Int)
+(assert (and (jint.in hours) (jint.in mins)))
+(assert (and (<= (- 999999999999999999) secs) (<= secs 999999999999999999)))
+(define-fun make.exact ((a Int) (b Int)) Bool (= (jlong.add a b) (+ a b)))
+(define-fun make.d () Int (jlong.mul x 86400000000))
+(define-fun make.h () Int (jlong.mul hours 3600000000))
+(define-fun make.m () Int (jlong.mul mins 60000000))
+(define-fun make.guard () Bool (and (<= (- 106751991) x) (<= x 106751991)))
+(define-fun make.s1 () Int (jlong.add secs make.d))
+(define-fun make.s2 () Int (jlong.add make.s1 make.h))
+(define-fun make.answers () Bool (and make.guard (make.exact secs make.d)
+  (make.exact make.s1 make.h) (make.exact make.s2 make.m)))
+(define-fun make.t1 () Int (+ secs (* x 86400000000)))
+(define-fun make.t2 () Int (+ make.t1 (* hours 3600000000)))
+(define-fun make.t3 () Int (+ make.t2 (* mins 60000000)))
+(define-fun make.spark () Bool (and (jlong.in (* x 86400000000)) (jlong.in make.t1)
+  (jlong.in make.t2) (jlong.in make.t3)))
+
+(echo "make_dt_interval answers exactly where Spark does not raise: expect unsat")
+(push 1)
+(assert (not (= make.answers make.spark)))
+(check-sat)
+(pop 1)
+
+(echo "make_dt_interval is Spark's sum where it answers: expect unsat")
+(push 1)
+(assert make.answers)
+(assert (not (= (jlong.add make.s2 make.m) make.t3)))
+(check-sat)
+(pop 1)
+
+(echo "make_dt_interval with the days added last answers where Spark raises: expect sat")
+(push 1)
+(assert (and make.guard (make.exact secs make.h)))
+(assert (make.exact (+ secs make.h) make.m))
+(assert (make.exact (+ secs make.h make.m) make.d))
+(assert (not make.spark))
 (check-sat)
 (pop 1)
 (pop 1)

@@ -18,11 +18,14 @@
 package org.apache.spark.sql.execution;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.IntPredicate;
 import java.util.function.Supplier;
@@ -54,6 +57,7 @@ import org.apache.spark.sql.execution.varka.VarkaBatchDeclined;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.vectorized.ArrowColumnVector;
+import org.apache.spark.sql.vectorized.ColumnVector;
 import org.apache.spark.sql.vectorized.ColumnarBatch;
 
 /**
@@ -499,10 +503,13 @@ public final class VarkaExpressionHarness {
         .orElse(outputs.size());
     List<Expected> expected = answers;
     DataType[] compared = types;
-    // The projection position of each compared column.
+    // The projection position of each compared column, and the batch's column that holds it.
     int[] positions = java.util.stream.IntStream.range(0, types.length).toArray();
+    int[] heldAt = positions;
     if (consumer == Consumer.ROWS && partial.isPresent()) {
-      int[] kept = kernelColumns(partial.get());
+      SortedMap<Integer, Integer> byColumn = kernelColumns(partial.get());
+      heldAt = byColumn.keySet().stream().mapToInt(Integer::intValue).toArray();
+      int[] kept = byColumn.values().stream().mapToInt(Integer::intValue).toArray();
       positions = kept;
       compared = new DataType[kept.length];
       for (int k = 0; k < kept.length; k++) {
@@ -517,6 +524,7 @@ public final class VarkaExpressionHarness {
     DataType[] outTypes = compared;
     List<Expected> want = expected;
     int[] comparedAt = positions;
+    int[] read = heldAt;
     VarkaCacheBatches.inTask(() -> {
       var evaluator =
           new VarkaKernelEvaluator(projectList, columns, false, "VarkaExpressionHarness");
@@ -530,9 +538,11 @@ public final class VarkaExpressionHarness {
             options.rowPath() ? rowPath(context, boundOutputs, types, answers) : null, outcome);
         if (out != null) {
           try {
+            var answer = new ColumnarBatch(Arrays.stream(read).mapToObj(out::column)
+                .toArray(ColumnVector[]::new), batch.numRows());
             for (int i = 0; i < batch.numRows(); i++) {
               InternalRow input = all.get(start + i);
-              compare(context, start + i, want.get(start + i), out.getRow(i), outTypes,
+              compare(context, start + i, want.get(start + i), answer.getRow(i), outTypes,
                   o -> unfixedNaN(boundOutputs.get(comparedAt[o]), input), outcome);
             }
           } finally {
@@ -545,17 +555,20 @@ public final class VarkaExpressionHarness {
     return outcome;
   }
 
-  /** The projection position of each column {@code projectFused} returns, in its order. */
-  private static int[] kernelColumns(PartialVarkaProjection partial) {
+  /**
+   * The projection position of each entry {@code projectFused} computes, by the column that holds
+   * it. A nanosecond timestamp's struct stands at two columns, of which this names the first.
+   */
+  private static SortedMap<Integer, Integer> kernelColumns(PartialVarkaProjection partial) {
     List<VarkaOutputSpec> specs = partial.specs();
-    var byColumn = new java.util.TreeMap<Integer, Integer>();
+    var byColumn = new TreeMap<Integer, Integer>();
     for (int position = 0; position < specs.size(); position++) {
       OptionalInt column = partial.columnIndex(specs.get(position));
       if (column.isPresent()) {
         byColumn.put(column.getAsInt(), position);
       }
     }
-    return byColumn.values().stream().mapToInt(Integer::intValue).toArray();
+    return byColumn;
   }
 
   /** {@code row}'s values at {@code positions}, as a row of their own. */

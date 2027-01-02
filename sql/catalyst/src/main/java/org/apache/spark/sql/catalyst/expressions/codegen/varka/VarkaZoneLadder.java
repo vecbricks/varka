@@ -69,9 +69,10 @@ public final class VarkaZoneLadder {
   }
 
   /**
-   * The index in {@link #RUNGS} of the last rung of steps a ladder takes. Where 64-bit masks at
-   * two lanes fall back to Java, {@code maskedTwoLanes}, eight masked steps are slower than the
-   * row path, so the ladder stops at two steps and a batch that needs more takes the row path.
+   * The index in {@link #RUNGS} of the last rung of steps a ladder takes. Where the steps are
+   * masked and 64-bit masks at two lanes fall back to Java, {@code maskedTwoLanes}, eight steps are
+   * slower than the row path, so the ladder stops at two steps and a batch that needs more takes
+   * the row path. Steps with no mask ({@link VarkaEmitOptions#zoneStepMask}) go on to eight.
    */
   public static int widest(boolean maskedTwoLanes) {
     return RUNGS.indexOf(maskedTwoLanes ? ZoneForm.STEPS_2 : ZoneForm.STEPS_8);

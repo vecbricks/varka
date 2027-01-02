@@ -17,7 +17,10 @@
 
 package org.apache.spark.sql.execution
 
-import org.apache.arrow.vector.{BaseFixedWidthVector, BitVectorHelper}
+import scala.jdk.CollectionConverters._
+
+import org.apache.arrow.vector.{BaseFixedWidthVector, BitVectorHelper, FixedSizeBinaryVector}
+import org.apache.arrow.vector.types.pojo.{ArrowType, Field, FieldType}
 
 import org.apache.spark.TaskContext
 import org.apache.spark.sql.QueryTest
@@ -30,7 +33,7 @@ import org.apache.spark.sql.execution.vectorized.OnHeapColumnVector
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.test.SharedSparkSession
 import org.apache.spark.sql.types.{DateType, DayTimeIntervalType, DecimalType, DoubleType,
-  IntegerType, LongType, StringType, TimestampNTZType, TimestampType, TimeType}
+  IntegerType, LongType, StringType, TimestampNTZType, TimestampType, TimeType, UuidType}
 import org.apache.spark.sql.util.ArrowUtils
 import org.apache.spark.sql.vectorized.{ArrowColumnVector, ColumnarBatch}
 
@@ -180,6 +183,7 @@ class VarkaFilterExecSuite extends QueryTest with SharedSparkSession with VarkaT
     val allocator = ArrowUtils.rootAllocator.newChildAllocator("varka-test", 0, Long.MaxValue)
     val context = TaskContext.empty()
     TaskContext.setTaskContext(context)
+    var batch: ColumnarBatch = null
     try {
       val dates = VarkaColumnarToRowExecSuite.buildBatch(
         BatchSpec("arrow", Seq((0 until rows).map(i => Int.box(if (i % 3 == 0) 50 else 1)))),
@@ -200,7 +204,7 @@ class VarkaFilterExecSuite extends QueryTest with SharedSparkSession with VarkaT
         vector.setValueCount(rows)
         vector
       }
-      val batch = new ColumnarBatch(
+      batch = new ColumnarBatch(
         (dates.column(0) +: sources.map(new ArrowColumnVector(_))).toArray)
       batch.setNumRows(rows)
       val attrs = attrD +: types.zipWithIndex.map { case (dt, c) =>
@@ -228,10 +232,55 @@ class VarkaFilterExecSuite extends QueryTest with SharedSparkSession with VarkaT
         ArrowUtils.rootAllocator.getAllocatedMemory
       }
       assert(left.distinct.size === 1, s"a released batch left memory allocated: $left")
-      batch.close()
+    } finally {
+      // Closed here, so that a failed assertion is not hidden by the allocator's report of a leak.
+      context.markTaskCompleted(None)
+      TaskContext.unset()
+      if (batch != null) {
+        batch.close()
+      }
+      allocator.close()
+    }
+  }
+
+  test("a UUID column of tagged 16-byte binaries keeps its type through the compaction") {
+    // The form a reader that has not loaded Arrow's UUID extension hands over: only the field's
+    // tag says that the bytes are a UUID, and without it Spark has no type for the column. The
+    // Arrow cache's own UUID vector is no fixed-width one and takes the generic pass.
+    val allocator = ArrowUtils.rootAllocator.newChildAllocator("varka-test", 0, Long.MaxValue)
+    val context = TaskContext.empty()
+    TaskContext.setTaskContext(context)
+    var batch: ColumnarBatch = null
+    try {
+      val dates = VarkaColumnarToRowExecSuite.buildBatch(
+        BatchSpec("arrow", Seq(Seq(Int.box(1), Int.box(50), Int.box(3)))),
+        Seq(attrD), allocator)
+      val tag = Map(ArrowType.ExtensionType.EXTENSION_METADATA_KEY_NAME -> "arrow.uuid")
+      val field = new Field("u",
+        new FieldType(true, new ArrowType.FixedSizeBinary(16), null, tag.asJava), null)
+      val uuids = field.createVector(allocator).asInstanceOf[FixedSizeBinaryVector]
+      uuids.allocateNew(3)
+      val bytes = (0 until 3).map(i => Array.tabulate[Byte](16)(b => (16 * i + b).toByte))
+      bytes.zipWithIndex.foreach { case (value, i) => uuids.setSafe(i, value) }
+      uuids.setValueCount(3)
+      batch = new ColumnarBatch(Array(dates.column(0), new ArrowColumnVector(uuids)))
+      batch.setNumRows(3)
+      assert(batch.column(1).dataType() === UuidType)
+      val kernels = new VarkaFilterEvaluator(
+        dLess10, Seq(attrD, AttributeReference("u", UuidType)()), false, "Filter")
+      assert(kernels.canRun(batch))
+      val out = kernels.filterCompact(batch)
+      assert(out.numRows() === 2)
+      assert(out.column(1).dataType() === UuidType)
+      assert(out.column(1).getBinary(0) === bytes(0))
+      assert(out.column(1).getBinary(1) === bytes(2))
+      kernels.release(out)
     } finally {
       context.markTaskCompleted(None)
       TaskContext.unset()
+      if (batch != null) {
+        batch.close()
+      }
       allocator.close()
     }
   }
@@ -243,11 +292,12 @@ class VarkaFilterExecSuite extends QueryTest with SharedSparkSession with VarkaT
     val allocator = ArrowUtils.rootAllocator.newChildAllocator("varka-test", 0, Long.MaxValue)
     val context = TaskContext.empty()
     TaskContext.setTaskContext(context)
+    val onheap = new OnHeapColumnVector(3, IntegerType)
+    var arrowBatch: ColumnarBatch = null
     try {
-      val arrowBatch = VarkaColumnarToRowExecSuite.buildBatch(
+      arrowBatch = VarkaColumnarToRowExecSuite.buildBatch(
         BatchSpec("arrow", Seq(Seq(Int.box(1), Int.box(50), Int.box(3)))),
         Seq(attrD), allocator)
-      val onheap = new OnHeapColumnVector(3, IntegerType)
       onheap.putInt(0, 7)
       onheap.putNull(1)
       onheap.putInt(2, 9)
@@ -262,9 +312,10 @@ class VarkaFilterExecSuite extends QueryTest with SharedSparkSession with VarkaT
       assert(out.column(1).getInt(0) === 7)
       assert(out.column(1).getInt(1) === 9)
       kernels.release(out)
-      arrowBatch.close()
-      onheap.close()
     } finally {
+      // The batch is closed here for the same reason as the evaluator's cleanup below.
+      if (arrowBatch != null) arrowBatch.close()
+      onheap.close()
       // In the finally (task-21 review, second pass): a failed assertion above must not
       // skip the evaluator's task cleanup, or the allocator close below reports leaked
       // buffers instead of the real failure. markTaskCompleted is idempotent.

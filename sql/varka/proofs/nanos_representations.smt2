@@ -18,8 +18,11 @@
 ; R2 is x: epoch nanoseconds. R3 is (s, f): epoch seconds and the nanoseconds of the
 ; second. R4 is (d, t): epoch days, an int, and the nanoseconds of the day. Each conversion
 ; below is written with Java's wrapping long operators and is the exact value under its
-; range condition; one step outside the condition it is not. The order of the first words
-; and then the second is the order of the values. No kernel converts yet (row 699).
+; range condition; one step outside the condition it is not. The quotient and the rest
+; of a second word are the exception: written with exact operators, they are Java's only
+; because f and t are never negative and are far inside a long. The order of the first
+; words and then the second is the order of the values. No kernel converts yet (row
+; 699).
 ;
 ; Rendered by VarkaProofFiles. VarkaProofFilesSuite fails when this file differs from its
 ; rendering, and VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'
@@ -74,7 +77,7 @@
 (check-sat)
 (pop 1)
 
-(echo "E21 then E12: x comes back for x from -9223372036854775000 to 9223372036854774999: expect unsat")
+(echo "E21 then E12: the first word is in E12's range for x from -9223372036854775000 to 9223372036854774999: expect unsat")
 (push 1)
 (assert (and (<= (- 9223372036854775000) x) (<= x 9223372036854774999)))
 (assert (not (and (<= (- 9223372036854775) m21) (<= m21 9223372036854774))))
@@ -242,6 +245,13 @@
 (echo "E34: one second over the range the day is no int: expect sat")
 (push 1)
 (assert (= s 185542587187200))
+(assert (not (jint.in d34)))
+(check-sat)
+(pop 1)
+
+(echo "E34: one second under the range the day is no int: expect sat")
+(push 1)
+(assert (= s (- 185542587187201)))
 (assert (not (jint.in d34)))
 (check-sat)
 (pop 1)

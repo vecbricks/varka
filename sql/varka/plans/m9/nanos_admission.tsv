@@ -103,6 +103,8 @@ unix_millis	ntz_ns	accepted	accepted	accepted	-
 unix_millis	ltz_ns	accepted	accepted	accepted	-
 unix_micros	ntz_ns	accepted	accepted	accepted	-
 unix_micros	ltz_ns	accepted	accepted	accepted	-
+unix_nanos	ntz_ns	accepted	accepted	accepted	-
+unix_nanos	ltz_ns	accepted	accepted	accepted	-
 convert_timezone	ntz_ns	accepted	accepted	accepted	ntz_ns
 convert_timezone	ltz_ns	DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE	DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE	DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE	-
 time_bucket	ntz_ns	accepted	accepted	accepted	ntz_ns

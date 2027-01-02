@@ -75,6 +75,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
@@ -175,6 +177,13 @@ public final class VarkaIrGrammar {
   public static final long NULLING_FUZZ_SEED = 20261030L;
 
   /**
+   * The seed of {@link #drawCheckedProductShape}, a sequence of its own for the reason
+   * {@link #NARROW_FUZZ_SEED} gives. {@code VarkaIrFuzzSuite} runs it against the reference
+   * evaluator; nothing pins its bytes.
+   */
+  public static final long CHECKED_PRODUCT_FUZZ_SEED = 20270101L;
+
+  /**
    * The seed of {@link #drawDecimalShape}, the decimal store's sequence (VARKA-157 3 item 6): a
    * sequence of its own for the reason {@link #NARROW_FUZZ_SEED} gives, so no committed corpus or
    * hash moves. {@code VarkaIrFuzzSuite} runs it against the reference evaluator; nothing pins
@@ -263,6 +272,15 @@ public final class VarkaIrGrammar {
    */
   public static final long FLOAT_ARITH_FUZZ_SEED = 20261122L;
   public static final long DOUBLE_ARITH_FUZZ_SEED = 20261123L;
+
+  /**
+   * The seed of the integral division's draw ({@link #drawIntDivideShape}), a sequence of its own
+   * so that no committed corpus moves (VARKA-30).
+   */
+  public static final long INT_DIVIDE_FUZZ_SEED = 20261231L;
+
+  /** The seed of its long lane's draw ({@link #drawLongDivideShape}), for the same reason. */
+  public static final long LONG_DIVIDE_FUZZ_SEED = 20270101L;
 
   /**
    * The seed of the time zone sequence ({@link #drawZoneShape}), which {@code VarkaIrFuzzSuite}
@@ -480,11 +498,20 @@ public final class VarkaIrGrammar {
       // A mask or a shift reaches any int; the count is at most 64.
       case BitOp n -> new Bounds(INT_LANE_BOUND, guard(n.left(), n.right()));
       case BitCount n -> new Bounds(Long.SIZE, guard(n.child()));
+      // A remainder and a quotient are within their dividend's magnitude: MIN_VALUE / -1
+      // saturates under it at the int lane and wraps to Long.MIN_VALUE at the long one. pmod's
+      // wrap reaches the lane's greatest value.
+      case IntDivide n -> n.kind() != VarkaVectorIR.DivKind.PMOD
+          ? over(n.dividend(), n.divisor(), (a, b) -> a)
+          : new Bounds(n.laneType() == LaneType.LONG ? Long.MAX_VALUE : INT_LANE_BOUND,
+              guard(n.dividend(), n.divisor()));
       // Either word of a product reaches any long.
       case WideMul n -> new Bounds(Long.MAX_VALUE, guard(n.left(), n.right()));
       case ScaleDown n -> new Bounds(Long.MAX_VALUE,
           guard(n.magnitude().toArray(new VarkaVectorIR[0])));
       case PairMul n -> new Bounds(Long.MAX_VALUE, guard(n.xLo(), n.xHi(), n.yLo(), n.yHi()));
+      case PairRemainder n ->
+          new Bounds(Long.MAX_VALUE, guard(n.xLo(), n.xHi(), n.yLo(), n.yHi()));
       // The grammar draws no floating tree, whose values have no integer bound.
       case MathUnary n -> throw new IllegalArgumentException("a floating node: " + n);
       case Fma n -> throw new IllegalArgumentException("a floating node: " + n);
@@ -811,7 +838,7 @@ public final class VarkaIrGrammar {
    * lane values and null patterns picks up.
    */
   public static Drawn drawShape(Random rnd) {
-    return drawShape(rnd, false);
+    return drawShape(rnd, false, false);
   }
 
   /**
@@ -820,10 +847,19 @@ public final class VarkaIrGrammar {
    * {@code emitted_bytes.json} and the cost tables pin, do not depend on it.
    */
   public static Drawn drawNullingShape(Random rnd) {
-    return drawShape(rnd, true);
+    return drawShape(rnd, true, false);
   }
 
-  private static Drawn drawShape(Random rnd, boolean nullingGuards) {
+  /**
+   * {@link #drawShape} with a checked int multiply in one position in four ({@link
+   * Shapes#checkedProduct}, VARKA-95), from {@link #CHECKED_PRODUCT_FUZZ_SEED}. Its options must
+   * have {@code checkIntOverflow} on, since with it off a multiply that overflows wraps.
+   */
+  public static Drawn drawCheckedProductShape(Random rnd) {
+    return drawShape(rnd, false, true);
+  }
+
+  private static Drawn drawShape(Random rnd, boolean nullingGuards, boolean checkedProducts) {
     int numInputs = 1 + rnd.nextInt(3);
     int numLiterals = rnd.nextInt(3);
     // The last input, when there is more than one, holds month-count-magnitude values so a
@@ -834,7 +870,7 @@ public final class VarkaIrGrammar {
     // trunc levels would leave a single day column and starve every other arm.
     int levelOrdinal = numInputs > 2 ? numInputs - 2 : -1;
     var shapes = new Shapes(rnd, numInputs, numLiterals, smallOrdinal, levelOrdinal,
-        nullingGuards);
+        nullingGuards, checkedProducts);
     int depth = 1 + rnd.nextInt(4);
     // Either a projection of value roots or one selection root: the two kinds of kernel
     // production emits, never mixed in one class.
@@ -898,6 +934,134 @@ public final class VarkaIrGrammar {
         LaneType lane = lanes[rnd.nextInt(4)];
         yield new CondValue(new BoolColumn(CAST_BOOL_COLUMN, lane), lane);
       }
+    };
+  }
+
+  /**
+   * The columns of {@link #drawIntDivideShape}: an {@code INT} dividend and divisor, then a
+   * dividend and a divisor of the shape's one narrow lane.
+   */
+  public static final int INT_DIVIDE_COLUMNS = 4;
+
+  /**
+   * One to three roots holding {@link IntDivide}: each kind, a zero divisor nulled or declined, by
+   * an {@code INT} column or a literal, and in a third of the shapes also over two widened narrow
+   * columns, the float route. A root is a division alone or under an addition, a conditional's
+   * arm or a pick, and a division's dividend may be another. Literal slot 0 is a divisor the
+   * caller never gives a zero, the only one under {@code WRAP}, whose lane a zero leaves
+   * unspecified; slot 1 may hold one.
+   */
+  public static List<VarkaVectorIR> drawIntDivideShape(Random rnd) {
+    rnd.nextLong(); // See drawCastShape: consecutive seeds vary a first draw's low bits only.
+    LaneType narrow = rnd.nextInt(3) != 0 ? null
+        : rnd.nextBoolean() ? LaneType.BYTE : LaneType.SHORT;
+    int count = 1 + rnd.nextInt(3);
+    List<CompareOp> ops = CompareOp.signed();
+    var roots = new ArrayList<VarkaVectorIR>();
+    for (int i = 0; i < count; i++) {
+      VarkaVectorIR n = intDivide(rnd, narrow, 1);
+      roots.add(switch (rnd.nextInt(6)) {
+        case 0 -> new IntArith(IntOp.ADD, Overflow.WRAP, n, new ColumnRef(0));
+        case 1 -> new IfElse(new Compare(ops.get(rnd.nextInt(ops.size())), new ColumnRef(0),
+            new ColumnRef(1)), n, new ColumnRef(0));
+        case 2 -> new Greatest(n, intDivide(rnd, narrow, 0));
+        default -> n;
+      });
+    }
+    return distinct(roots);
+  }
+
+  private static VarkaVectorIR intDivide(Random rnd, LaneType narrow, int depth) {
+    var kinds = VarkaVectorIR.DivKind.values();
+    var kind = kinds[rnd.nextInt(kinds.length)];
+    Overflow tested = rnd.nextBoolean() ? Overflow.NULL : Overflow.FAIL;
+    if (narrow != null && rnd.nextBoolean()) {
+      return new IntDivide(kind, tested, new WidenLane(new ColumnRef(2, narrow), LaneType.INT),
+          new WidenLane(new ColumnRef(3, narrow), LaneType.INT));
+    }
+    VarkaVectorIR dividend = depth > 0 && rnd.nextInt(4) == 0
+        ? intDivide(rnd, narrow, depth - 1) : new ColumnRef(0);
+    return switch (rnd.nextInt(4)) {
+      case 0 -> new IntDivide(kind, rnd.nextInt(3) == 0 ? Overflow.WRAP : tested, dividend,
+          new LiteralSlot(0));
+      case 1 -> new IntDivide(kind, tested, dividend, new LiteralSlot(1));
+      default -> new IntDivide(kind, tested, dividend, new ColumnRef(1));
+    };
+  }
+
+  /** The columns of {@link #drawLongDivideShape}: two {@code BIGINT}s and an {@code INT}. */
+  public static final int LONG_DIVIDE_COLUMNS = 3;
+
+  /**
+   * {@link #drawIntDivideShape} at the long lane: one to three roots holding {@link IntDivide}
+   * over a {@code BIGINT} dividend and divisor, the divisor in one draw of five an {@code INT}
+   * column widened. The literal slots are the long table's, with the same meaning.
+   */
+  public static List<VarkaVectorIR> drawLongDivideShape(Random rnd) {
+    rnd.nextLong(); // See drawCastShape: consecutive seeds vary a first draw's low bits only.
+    int count = 1 + rnd.nextInt(3);
+    var a = new ColumnRef(0, LaneType.LONG);
+    var b = new ColumnRef(1, LaneType.LONG);
+    List<CompareOp> ops = CompareOp.signed();
+    var roots = new ArrayList<VarkaVectorIR>();
+    for (int i = 0; i < count; i++) {
+      VarkaVectorIR n = longDivide(rnd, 1);
+      roots.add(switch (rnd.nextInt(6)) {
+        case 0 -> new IntArith(IntOp.ADD, Overflow.WRAP, n, a);
+        case 1 -> new IfElse(new Compare(ops.get(rnd.nextInt(ops.size())), a, b), n, a);
+        case 2 -> new Greatest(n, longDivide(rnd, 0));
+        default -> n;
+      });
+    }
+    return distinct(roots);
+  }
+
+  private static VarkaVectorIR longDivide(Random rnd, int depth) {
+    var kinds = VarkaVectorIR.DivKind.values();
+    var kind = kinds[rnd.nextInt(kinds.length)];
+    Overflow tested = rnd.nextBoolean() ? Overflow.NULL : Overflow.FAIL;
+    VarkaVectorIR dividend = depth > 0 && rnd.nextInt(4) == 0
+        ? longDivide(rnd, depth - 1) : new ColumnRef(0, LaneType.LONG);
+    return switch (rnd.nextInt(5)) {
+      case 0 -> new IntDivide(kind, rnd.nextInt(3) == 0 ? Overflow.WRAP : tested, dividend,
+          new LiteralSlot(0, LaneType.LONG));
+      case 1 -> new IntDivide(kind, tested, dividend, new LiteralSlot(1, LaneType.LONG));
+      case 2 -> new IntDivide(kind, tested, dividend, new WidenLane(new ColumnRef(2)));
+      default -> new IntDivide(kind, tested, dividend, new ColumnRef(1, LaneType.LONG));
+    };
+  }
+
+  /** {@link #intDivideValue} for a {@code BIGINT} operand. */
+  public static long longDivideValue(Random rnd) {
+    return switch (rnd.nextInt(6)) {
+      case 0 -> Long.MIN_VALUE;
+      case 1 -> rnd.nextInt(3) - 1;
+      case 2 -> ((rnd.nextBoolean() ? 1L : -1L) << rnd.nextInt(Long.SIZE - 1))
+          + rnd.nextInt(3) - 1;
+      case 3 -> Long.MAX_VALUE;
+      default -> rnd.nextLong() >> rnd.nextInt(Long.SIZE);
+    };
+  }
+
+  /**
+   * An operand of {@link #drawIntDivideShape} at an integral {@code lane} of at most 32 bits: an
+   * end of the lane, 0, 1 or -1, or a power of two of either sign, two times in three, and
+   * otherwise a value of any magnitude.
+   */
+  public static int intDivideValue(Random rnd, LaneType lane) {
+    int v = switch (rnd.nextInt(6)) {
+      case 0 -> (int) lane.minValue();
+      case 1 -> rnd.nextInt(3) - 1;
+      case 2 -> (rnd.nextBoolean() ? 1 : -1) << rnd.nextInt(lane.bits() - 1);
+      case 3 -> (int) lane.maxValue();
+      default -> rnd.nextInt() >> rnd.nextInt(Integer.SIZE);
+    };
+    return switch (lane) {
+      case BYTE -> (byte) v;
+      case SHORT -> (short) v;
+      case INT -> v;
+      case LONG, FLOAT, DOUBLE ->
+          throw new IllegalArgumentException("not an integral lane of 32 bits or fewer: " + lane);
     };
   }
 
@@ -1159,22 +1323,42 @@ public final class VarkaIrGrammar {
     private final int smallOrdinal;
     private final int levelOrdinal;
     private final boolean nullingGuards;
+    private final boolean checkedProducts;
     private int budget = 20;
 
     public Shapes(Random rnd, int numInputs, int numLiterals, int smallOrdinal,
         int levelOrdinal) {
-      this(rnd, numInputs, numLiterals, smallOrdinal, levelOrdinal, false);
+      this(rnd, numInputs, numLiterals, smallOrdinal, levelOrdinal, false, false);
     }
 
-    /** With {@code nullingGuards}, the range guard is a nulling one a third of the time. */
-    public Shapes(Random rnd, int numInputs, int numLiterals, int smallOrdinal,
-        int levelOrdinal, boolean nullingGuards) {
+    /**
+     * With {@code nullingGuards}, the range guard is a nulling one a third of the time; with
+     * {@code checkedProducts}, a value is a {@link #checkedProduct} a quarter of the time.
+     */
+    private Shapes(Random rnd, int numInputs, int numLiterals, int smallOrdinal,
+        int levelOrdinal, boolean nullingGuards, boolean checkedProducts) {
       this.rnd = rnd;
       this.numInputs = numInputs;
       this.numLiterals = numLiterals;
       this.smallOrdinal = smallOrdinal;
       this.levelOrdinal = levelOrdinal;
       this.nullingGuards = nullingGuards;
+      this.checkedProducts = checkedProducts;
+    }
+
+    /**
+     * An int multiply of a value and a literal, a column or another value. Where the bounds let it
+     * overflow it nulls the lane, which the reference spells, or wraps; a failing one is drawn
+     * where they do not, since its firing declines the batch and leaves nothing to compare. A
+     * nulled lane keeps its value, so the bound is the wrapping product's.
+     */
+    private Gen checkedProduct(int depth) {
+      Gen a = value(depth - 1);
+      Gen b = rnd.nextBoolean() ? literal() : value(depth - 1);
+      long bound = satMul(a.bound(), b.bound());
+      Overflow mode = bound <= Integer.MAX_VALUE ? mode(true)
+          : rnd.nextInt(4) == 0 ? Overflow.WRAP : Overflow.NULL;
+      return new Gen(new IntArith(IntOp.MUL, mode, a.node(), b.node()), bound);
     }
 
     /**
@@ -1221,6 +1405,9 @@ public final class VarkaIrGrammar {
         return leaf();
       }
       budget -= 1;
+      if (checkedProducts && rnd.nextInt(4) == 0) {
+        return checkedProduct(depth);
+      }
       int arm = rnd.nextInt(26);
       switch (arm) {
         case 0: {
@@ -1328,8 +1515,8 @@ public final class VarkaIrGrammar {
           return switch (rnd.nextInt(3)) {
             case 0 -> new Gen(new IntArith(IntOp.ADD, mode(safe), a.node(), b.node()), sumBound);
             case 1 -> new Gen(new IntArith(IntOp.SUB, mode(safe), a.node(), b.node()), sumBound);
-            // WRAP only here: the checked multiply's draws are owed (VARKA-95.md 10), in a
-            // sequence of their own seed so that they do not move the committed blocks.
+            // WRAP only here: the checked multiply is drawCheckedProductShape's, a sequence of
+            // its own seed so that it does not move the committed blocks.
             default -> new Gen(new IntArith(IntOp.MUL, Overflow.WRAP, a.node(), b.node()),
                 satMul(a.bound(), b.bound()));
           };

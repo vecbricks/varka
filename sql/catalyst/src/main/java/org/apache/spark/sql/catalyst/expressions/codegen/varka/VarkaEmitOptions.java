@@ -52,17 +52,19 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  * are one enum, {@link FloorMod7}, rather than two booleans that could both be set at once and
  * leave the emitter to prefer one silently.
  *
- * <p><b>One field is reachable from SQL; the rest are test-only.</b>
+ * <p><b>A few fields are reachable from SQL; the rest are test-only.</b>
  * {@link #useAVX} has a session configuration in front of it,
  * {@code spark.sql.codegen.varka.emit.useAVX}, because which division lowering is right is a
  * property of the machine; the session resolves it from the driver's JVM where the conf asks for
- * that ({@code VarkaSessionEmit.of}, {@link VarkaHostIsa}), never here. Every other field on this
- * record is set by a suite, a fuzz iteration or a benchmark arm through a test hook, and no
+ * that ({@code VarkaSessionEmit.of}, {@link VarkaHostIsa}), never here. {@code VarkaSessionEmit}
+ * lists the others that a session sets, by a configuration or by its host. Every field besides
+ * those is set by a suite, a fuzz iteration or a benchmark arm through a test hook, and no
  * configuration reaches it. The distinction decides what the bytes oracle has to pin: the
  * emissions a user can select are pinned per value in {@code emitted_bytes.json}'s
  * {@code option_arms}, and the test-only ones are covered by the defaults, with
  * {@code VarkaEmittedBytesSuite}'s opt-in audit recording which of them move bytes at all.
- * A field that gains a configuration has to gain a pinned arm with it.
+ * A field that gains a configuration has to gain a pinned arm with it;
+ * {@link #exactRefusalStatus} has none yet.
  *
  * <p><b>Two fields exist to break the emitter.</b> {@link #misdescribeAdd} and
  * {@link #misdescribeWordLiveness} feed it a wrong descriptor and an inverted liveness verdict
@@ -558,6 +560,16 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        {@code COMBINED} the group count counts the narrow roots stored as well as the narrow
  *        values loaded, since a store's parts, unlike a load's, need not be counted by any input
  *        (a {@code CAST(i AS TINYINT)} reads no narrow value at all).
+ * @param decimalRemainderTwoLane whether a kernel at two long lanes whose every output is the
+ *        remainder of two 128-bit decimal columns ({@code x % y}, {@code mod}, {@code pmod},
+ *        {@code try_mod}) writes them by {@code VarkaDecimalRemainderOps.column}, split F behind a
+ *        64-row transpose, outside the lane-group loop (VARKA-604), where the remainder otherwise
+ *        declines on x86 ({@code VARKA-577.md} 7.4): the lane form's masks and rearranges run as
+ *        the Vector API's Java fallback there. False, the default: the owner's answer to 7.4 made
+ *        the form opt-in, since a loop of its kind kept 16 bytes a row after other vector code in
+ *        JVMs without the template warm-up. Read by the compiler, which admits such an output
+ *        on that host under it, and by the kernel plan and the emitter; at more lanes no byte
+ *        moves.
  * @param floatingFault a fault injector for the floating arithmetic (milestone 8 row 504): one
  *        of the plausible wrong lowerings a test asks the compiler and the emitter for, so that
  *        the checks over them can be shown to fail. It travels as an option rather than a
@@ -755,6 +767,15 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        where {@link VarkaTableLookup#gatherPays} says it pays and the per-lane loads elsewhere;
  *        the other two force a form, which the differential and the benchmark need. No other
  *        node reads it.
+ * @param longDivide how a long-lane {@code ConstDivide} whose divisor is at least 2 and under
+ *        {@code 2^52} in magnitude is written (VARKA-699): see {@link LongDivide}. The answers
+ *        are the same. {@link LongDivide#CORRECTED}, the default, has the host's level choose
+ *        between two forms, and on an x86 host with no AVX-512DQ C2 compiles neither to vector
+ *        instructions at two 64-bit lanes. The int lane is unaffected.
+ * @param checkedIntMultiply which tree the compiler builds for Spark's int {@code *} or
+ *        {@code try_multiply} whose operands' bounds do not rule out overflow (VARKA-95): see
+ *        {@link CheckedIntMultiply}. The answers are the same. {@link CheckedIntMultiply#HALVES},
+ *        the default, keeps the kernel on the int lane; which form is faster is not measured yet
  * @param mathPortSin whether the compiler builds {@code sin} as Intel's port,
  *        {@code VarkaMathPort.sin}: {@code s_sin.S}'s sequence as IR nodes, the lanes at or above
  *        90112, NaN and the infinities finished by the per-lane call (VARKA-774). {@code
@@ -783,6 +804,12 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  * @param zoneIndex where a zone node over a plain column has the indices of its table's gathers
  *        from ({@link ZoneIndex}). Only a node under {@link ZoneForm#TABLE} reads it, and the
  *        answers are the same. {@code VarkaZoneIndexBenchmark} says which is faster.
+ * @param zoneStepMask whether a step of a zone node selects its lanes by a vector mask, in the way
+ *        {@link #zoneStep} says, or, off, by the sign word of a difference and an AND. C2 lowers no
+ *        mask of two 64-bit lanes on x86, where a masked step runs as a Java loop that allocates.
+ *        The two answer alike for every batch a caller passes ({@link VarkaBatchArgs#dataOf}).
+ *        On by default, and a session on such a host turns it off ({@code VarkaSessionEmit});
+ *        {@code VarkaZoneStepBenchmark} times both.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -842,6 +869,7 @@ public record VarkaEmitOptions(
     NarrowConversionForm narrowConversionForm,
     boolean mathUlpContract,
     NarrowGroupStore narrowGroupStore,
+    boolean decimalRemainderTwoLane,
     FloatingFault floatingFault,
     IntervalFault intervalFault,
     int maxChainDepth,
@@ -869,11 +897,14 @@ public record VarkaEmitOptions(
     DecimalSignWord decimalSignWord,
     boolean stripCalls,
     TableLookupForm tableLookup,
+    LongDivide longDivide,
+    CheckedIntMultiply checkedIntMultiply,
     boolean mathPortSin,
     boolean mathPortCos,
     ZoneForm zoneForm,
     ZoneStep zoneStep,
-    ZoneIndex zoneIndex) {
+    ZoneIndex zoneIndex,
+    boolean zoneStepMask) {
 
   /**
    * The four mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
@@ -976,6 +1007,32 @@ public record VarkaEmitOptions(
    * under each.
    */
   public enum TableLookupForm { AUTO, GATHER, LANES }
+
+  /**
+   * How a long-lane {@code ConstDivide} is written ({@link VarkaEmitOptions#longDivide}).
+   * {@link #CORRECTED} divides in the double lane and corrects the quotient to a truncation
+   * afterwards: by the converts' own rounding, or, where they are not instructions
+   * ({@link VarkaEmitOptions#convertsFallBack}), by a rounding to nearest, a compare and masked
+   * steps. {@link #HALF_FIRST} moves the correction ahead of the divide: it takes half of the
+   * divisor less one from the dividend's magnitude, after which rounding to nearest is the floor.
+   * It has no mask, which C2 compiles to no instruction at two 64-bit lanes on x86, and no
+   * convert, which C2 compiles to one only with AVX-512DQ.
+   */
+  public enum LongDivide { CORRECTED, HALF_FIRST }
+
+  /**
+   * The checked int multiply's form ({@link VarkaEmitOptions#checkedIntMultiply}). Both read the
+   * product at 64 bits, where it is exact. {@link #HALVES} is a checked {@code IntArith}: the
+   * emitter multiplies on the int lane and compares the product's high word, taken from long lanes
+   * one half of the operands at a time, with the low word's sign. {@link #LONG_TREE} is a tree of
+   * other nodes: the operands widened, their product guarded to the ints on the long lane and
+   * narrowed, so the whole kernel runs at the long lane. An output that mixes the product with
+   * {@code TINYINT} or {@code SMALLINT} arithmetic or choices has no lowering there and stays on
+   * the row path, as does a day offset that is a {@code try_multiply}. With
+   * {@link #checkIntOverflow} off the compiler builds {@link #HALVES}'s node under either value,
+   * which then wraps.
+   */
+  public enum CheckedIntMultiply { HALVES, LONG_TREE }
 
   /**
    * How many changes of a zone's offset a kernel's zone nodes follow inside one batch
@@ -1136,7 +1193,19 @@ public record VarkaEmitOptions(
      * {@code |k| >> 1}, for a negative one too: a negative half then rounds toward zero, so
      * {@code -3 / 2} answers {@code -1} for Guava's {@code -2}.
      */
-    HALF_UP_BIAS_UNSIGNED;
+    HALF_UP_BIAS_UNSIGNED,
+    /**
+     * {@code make_dt_interval}'s partial sums checked out of Spark's order, the days last: a sum
+     * that leaves the long after the days and comes back with the hours is never formed, so the
+     * kernel answers a row Spark raises on.
+     */
+    DAYS_ADDED_LAST,
+    /**
+     * {@code dt / y} by a column stepping where the remainder reaches {@code (|y| + 1) >> 1}, a
+     * sum that wraps at a magnitude of {@code Long.MAX_VALUE}, so that {@code 1 / Long.MAX_VALUE}
+     * answers 1.
+     */
+    HALF_BY_WRAPPING_SUM;
   }
 
   /**
@@ -1287,6 +1356,7 @@ public record VarkaEmitOptions(
       .narrowConversionForm(NarrowConversionForm.ROUND_TO_ODD)
       .mathUlpContract(false)
       .narrowGroupStore(NarrowGroupStore.MASKED)
+      .decimalRemainderTwoLane(false)
       .floatingFault(FloatingFault.NONE)
       .intervalFault(IntervalFault.NONE)
       .maxChainDepth(VarkaEmitBudget.AUTO_CHAIN_DEPTH)
@@ -1314,11 +1384,14 @@ public record VarkaEmitOptions(
       .decimalSignWord(DecimalSignWord.ASHR)
       .stripCalls(true)
       .tableLookup(TableLookupForm.AUTO)
+      .longDivide(LongDivide.CORRECTED)
+      .checkedIntMultiply(CheckedIntMultiply.HALVES)
       .mathPortSin(true)
       .mathPortCos(true)
       .zoneForm(ZoneForm.LADDER)
       .zoneStep(ZoneStep.BLEND)
       .zoneIndex(ZoneIndex.MAP)
+      .zoneStepMask(true)
       .build();
 
   public VarkaEmitOptions {
@@ -1376,6 +1449,12 @@ public record VarkaEmitOptions(
     }
     if (tableLookup == null) {
       throw VarkaErrors.illegalArgument("tableLookup must not be null");
+    }
+    if (longDivide == null) {
+      throw VarkaErrors.illegalArgument("longDivide must not be null");
+    }
+    if (checkedIntMultiply == null) {
+      throw VarkaErrors.illegalArgument("checkedIntMultiply must not be null");
     }
     if (zoneForm == null) {
       throw VarkaErrors.illegalArgument("zoneForm must not be null");
@@ -1477,6 +1556,7 @@ public record VarkaEmitOptions(
       b.narrowConversionForm = narrowConversionForm;
       b.mathUlpContract = mathUlpContract;
       b.narrowGroupStore = narrowGroupStore;
+      b.decimalRemainderTwoLane = decimalRemainderTwoLane;
       b.floatingFault = floatingFault;
       b.intervalFault = intervalFault;
       b.maxChainDepth = maxChainDepth;
@@ -1504,11 +1584,14 @@ public record VarkaEmitOptions(
       b.decimalSignWord = decimalSignWord;
       b.stripCalls = stripCalls;
       b.tableLookup = tableLookup;
+      b.longDivide = longDivide;
+      b.checkedIntMultiply = checkedIntMultiply;
       b.mathPortSin = mathPortSin;
       b.mathPortCos = mathPortCos;
       b.zoneForm = zoneForm;
       b.zoneStep = zoneStep;
       b.zoneIndex = zoneIndex;
+      b.zoneStepMask = zoneStepMask;
     return b;
   }
 
@@ -1571,6 +1654,7 @@ public record VarkaEmitOptions(
     private NarrowConversionForm narrowConversionForm;
     private boolean mathUlpContract;
     private NarrowGroupStore narrowGroupStore;
+    private boolean decimalRemainderTwoLane;
     private FloatingFault floatingFault;
     private IntervalFault intervalFault;
     private int maxChainDepth;
@@ -1598,11 +1682,14 @@ public record VarkaEmitOptions(
     private DecimalSignWord decimalSignWord;
     private boolean stripCalls;
     private TableLookupForm tableLookup;
+    private LongDivide longDivide;
+    private CheckedIntMultiply checkedIntMultiply;
     private boolean mathPortSin;
     private boolean mathPortCos;
     private ZoneForm zoneForm;
     private ZoneStep zoneStep;
     private ZoneIndex zoneIndex;
+    private boolean zoneStepMask;
 
     private Builder() {
     }
@@ -1892,6 +1979,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder decimalRemainderTwoLane(boolean enabled) {
+      this.decimalRemainderTwoLane = enabled;
+      return this;
+    }
+
     public Builder floatingFault(FloatingFault fault) {
       this.floatingFault = fault;
       return this;
@@ -2027,6 +2119,16 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder longDivide(LongDivide form) {
+      this.longDivide = form;
+      return this;
+    }
+
+    public Builder checkedIntMultiply(CheckedIntMultiply form) {
+      this.checkedIntMultiply = form;
+      return this;
+    }
+
     public Builder mathPortSin(boolean port) {
       this.mathPortSin = port;
       return this;
@@ -2049,6 +2151,11 @@ public record VarkaEmitOptions(
 
     public Builder zoneIndex(ZoneIndex index) {
       this.zoneIndex = index;
+      return this;
+    }
+
+    public Builder zoneStepMask(boolean mask) {
+      this.zoneStepMask = mask;
       return this;
     }
 
@@ -2111,6 +2218,7 @@ public record VarkaEmitOptions(
           narrowConversionForm,
           mathUlpContract,
           narrowGroupStore,
+          decimalRemainderTwoLane,
           floatingFault,
           intervalFault,
           maxChainDepth,
@@ -2138,11 +2246,14 @@ public record VarkaEmitOptions(
           decimalSignWord,
           stripCalls,
           tableLookup,
+          longDivide,
+          checkedIntMultiply,
           mathPortSin,
           mathPortCos,
           zoneForm,
           zoneStep,
-          zoneIndex);
+          zoneIndex,
+          zoneStepMask);
     }
   }
 
@@ -2437,6 +2548,11 @@ public record VarkaEmitOptions(
     return toBuilder().narrowGroupStore(form).build();
   }
 
+  /** The decimal remainder's batch form at two long lanes ({@link #decimalRemainderTwoLane}). */
+  public VarkaEmitOptions withDecimalRemainderTwoLane(boolean enabled) {
+    return toBuilder().decimalRemainderTwoLane(enabled).build();
+  }
+
   public VarkaEmitOptions withWideConversionForm(WideConversionForm form) {
     return toBuilder().wideConversionForm(form).build();
   }
@@ -2510,6 +2626,16 @@ public record VarkaEmitOptions(
     return toBuilder().tableLookup(form).build();
   }
 
+  /** How every long-lane {@code ConstDivide} is written ({@link #longDivide}). */
+  public VarkaEmitOptions withLongDivide(LongDivide form) {
+    return toBuilder().longDivide(form).build();
+  }
+
+  /** The tree of a checked int multiply ({@link #checkedIntMultiply}). */
+  public VarkaEmitOptions withCheckedIntMultiply(CheckedIntMultiply form) {
+    return toBuilder().checkedIntMultiply(form).build();
+  }
+
   /** Whether the compiler builds {@code sin} as its port ({@link #mathPortSin}). */
   public VarkaEmitOptions withMathPortSin(boolean port) {
     return toBuilder().mathPortSin(port).build();
@@ -2533,6 +2659,11 @@ public record VarkaEmitOptions(
   /** Where a table's gathers have their indices from ({@link #zoneIndex}). */
   public VarkaEmitOptions withZoneIndex(ZoneIndex index) {
     return toBuilder().zoneIndex(index).build();
+  }
+
+  /** Whether a step of a zone node may use a vector mask ({@link #zoneStepMask}). */
+  public VarkaEmitOptions withZoneStepMask(boolean mask) {
+    return toBuilder().zoneStepMask(mask).build();
   }
 
   public boolean isDefault() {

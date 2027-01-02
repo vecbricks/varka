@@ -30,7 +30,9 @@ import org.apache.spark.sql.internal.SQLConf;
  * host fact, {@link VarkaKernelPlan#twoLaneMasksFallBack(VarkaHostIsa.Reading)} of this JVM's
  * reading, and the default a session that
  * does not set {@code spark.sql.codegen.varka.declineTwoLaneConditions} resolves give the answer
- * the host the flags make must give.
+ * the host the flags make must give; and that the steps of a time zone kernel keep their masks,
+ * unless the session sets {@code spark.sql.codegen.varka.emit.zoneStepMask}, just where that answer
+ * is no.
  *
  * <p>The host fact is computed from what this JVM reports, so a test that compares it with the
  * same computation proves nothing; these suites fix the host from outside instead, with the JVM's
@@ -63,7 +65,10 @@ final class VarkaTwoLaneHostCheck {
     String host = System.getProperty("os.arch") + " at UseAVX=" + useAvx;
     assertEquals(expected, VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host()),
         "the compiler's host fact on " + host);
-    assertEquals(expected, VarkaSessionEmit.of(new SQLConf()).declineTwoLaneConditions(),
+    VarkaSessionEmit unset = VarkaSessionEmit.of(new SQLConf());
+    assertEquals(expected, unset.declineTwoLaneConditions(),
         "the session's default on " + host);
+    assertEquals(!expected, unset.apply(VarkaEmitOptions.DEFAULTS).zoneStepMask(),
+        "the mask of a zone kernel's steps on " + host);
   }
 }

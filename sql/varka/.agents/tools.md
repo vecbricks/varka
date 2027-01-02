@@ -283,6 +283,10 @@ an idle machine and refuse a busy one.
   (`.github/workflows/varka-never-slower.yml`): which shards run, on which CPU (`WANTED_CPU`), a
   shard's JVMs and the run's report. `[java]` for `run`, on a build that exists.
   `dev/varka_never_slower_ci.py plan --plant "date_add(d, 3)"`
+- `dev/varka_zone_two_lane.py`: which time zone conversions an x86 host of two 64-bit lanes keeps
+  as kernels, rendered from the timestamp baselines' runs at 128 bits into
+  `sql/varka/plans/m9/results/VARKA-689-two-lanes.txt`; `--check` holds that record to the runs it
+  names, `--ratios` reads any run. `[no JVM]` `dev/varka_zone_two_lane.py --render RESULTS...`
 - `dev/varka_bench_repeat.sh`: run a class N times with nothing changed, to learn its own
   spread; `--band` writes the committed band file. `[sbt]`
   `dev/varka_bench_repeat.sh catalyst VarkaEmitterParityBenchmark 3`
@@ -315,8 +319,9 @@ an idle machine and refuse a busy one.
   `dev/varka_accel_bench.py run-all --help`
 - `dev/varka_nanos_costs.py`: which form of a nanosecond timestamp is the default for each class of
   operation (VARKA-662): `table` writes the cost table from the JMH results files of
-  `vecbricks/vechrono`, two runs a vector width, and refuses a loop that allocated, `check` holds the committed table to them, and
-  `rule` prints the defaults. `[no JVM]`
+  `vecbricks/vechrono`, two runs a CPU and vector width, `check` holds the committed table to them,
+  and `rule` prints the defaults. `table` writes nothing if any loop allocated a tenth of a byte a
+  value or more, and `rule` refuses a table that holds such a loop. `[no JVM]`
   `dev/varka_nanos_costs.py table origin/main:bench/results/<file> ...`
 - `dev/varka_canary/`: the Java probes and the per-host baselines that
   `dev/varka_bench_canary.sh` and `dev/varka_datapath.sh` run and read. `[data]`

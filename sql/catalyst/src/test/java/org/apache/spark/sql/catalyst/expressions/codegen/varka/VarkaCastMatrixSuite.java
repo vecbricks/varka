@@ -67,12 +67,12 @@ public final class VarkaCastMatrixSuite {
 
   /**
    * Each census type as a Spark type, in every form it has: a decimal's precision and scale (the
-   * registry's two, {@link #WIDE_SCALE_0}, {@link #WIDE_PAST_BIGINT} and {@link #FLOAT_SERVED}), a
-   * time's and a nanosecond timestamp's precision (three each), an interval's start and end fields
-   * (all of them). A pair within one type casts between two of its forms, since Spark's cast there
-   * is a real one, and the file's same-type row stands for it. The fusion test
-   * reads every form, since the compiler's answer depends on the form: it fuses a day-time cast
-   * whose target ends in {@code SECOND} and no other.
+   * registry's two, {@link #WIDE_SCALE_0}, {@link #WIDE_PAST_BIGINT}, {@link #FLOAT_SERVED} and
+   * {@link #WIDEST}), a time's and a nanosecond timestamp's precision (three each), an interval's
+   * start and end fields (all of them). A pair within one type casts between two of its forms,
+   * since Spark's cast there is a real one, and the file's same-type row stands for it. The fusion
+   * test reads every form, since the compiler's answer depends on the form: it fuses a day-time
+   * cast whose target ends in {@code SECOND} and no other.
    */
   static final Map<String, DataType[]> TYPES = new LinkedHashMap<>();
 
@@ -98,6 +98,12 @@ public final class VarkaCastMatrixSuite {
    */
   static final DataType FLOAT_SERVED = DataTypes.createDecimalType(7, 4);
 
+  /**
+   * A decimal past 34 digits, whose cast to {@code TIMESTAMP} no kernel takes though every narrower
+   * one's fuses (VARKA-669), so that the pair is not recorded as fusing in every form.
+   */
+  static final DataType WIDEST = DataTypes.createDecimalType(38, 18);
+
   // The type registry's census types and forms, in its order (VARKA-494).
   static {
     for (VarkaTypes.Info i : VarkaTypes.all()) {
@@ -107,6 +113,7 @@ public final class VarkaCastMatrixSuite {
           forms.add(WIDE_SCALE_0);
           forms.add(WIDE_PAST_BIGINT);
           forms.add(FLOAT_SERVED);
+          forms.add(WIDEST);
         }
         TYPES.put(i.census(), forms.toArray(new DataType[0]));
       }

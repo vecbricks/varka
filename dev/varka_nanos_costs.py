@@ -29,13 +29,15 @@ sql/varka/plans/m9/VARKA-662-PARTS.md over VARKA-662.md 4.10.
 
 A FILE is a results file of the two benchmarks NanosFormsBenchmark and NanosWiderFormsBenchmark
 of vecbricks/vechrono: a path, or <commit>:bench/results/<name>, which `git show` reads in
---vechrono, a clone beside this checkout by default. Each vector width takes two files, two runs
-on one CPU, and every file is of one commit. A file that lacks a loop or has one this tool does
-not know is refused, and nothing is written.
+--vechrono, a clone beside this checkout by default. Each CPU takes two files, two runs, at each
+vector width it is measured at; 128, 256 and 512 bits each need one CPU at least; and every file is
+of one commit. A file that lacks a loop or has one this tool does not know is refused, and nothing
+is written.
 
 A loop that fell back is refused too, by name, whatever its form, body and operation: `table`
 writes nothing, and `rule` reads no table that holds one. A loop fell back where a run allocated a
-byte a value or more, so that a call stayed in Java with its vectors on the heap. That says how C2
+tenth of a byte a value or more, so that a call stayed in Java with its vectors on the heap for a
+part of the run at least: the number is JMH's mean over the run's iterations. That says how C2
 compiled the loop, such as that it had made too many nodes to inline one more call, and nothing of
 the form. So a fallback is neither a time nor a lost class: the loop is written so that it
 fits, and the files are measured again.
@@ -47,7 +49,9 @@ The table is tab-separated, one line a loop, host and width:
                   stored as they arrive); for `convert`, the form converted to, and from
   operation       less, choose, add, hour, second, year, truncate, zone, micros, chain, copy or
                   convert
-  body            vector; narrow, which chooses between the shorts as shorts; or scalar
+  body            vector; narrow, which chooses between the shorts as shorts; or scalar. At 128
+                  bits the narrow loop is the vector loop called by another name, since no species
+                  has two shorts, and `rule` leaves it out there
   ns              nanoseconds a value: the lesser of the two runs' means, run1 and run2
   alloc           bytes a value, the greater of the two runs
   loop            the benchmark's method; then the two files, and the commit they measured
@@ -104,7 +108,12 @@ ROW = re.compile(
     r"(\w+)\.(\w+)(:\S+)? +avgt +\d+ +(\u2248 \S+|\d+\.\d+)(?: +\u00b1 +\d+\.\d+)? +(\S+)"
 )
 ALLOCATED = ":gc.alloc.rate.norm"
-FALLBACK = 1.0  # bytes a value: the limit of vechrono's bench/alloc-check.py
+# Bytes a value, of a run's mean. A loop that keeps its vectors off the heap reads under 0.001 and
+# one that does not reads 12 or more, so 0.1 is passed by a hundredth of a run in Java, and by one
+# vector of 512 bits a call of 512 values, 0.188. vechrono's bench/alloc-check.py has 1.0, over
+# each single iteration, which a results file does not give.
+FALLBACK = 0.1
+WIDTHS = (128, 256, 512)  # what the study measures
 
 BAND = 1.3  # a ratio under it is a tie
 ORDER = ("R1", "R3", "R4", "R2")  # the first of a tie is the default
@@ -135,11 +144,24 @@ class Refused(Exception):
 
 def refuse_fallbacks(readings):
     """Refuses readings, each a loop, its bytes a value and where it is from, if one fell back."""
-    if fell := [f"{x} {alloc:.3f} ({at})" for x, alloc, at in readings if alloc >= FALLBACK]:
+    fell = {}
+    for loop, alloc, at in readings:
+        if alloc >= FALLBACK:
+            fell.setdefault(at, []).append(f"{loop} {alloc:.3f}")
+    if fell:
         raise Refused(
             "loops that fell back, whose times say how C2 compiled them and nothing of their "
-            f"forms; measure again without a fallback. Bytes a value: {', '.join(fell)}"
+            "forms. Read C2's log and write each so that every call is inlined, then measure all "
+            "the files again. A loop with the same bytes in both runs would fall back again as it "
+            "is written. Bytes a value:"
+            + "".join(f"\n  {at}: {', '.join(loops)}" for at, loops in fell.items())
         )
+
+
+def refuse_missing_widths(widths):
+    """Refuses readings or a table that lack a width: a default would come from the others."""
+    if missing := [str(width) for width in WIDTHS if width not in widths]:
+        raise Refused(f"no reading at {' and '.join(missing)} bits")
 
 
 def meaning(loop):
@@ -199,16 +221,17 @@ def tabulate(files):
         for r in runs
         for loop, alloc in r["allocs"].items()
     )
+    refuse_missing_widths({r["width"] for r in runs})
     rows = []
-    for width in sorted({r["width"] for r in runs}):
-        pair = [r for r in runs if r["width"] == width]
+    for host, width in sorted({(r["Host"], r["width"]) for r in runs}):
+        pair = [r for r in runs if (r["Host"], r["width"]) == (host, width)]
         if len(pair) != 2:
             names = ", ".join(r["name"] for r in pair)
-            raise Refused(f"{width} bits takes two runs and has {len(pair)}: {names}")
-        for field in ("Host", "CPU", "Vectors", "JDK", "Command"):
+            raise Refused(f"{host} at {width} bits takes two runs and has {len(pair)}: {names}")
+        for field in ("CPU", "Vectors", "JDK", "Command"):
             if pair[0][field] != pair[1][field]:
                 each = " and ".join(f"{r['name']}: {r[field]}" for r in pair)
-                raise Refused(f"the two runs at {width} bits differ in {field}: {each}")
+                raise Refused(f"the two runs of {host} at {width} bits differ in {field}: {each}")
         for loop in (loop for loops in LOOPS.values() for loop in loops):
             form, arrival, operation, body = meaning(loop)
             run1, run2 = (r["times"][loop] for r in pair)
@@ -236,6 +259,7 @@ def read_table(text):
     for r in rows:
         r["width"] = int(r["width"])
         r.update({column: float(r[column]) for column in ("ns", "run1", "run2", "alloc")})
+    refuse_missing_widths({r["width"] for r in rows})
     refuse_fallbacks((r["loop"], r["alloc"], f"{r['host']}, {r['width']} bits") for r in rows)
     return rows
 
@@ -243,12 +267,19 @@ def read_table(text):
 # ---- The rule. -----------------------------------------------------------------------------------
 
 
+def vector_by_name(body, width):
+    """Whether the narrow loop is the vector loop called by another name, at 128 bits."""
+    return body == "narrow" and width == 128
+
+
 def times_of(rows, host, width, arrival):
-    """{(form, operation, body): ns} of one host, width and arrival."""
+    """{(form, operation, body): ns} of one host, width and arrival, less the narrow loop at 128
+    bits, which runs the vector loop there."""
     return {
         (r["form"], r["operation"], r["body"]): r["ns"]
         for r in rows
         if (r["host"], r["width"], r["arrival"]) == (host, width, arrival)
+        and not vector_by_name(r["body"], width)
     }
 
 
@@ -369,6 +400,7 @@ def rule(rows):
             f"apart     {r['loop']}: its two runs gave {r['run1']:.3f} and {r['run2']:.3f}"
             for r in here
             if max(r["run1"], r["run2"]) / min(r["run1"], r["run2"]) >= BAND
+            and not vector_by_name(r["body"], width)
         ]
         out += [f"{host} at {width} bits"] + ["  " + line for line in lines]
     first = [k for k in keys if k[1] == 512] + [k for k in keys if k == (RUNNER, 256)]
@@ -493,7 +525,9 @@ R1 = flat(2.0)
 BASE = {"R1": R1, "R3": flat(3.0), "R4": flat(3.0), "R2": flat(3.0)}
 CLOCK4 = flat(3.0, hour=0.5, second=0.5)
 # The tables of VARKA-662.md 4.10 that still apply, by its names, and then the ones of section 7 of
-# VARKA-662-PARTS.md: the rows, and texts that the rule's output holds, or with a ! does not.
+# VARKA-662-PARTS.md: the rows, and texts that the rule's output holds, or with a ! does not. N, S
+# and P2 are not as 4.10 has them: a loop that 4.10 marks as a fallback has no row here, so S has
+# another outcome, no default for want of vector loops where 4.10 names a scalar body.
 CASES = {
     "1": (
         made_up(BASE),
@@ -570,10 +604,17 @@ CASES = {
         made_up(BASE, arrive={("R2", "R2", "chain"): 1.5, ("R2", "R1", "chain"): 6.0}),
         "arriving  chain     as R2: R2 1.500, R1 6.000: R2 wins, 4.00 times as fast\n",
     ),
-    # R2 is a candidate only where it has loops, so these rows, which no file has, change nothing.
+    # R2 is a candidate only where it has loops, so its rows elsewhere, which no file has, change
+    # nothing.
     "Q": (
-        made_up(BASE) + [dict(r, form="R2", ns=0.5) for r in made_up({"R1": R1})[4:]],
+        made_up(BASE)
+        + [
+            dict(r, form="R2", ns=0.5)
+            for r in made_up({"R1": R1})
+            if not any(r["operation"] in CLASSES[name] for name in R2_CLASSES)
+        ],
         "clock     R1 2.000 wins; R3 3.000 (1.50 times), R4 3.000 (1.50 times)\n",
+        "  r2        nowhere a default\n",
     ),
     # A scalar or a narrow loop never stands for a form for want of its vector loop.
     "S": (
@@ -622,6 +663,11 @@ CASES = {
     ),
     "a narrow choice inside the band": (
         made_up(BASE, narrow=1.6),
+        "choice    R1 2.000 wins; ",
+        "!narrow",
+    ),
+    "a narrow choice at 128 bits, which is the vector loop": (
+        made_up(BASE, narrow=1.0, width=128),
         "choice    R1 2.000 wins; ",
         "!narrow",
     ),
@@ -677,21 +723,33 @@ REFUSED = {
         "it lacks Load at end",
     ),
     "files of two commits": (six(f6={"commit": "d1" * 20}), "files of 2 commits"),
-    "a pair on two CPUs": (six(f2={"host": "epyc9v45"}), "at 256 bits differ in Host"),
-    "a run without its pair": (six()[:5], "512 bits takes two runs and has 1"),
+    "a pair on two CPUs": (
+        six(f2={"host": "epyc9v45"}),
+        "epyc7763 at 256 bits takes two runs and has 1: f1.txt",
+    ),
+    "a pair on two JDKs": (
+        [(n, t.replace("JDK: made up", "JDK: other") if n == "f3.txt" else t) for n, t in six()],
+        "the two runs of epyc7763 at 128 bits differ in JDK: f3.txt: other and f4.txt: made up",
+    ),
+    "a run without its pair": (six()[:5], "epyc9v74 at 512 bits takes two runs and has 1"),
+    "a width without a file": (six()[:4], "no reading at 512 bits"),
+    "two widths without a file": (six()[2:4], "no reading at 256 and 512 bits"),
     "three runs at one width": (
         six() + [("f7.txt", sample("epyc7763", 256, 107))],
-        "256 bits takes two runs and has 3",
+        "epyc7763 at 256 bits takes two runs and has 3",
     ),
     "one run given twice": (six(f2={"run": 101}), "one run is given twice"),
-    "a byte a value in the first run alone": (
-        six(f1={"allocs": {"zoneDays": 1.0}}),
-        "nothing of their forms; measure again without a fallback. Bytes a value: "
-        "zoneDays 1.000 (f1.txt, 256 bits)",
+    "a tenth of a byte a value in the first run alone": (
+        six(f1={"allocs": {"zoneDays": 0.1}}),
+        "as it is written. Bytes a value:\n  f1.txt, 256 bits: zoneDays 0.100",
     ),
     "fallbacks at two widths": (
-        six(f4={"allocs": {"lessParts": 24.0}}, f5={"allocs": {"chainOneLong": 36.0}}),
-        ": lessParts 24.000 (f4.txt, 128 bits), chainOneLong 36.000 (f5.txt, 512 bits)",
+        six(
+            f4={"allocs": {"lessParts": 24.0, "addParts": 12.0}},
+            f5={"allocs": {"chainOneLong": 36.0}},
+        ),
+        ":\n  f4.txt, 128 bits: lessParts 24.000, addParts 12.000"
+        "\n  f5.txt, 512 bits: chainOneLong 36.000",
     ),
 }
 
@@ -699,7 +757,7 @@ REFUSED = {
 FAULTS = (
     ("BAND = 1.3 ", "BAND = 1.01 "),
     ("BAND = 1.3 ", "BAND = 1.6 "),
-    ("FALLBACK = 1.0 ", "FALLBACK = 1.1 "),
+    ("FALLBACK = 0.1\n", "FALLBACK = 0.11\n"),
     ("alloc >= FALLBACK", "alloc > FALLBACK"),
     ('for loop, alloc in r["allocs"].items()', "for loop, alloc in ()"),
     ("    refuse_fallbacks((r[", "    list((r["),
@@ -716,6 +774,9 @@ FAULTS = (
     ('if len({r["Run"] for r in runs}) < len(runs):', "if False:"),
     ('if len(commits := {r["commit"] for r in runs}) > 1:', "if commits := False:"),
     ("if len(pair) != 2:", "if len(pair) < 2:"),
+    ("if width not in widths]", "if False]"),
+    ('(r["Host"], r["width"]) == (host, width)]', 'r["width"] == width]'),
+    ('body == "narrow" and width == 128', "False"),
     ("if pair[0][field] != pair[1][field]:", "if False:"),
     ("None if None in times else", "1.0 if None in times else"),
     ('ORDER = ("R1", "R3", "R4", "R2")', 'ORDER = ("R2", "R1", "R4", "R3")'),
@@ -779,7 +840,7 @@ def failures():
     check("the meanings differ", len({meaning(x) for loops in LOOPS.values() for x in loops}), 74)
 
     # From files to the rule, by way of the table's text.
-    f1 = {"times": {"hourParts": 0.8}, "allocs": {"lessDays": 0.999}}
+    f1 = {"times": {"hourParts": 0.8}, "allocs": {"lessDays": 0.099}}
     files = six(f1=f1, f2={"times": {"hourParts": 1.2}})
     text = render(tabulate(files))
     rows = read_table(text)
@@ -790,7 +851,7 @@ def failures():
     row = [at[(256, "hourParts")][column] for column in HEADER]
     want = ["epyc7763", 256, "R1", "R1", "hour", "vector", 0.8, 0.8, 1.2, 0.0, "hourParts"]
     check("a row", row, want + ["f1.txt", "f2.txt", COMMIT])
-    check("under a byte a value in one run", at[(256, "lessDays")]["alloc"], 0.999)
+    check("under the limit in one run", at[(256, "lessDays")]["alloc"], 0.099)
     held = rule(rows)
     for want in (
         "  apart     hourParts: its two runs gave 0.800 and 1.200\n",
@@ -798,18 +859,28 @@ def failures():
     ):
         check(want, want in held or held, True)
 
+    # A second CPU at a width has its own pair, its own rows and its own default.
+    more = [("f7.txt", sample("xeon8573c", 512, 107)), ("f8.txt", sample("xeon8573c", 512, 108))]
+    got = rule(tabulate(files + more))
+    for want in ("epyc9v74 at 512 bits\n", "xeon8573c at 512 bits\n"):
+        check(f"two CPUs at one width: {want!r}", want in got or got, True)
+
     # A fallback is refused alike in every loop, and in a table that is given to the rule.
     every = {loop: 1.0 for loops in LOOPS.values() for loop in loops}
     got = refusal(six(f3={"allocs": every}))
-    check("every loop", [x for x in every if f" {x} 1.000 (f3.txt, 128 bits)" not in got], [])
+    check("every loop", [x for x in every if f" {x} 1.000" not in got], [])
+    check("one line a file", got.splitlines()[1].split(" copyParts")[0], "  f3.txt, 128 bits:")
     for loop in ("lessParts", "lessOneLong", "lessSeconds", "lessDays", "lessPartsScalar"):
         fell = [dict(r, alloc=1.0) if r is at[(256, loop)] else r for r in rows]
         got = refusal(render(fell), read_table)
         check(
             f"a table with a fallback of {loop}",
-            got.split("value: ")[1:],
-            [f"{loop} 1.000 (epyc7763, 256 bits)"],
+            got.split("value:")[1:],
+            [f"\n  epyc7763, 256 bits: {loop} 1.000"],
         )
+
+    got = refusal(render([r for r in rows if r["width"] != 512]), read_table)
+    check("a table without a width", got, "no reading at 512 bits")
 
     for name, (files, want) in REFUSED.items():
         got = refusal(files)

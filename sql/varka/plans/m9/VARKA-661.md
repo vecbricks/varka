@@ -209,7 +209,7 @@ has `-E`, so no command of a table needs a `\|` typed.
 | 15 | Four switches have one case an id and no `default` | `git grep -l 'case TIMESTAMP ->' -- sql/catalyst/src sql/core/src` | `VarkaConditionCompiler.java`, `VarkaTypes.java`, `VarkaFuzzTypes.java`, `VarkaLaneArrow.java` |
 | 16 | The fuzz descriptor takes a declined type's reason from the registry and throws for a type that is not declined | `grep -c 'throw new IllegalStateException(id + " is not declined in the registry");' sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaFuzzTypes.java` | `1`, in `declined(VarkaTypeId)` |
 | 17 | `VarkaTypesSuite` holds an entry's storage to the Arrow type of `ArrowUtils.toArrowType`, which for both classes is a 64-bit nanosecond timestamp | `grep -c 'new ArrowType.Timestamp(TimeUnit.NANOSECOND' $A/catalyst/types/ops/TimestampNanosTypeApiOps.scala` | `2`; the cache's struct of two vectors is another mapping, `toTimestampNanosStructField` under `losslessInternalTypes` |
-| 18 | A conformance cast test is cancelled, before it parses its target, where `casts.tsv` has no pair from the suite's type | `grep -c 'assumeTrue(pair.isPresent(), "casts.tsv has no cast from "' sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTypeConformance.java` | `1`, in `castTo`, above `DataType.fromDDL(target)` |
+| 18 | A conformance cast test is cancelled, before it parses its target, where `casts.tsv` has no pair from the suite's type | `grep -c '"casts.tsv has no cast from "' sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaTypeConformance.java` | `1`, in `castTo`, above `DataType.fromDDL(target)` |
 | 19 | Spark's own golden files set the flag themselves and ask under both ANSI settings | `grep -c '^--SET spark.sql.timestampNanosTypes.enabled=true$' $G/inputs/timestamp-ntz-nanos.sql`; `grep -c '^SET spark.sql.ansi.enabled=' $G/inputs/timestamp-ntz-nanos.sql` | `1`; `10` |
 | 20 | `timestampadd` with the `NANOSECOND` unit is rejected over a microsecond timestamp, so it cannot be the call the suite's control uses | `grep -A7 "^SELECT timestampadd(NANOSECOND, 1, TIMESTAMP_NTZ '2020-01-01 00:00:00')" $G/results/timestamp-ntz-nanos.sql.out \| grep -c 'INVALID_PARAMETER_VALUE.DATETIME_UNIT'` | `1` |
 | 21 | `time_bucket` with two arguments builds an origin of the timestamp's own type, which its type check requires | `grep -c 'TimeBucket(bucketSize, ts, defaultOrigin(tsType))' $E` | `1` |
@@ -2642,6 +2642,24 @@ change of the suite or of its calls.
 
 ### 5.4 Part D: the band of the precision
 
+*30 December 2026, corrected at the build.* The sheet below stays as planned. Where it differs from
+this list, the list holds:
+
+- **Step 2.** The edits go in as printed, then the changes that section 14, part D, names.
+- **Step 3.** A newly accepted cell gets its row in `[nanos]` of `census_curated.txt`, not in the
+  entry's `rows`, and `--check` fails until it does. The committed section says so.
+  It stands before the section on the census's milestones and not at the file's end, where master
+  has a new section too.
+- **Step 4.** `UPSTREAM.md` is the register. Its entries have the file's own six fields, and the
+  flag's test is now called "the flag and ANSI are the ones this suite sets, and a broken call is no
+  answer".
+- **Step 5.** The row's state is in `rows/661.md`, without pull request numbers. The row stays
+  **Started**: `unix_nanos` waits for its two answers.
+- **The first expectation** does not hold: edits 4 and 6 of `VARKA-660.md` 6.1 belong to
+  `unix_nanos`.
+- **The planted faults** are one for each new case, not two. The first of the two now fails other
+  cases than the table says, since the case it quotes was replaced.
+
 **B0, the premises.**
 
     grep -c 'if name not in CAST_ENTRY_MODES:' dev/varka_census.py       # 1: 0
@@ -3368,3 +3386,76 @@ Where the base differed from this plan:
 - The title is the plan's; the branch is `varka-661b-admission`, not `varka-661b-nanos-admission`.
 - The review found that a line missing from the table passed every check. `admission_errors` now
   reports it, and the suite compares its lines with the asked entries it reads from `census.tsv`.
+
+**Part C, 29 December 2026,** built on `varka-661c-census-admission`, on top of part B. The census
+admits the two types from `nanos_admission.tsv`: 60 entries over `ntz_ns` and 59 over `ltz_ns` (`a`
+and `b` of 4.5), each cell with its row, and four entries carry `Spark rejects`. No JVM ran.
+
+- **The totals**, on the base of 31 December 2026. 1002 to 1126 pairs: 60, 59 and the 5 of
+  `timestamp_nanos`. `ntz_ns` reads `0 / 65` and `ltz_ns` `0 / 64`; 818 are fused both times and no
+  fused claim moved. 196 to 197 entries are in scope. The entries fused for every admitted type go
+  from 144 to 91: 53 were `done` over every other type and now owe these two. The cast tables did
+  not move.
+- **`unix_nanos` is not in scope yet**, against 5.3's step 3. Its two answers are Spark's and need
+  the suite, so it keeps its exclusion, and `VARKA-660.md` 6.1's edits 4 and 6 were not applied.
+  What is owed: those two edits, the curated line of `VARKA-660.md` 6.3 after
+  `timestamp_nanos`'s, `--asked`, the suite with its regeneration variable (its call is in
+  `CALLS`), and the census. The entries in scope and each type's pairs then grow by one.
+- **The rows are a section of their own**, `[nanos]` of `census_curated.txt`, and not edits of 60
+  lines, against 5.3's step 6. The zone stack and master change some of the same lines, and an edit
+  of each conflicted with both. An entry's own line leaves the two types out of its need, its rows
+  and its note, and `owe_nanos` adds them to `census.tsv`. An admitted entry that no line of the
+  section names is an error. So a cell Spark newly accepts asks for its row by name. Part D's step 3 says to add that row to the entry's `rows`: it is
+  added to `[nanos]`.
+- **The rows name 699, not 662.** `VARKA-660.md` 4.5 still says 662 (section 11).
+- **Predictions.** 8: `a + 5` and `b + 5` hold, `E + 2` does not yet, and four entries are
+  rejected, not three, as part B found `timestampdiff`. 9: yes, every admitted entry is on a list of
+  `VARKA-660.md` 4.5. 5: no clause `Spark takes` is written.
+- **Two error classes.** Where the precisions differ in the class they raise, the reason names each
+  one and not the first alone.
+- **`row`'s doctests** hold the table's rules: a type typed by hand that Spark rejects, one it takes
+  that no line lists, its result type, a claim over a cell of one ANSI setting, a cast entry.
+- **`dev/varka_fanout.py`** leaves the two types out too when it decides whether an entry's line is
+  `done`. Since part A the group `ALL` holds them, so it wrote `done` for no such entry.
+- The planted faults of 5.3 were run, the deletion of `unix_nanos`'s line on `timestamp_nanos`'s
+  instead, and each failed. The first one now fails by name, since `months_between` is on no line of
+  `[nanos]`. The planted difference passed.
+
+**Part D, 30 December 2026,** built on `varka-661d-precision-band`, on top of part C. A fused claim
+of `timestampadd` over a nanosecond type, and the credit of a cast pair that reads its target's
+precision, now need a coverage row at each of the precisions 7, 8 and 9. The summary gains its four
+lines, `0 / 1` for each type and `0 / 6` for the cast pairs. No committed census, cast or docs table
+moved: no nanosecond cell is fused. No JVM ran.
+
+- **Edits 30 to 37 of `VARKA-660.md` 6.1** went in as printed and then changed in six ways.
+  1. `cast_bands` does not count a cast that can floor no value: to 7 or 8 from a column with no more
+     digits than that, or to the column's own type and precision, which the analyzer removes. The
+     table's `TIME` columns are both `TIME(6)`, so rows over them would have shown all three
+     precisions for a kernel that never floors. The review found the first half. Row 674 needs a
+     `TIME(9)` column.
+  2. `sql_code` reads a backslash escape and a raw string `R'...'`, which had ended at the wrong
+     quote. It does not read a `$$...$$` string or a comment inside a comment.
+  3. `precision_lines` takes the coverage table as an argument, so it has two cases of its own. It
+     had none.
+  4. Three cases of 6.6 could not fail on the fault they were for: the unit in a string or a comment
+     beside a call that already said `HOUR`, and a cast's target alone in a string. Each now holds
+     the whole call.
+  5. `row` has a third case, a claim in part with one precision, which must pass.
+  6. `cast_band_errors` is new. A cast pair that the compiler fuses whole, with a precision no row
+     shows, fails `--check`. `casts.tsv` records the probe alone and calls such a pair `all`, and
+     `dev/varka_fanout.py` accepts a cast unit by that file, so row 674 could have closed the pair.
+     The review found it.
+- **Each new case names its fault**, and each was planted once and seen to fail that case: 43 plants
+  over ten functions. The sheet's plant in the curated file gave its two lines of `--check`.
+- **`casts.tsv` and the docs' cast matrices do not read the band.** They count the forms the
+  compiler fuses, as their text says. Change 6 keeps a pair from reading `fused` there while a row
+  is missing.
+- **The upkeep commands** (`VARKA-660.md` facts 7, 22 and 23) print on this base what that plan
+  says, so `PRECISION` keeps its one entry.
+- **Predictions of `VARKA-660.md` section 8.** 1: no, 65 and 64 pairs for 69 and 68, four fewer
+  for each type: `unix_nanos` is not in scope yet, `unix_date` lists no timestamp, `known_not_null`
+  is out of the census and `try_eval` is not asked. 2: yes, by part A. 3: no, seven
+  lines are rejected and not five, by part B. 4: yes, one entry and six cast pairs. 7 is
+  not scored.
+- **Prediction 10 for part D:** no, over its bound of 450 counted lines, which the review's two fixes passed.
+- **What the row still lacks:** `unix_nanos`, as part C's paragraph says.

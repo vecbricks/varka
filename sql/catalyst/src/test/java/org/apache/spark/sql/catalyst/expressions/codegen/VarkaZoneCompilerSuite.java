@@ -23,6 +23,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.zone.ZoneRules;
@@ -55,6 +58,7 @@ import org.apache.spark.sql.catalyst.expressions.FromUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.Hour;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Minute;
+import org.apache.spark.sql.catalyst.expressions.MonthsBetween;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.NumericEvalContext$;
 import org.apache.spark.sql.catalyst.expressions.Second;
@@ -68,6 +72,7 @@ import org.apache.spark.sql.catalyst.expressions.TimestampDiff;
 import org.apache.spark.sql.catalyst.expressions.ToUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.TruncTimestamp;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaZoneCompiler.TwoLaneForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
@@ -94,6 +99,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
@@ -130,7 +136,8 @@ public final class VarkaZoneCompilerSuite {
       CollectionConverters.asScala(List.of(TS)).toSeq();
 
   private static final List<String> FIELDS = List.of(
-      "hour(ts)", "minute(ts)", "second(ts)", "CAST(ts AS DATE)");
+      "hour(ts)", "minute(ts)", "second(ts)", "CAST(ts AS DATE)", "CAST(ts AS TIME)",
+      "CAST(ts AS TIME(3))", "CAST(ts AS TIME(0))");
 
   private static final ColumnRef INSTANT = new ColumnRef(0, LaneType.LONG);
 
@@ -269,7 +276,7 @@ public final class VarkaZoneCompilerSuite {
   }
 
   @Test
-  @DisplayName("the family's switch covers the three fields and the cast, and the TIME family's "
+  @DisplayName("the family's switch covers the three fields and the casts, and the TIME family's "
       + "does not")
   void oneSwitch() {
     for (String sql : FIELDS) {
@@ -339,6 +346,48 @@ public final class VarkaZoneCompilerSuite {
           VarkaMatrixRuns.BASE, Set.of());
       assertEquals(ansi.outputs(), other.outputs(), mode.toString());
       assertEquals(ansi.longLiterals(), other.longLiterals(), mode.toString());
+    }
+  }
+
+  @Test
+  @DisplayName("the cast to TIMESTAMP_NTZ is the local time itself in every mode, and the cast to "
+      + "TIME one kernel")
+  void castsToTheLocalTime() {
+    var zone = Option.apply("America/Los_Angeles");
+    var time = compiled(List.of(new Cast(TS, new TimeType(3), zone, EvalMode.ANSI())),
+        VarkaMatrixRuns.BASE, Set.of());
+    for (var mode : List.of(EvalMode.ANSI(), EvalMode.LEGACY(), EvalMode.TRY())) {
+      var local = compiled(List.of(new Cast(TS, DataTypes.TimestampNTZType, zone, mode)),
+          VarkaMatrixRuns.BASE, Set.of());
+      assertEquals(List.of(new ToLocal(INSTANT, 0)), local.outputs(), mode.toString());
+      assertEquals(List.of(VarkaFamily.ZONE), local.families(), mode.toString());
+      assertEquals(List.of("America/Los_Angeles"), local.zones(), mode.toString());
+      var other = compiled(List.of(new Cast(TS, new TimeType(3), zone, mode)),
+          VarkaMatrixRuns.BASE, Set.of());
+      assertEquals(time.outputs(), other.outputs(), mode.toString());
+      assertEquals(time.longLiterals(), other.longLiterals(), mode.toString());
+    }
+    assertEquals(VarkaFamily.ZONE.offReason(),
+        reason("CAST(ts AS TIMESTAMP_NTZ)", Set.of(VarkaFamily.ZONE)));
+  }
+
+  @Test
+  @DisplayName("on a host of two long lanes a cast to a TIME below the microsecond declines by "
+      + "name in every zone, and the casts to TIME and to TIMESTAMP_NTZ do not")
+  void castsToTheLocalTimeAtTwoLanes() {
+    for (String zone : List.of("+01:00", "America/Los_Angeles")) {
+      for (boolean twoLanes : new boolean[] {true, false}) {
+        for (DataType to : List.of(new TimeType(0), new TimeType(3), new TimeType(5),
+            new TimeType(6), DataTypes.TimestampNTZType)) {
+          boolean cut = to instanceof TimeType t && t.precision() < 6;
+          Seq<NamedExpression> entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(
+              new Cast(TS, to, Option.apply(zone), EvalMode.ANSI()), "o"))).toSeq();
+          var declines = VarkaExpressionCompiler.declines(
+              entry, COLUMNS, VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(), twoLanes));
+          assertEquals(twoLanes && cut ? VarkaZoneCompiler.TWO_LANE_TIME_TRUNCATE_REASON : null,
+              declines.isEmpty() ? null : declines.get(0).reason(), zone + ", " + to);
+        }
+      }
     }
   }
 
@@ -598,12 +647,12 @@ public final class VarkaZoneCompilerSuite {
             "timestampadd by NANOSECOND, not a unit of a microsecond timestamp"),
         new Case(added("DAY", L, "Nowhere/Land"), false,
             VarkaZoneCompiler.unresolvedReason("Nowhere/Land")),
-        new Case(plus(DT, zone), true, VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON),
+        new Case(plus(DT, zone), true, VarkaZoneCompiler.twoLaneReason(TwoLaneForm.KEPT)),
         new Case(plus(DT, "+01:00"), true, null),
-        new Case(added("DAY", L, zone), true, VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON),
+        new Case(added("DAY", L, zone), true, VarkaZoneCompiler.twoLaneReason(TwoLaneForm.KEPT)),
         new Case(added("HOUR", L, zone), true, null),
         new Case(plus(dayTime(24 * HOUR), zone), true,
-            VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON),
+            VarkaZoneCompiler.twoLaneReason(TwoLaneForm.KEPT)),
         new Case(plus(dayTime(23 * HOUR), zone), true, null),
         new Case(plus(dayTime(24 * HOUR), "UTC"), true, null),
         new Case(plus(dayTime(24 * HOUR), "+01:00"), true, null))) {
@@ -825,9 +874,9 @@ public final class VarkaZoneCompilerSuite {
         new Case(plusMonths(TS, new UnaryMinus(YM, true), zone), Set.of(VarkaFamily.INTERVAL),
             false, VarkaFamily.INTERVAL.offReason()),
         new Case(plusMonths(TS, YM, zone), none, true,
-            VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON),
+            VarkaZoneCompiler.twoLaneReason(TwoLaneForm.KEPT)),
         new Case(added("MONTH", L, zone), none, true,
-            VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON),
+            VarkaZoneCompiler.twoLaneReason(TwoLaneForm.KEPT)),
         new Case(plusMonths(TS, YM, "+01:00"), none, true, null)));
     // A DATE is cast to its midnight in the zone, which the sum is over.
     Map.of(zone, deep, "+01:00", deep, "UTC", "").forEach((id, reason) -> {
@@ -1362,6 +1411,80 @@ public final class VarkaZoneCompilerSuite {
     assertNull(declineAtWidth(256, date, COLUMNS, admission));
   }
 
+  /** The run's options at the default size, under the zone form that reads local times too. */
+  private static VarkaEmitOptions ladder() {
+    return ofDefaultSize().withZoneForm(VarkaEmitOptions.ZoneForm.LADDER);
+  }
+
+  private static Expression monthsBetween(boolean roundOff, String zone) {
+    return new MonthsBetween(TS, TS2, Literal.create(roundOff, DataTypes.BooleanType),
+        Option.apply(zone));
+  }
+
+  @Test
+  @DisplayName("months_between is within the chain cap of three lanes only with no rounding and "
+      + "under UTC, declines past it at every width, and fuses under a cap of 32")
+  void monthsBetweenAndTheChainCap() {
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, TS2)).toSeq();
+    var admission = new VarkaAdmission(Set.of(), false);
+    var heights = new LinkedHashMap<String, List<Integer>>();
+    for (String zone : List.of("UTC", "+01:00", "America/Los_Angeles")) {
+      var of = new ArrayList<Integer>();
+      for (boolean roundOff : new boolean[] {false, true}) {
+        Expression e = monthsBetween(roundOff, zone);
+        Seq<NamedExpression> entry =
+            CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "o"))).toSeq();
+        var fused = VarkaExpressionCompiler.compilePartial(entry, columns,
+            ladder().withMaxChainDepth(32), admission).orElseThrow().fused();
+        assertEquals(List.of(VarkaFamily.ZONE), fused.families(), e.toString());
+        int height = height(fused.outputs().getFirst());
+        of.add(height);
+        for (int bits : new int[] {128, 256, 512}) {
+          var declines = VarkaExpressionCompiler.declines(entry, columns, ladder()
+              .withMaxChainDepth(VarkaEmitOptions.DEFAULTS.maxChainDepth())
+              .withChainCapLongBits(bits), admission);
+          assertEquals(height <= 16 ? null : "exceeds the emitter's fused budget",
+              declines.isEmpty() ? null : declines.get(0).reason(), e + " at " + bits);
+        }
+      }
+      heights.put(zone, of);
+    }
+    assertEquals(Map.of("UTC", List.of(15, 21), "+01:00", List.of(17, 23),
+        "America/Los_Angeles", List.of(19, 25)), heights);
+  }
+
+  @Test
+  @DisplayName("months_between declines by name for a roundOff that is a column or null and for an "
+      + "unknown zone, and on a host of two long lanes where the answer is rounded, the offset "
+      + "changes or conversions fall back")
+  void monthsBetweenDeclinesByName() {
+    Attribute b = VarkaSqlResolve.column("b", DataTypes.BooleanType);
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, TS2, b)).toSeq();
+    var los = "America/Los_Angeles";
+    record Case(Expression e, boolean twoLanes, int level, String reason) {}
+    int fast = VarkaEmitOptions.AVX512_LEVEL;
+    for (Case c : List.of(
+        new Case(new MonthsBetween(TS, TS2, b, Option.apply(los)), false, fast,
+            VarkaZoneCompiler.ROUND_OFF_REASON),
+        new Case(new MonthsBetween(TS, TS2, Literal.create(null, DataTypes.BooleanType),
+            Option.apply(los)), false, fast, VarkaZoneCompiler.ROUND_OFF_REASON),
+        new Case(monthsBetween(true, "Nowhere/Land"), false, fast,
+            VarkaZoneCompiler.unresolvedReason("Nowhere/Land")),
+        new Case(monthsBetween(false, los), true, fast,
+            VarkaZoneCompiler.twoLaneReason(TwoLaneForm.GAP_END)),
+        new Case(monthsBetween(false, "UTC"), true, fast, null),
+        new Case(monthsBetween(false, "UTC"), true, 2, VarkaZoneCompiler.TWO_LANE_MONTHS_REASON),
+        new Case(monthsBetween(true, "UTC"), true, fast, VarkaZoneCompiler.TWO_LANE_MONTHS_REASON),
+        new Case(monthsBetween(true, los), false, 2, null))) {
+      Seq<NamedExpression> entry =
+          CollectionConverters.asScala(List.of(VarkaSqlResolve.named(c.e(), "o"))).toSeq();
+      var declines = VarkaExpressionCompiler.declines(entry, columns,
+          ladder().withMaxChainDepth(32).withUseAVX(c.level()),
+          new VarkaAdmission(Set.of(), c.twoLanes()));
+      assertEquals(c.reason(), declines.isEmpty() ? null : declines.get(0).reason(), c.toString());
+    }
+  }
+
   @Test
   @DisplayName("a unit that is a column, null or no unit declines by name and leaves nothing "
       + "behind, and so does a unit past a second on a host of two long lanes where the offset "
@@ -1382,8 +1505,10 @@ public final class VarkaZoneCompilerSuite {
             VarkaZoneCompiler.unresolvedReason("Nowhere/Land")),
         new Case(cut(unit("SECOND"), zone), true, null)));
     for (String name : List.of("MINUTE", "DAY", "WEEK", "MONTH")) {
+      // A week or a month is cut to a local date, whose midnight is resolved first.
+      boolean date = name.equals("WEEK") || name.equals("MONTH");
       cases.add(new Case(cut(unit(name), zone), true,
-          VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON));
+          VarkaZoneCompiler.twoLaneReason(date ? TwoLaneForm.GAP_END : TwoLaneForm.KEPT)));
       cases.add(new Case(cut(unit(name), "+01:00"), true, null));
     }
     for (Case c : cases) {
@@ -1493,7 +1618,80 @@ public final class VarkaZoneCompilerSuite {
     assertTrue(toInstant("+01:00", INSTANT, Resolve.GAP_END, sink).isPresent());
     assertSame(INSTANT, toInstant("UTC", INSTANT, Resolve.GAP_END, sink).orElseThrow());
     assertEquals(Optional.empty(), toInstant("PST", INSTANT, Resolve.GAP_END, sink));
-    assertEquals(VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON, sink.take().orElseThrow().reason());
+    assertEquals(VarkaZoneCompiler.twoLaneReason(TwoLaneForm.GAP_END),
+        sink.take().orElseThrow().reason());
+  }
+
+  @Test
+  @DisplayName("the conversions the compiler refuses at two long lanes are the record's")
+  void theRecordOfTwoLanes() throws IOException {
+    String home = System.getProperty("spark.test.home", System.getenv("SPARK_HOME"));
+    assertTrue(home != null, "spark.test.home or SPARK_HOME is not set.");
+    List<String[]> lines = Files.readAllLines(Path.of(home, "sql", "varka", "plans", "m9",
+        "results", "VARKA-689-two-lanes.txt")).stream()
+        .filter(l -> !l.startsWith("#")).map(l -> l.split("\t")).toList();
+    assertEquals(Arrays.stream(TwoLaneForm.values()).map(Enum::name).toList(),
+        lines.stream().map(l -> l[0]).toList());
+    for (String[] line : lines) {
+      boolean refused = VarkaZoneCompiler.TWO_LANE_REFUSED.contains(TwoLaneForm.valueOf(line[0]));
+      assertEquals(refused ? "refused" : "kept", line[1], line[0]);
+    }
+  }
+
+  @Test
+  @DisplayName("at two long lanes a conversion declines exactly where the record refuses it, by "
+      + "its own reason, and UTC is never refused")
+  void whatTwoLanesRefuse() {
+    var day = VarkaSqlResolve.column("d", DataTypes.DateType);
+    Seq<Attribute> columns = CollectionConverters.asScala(List.of(TS, NTZ, day)).toSeq();
+    var ansi = EvalMode.ANSI();
+    record Case(Expression entry, List<TwoLaneForm> forms) {}
+    for (String zone : List.of("America/Los_Angeles", "+01:00", "UTC")) {
+      Option<String> id = Option.apply(zone);
+      // The conversions of each in the order they are built.
+      for (Case c : List.of(
+          new Case(new Hour(TS, id), List.of(TwoLaneForm.TO_LOCAL)),
+          new Case(new Cast(TS, DataTypes.DateType, id, ansi), List.of(TwoLaneForm.TO_LOCAL)),
+          new Case(new Cast(NTZ, DataTypes.TimestampType, id, ansi),
+              List.of(TwoLaneForm.EARLIER)),
+          new Case(new Cast(day, DataTypes.TimestampType, id, ansi),
+              List.of(TwoLaneForm.GAP_END)),
+          new Case(plus(dayTime(24 * HOUR), zone),
+              List.of(TwoLaneForm.TO_LOCAL, TwoLaneForm.KEPT)))) {
+        List<TwoLaneForm> forms = switch (zone) {
+          case "UTC" -> List.of();
+          // A day added there is a plain sum, which converts nothing.
+          case "+01:00" -> c.forms().contains(TwoLaneForm.KEPT)
+              ? List.of() : List.of(TwoLaneForm.FIXED);
+          default -> c.forms();
+        };
+        String refused = forms.stream().filter(VarkaZoneCompiler.TWO_LANE_REFUSED::contains)
+            .findFirst().map(VarkaZoneCompiler::twoLaneReason).orElse(null);
+        Seq<NamedExpression> entries = CollectionConverters.asScala(
+            List.of(VarkaSqlResolve.named(c.entry(), "o"))).toSeq();
+        for (boolean twoLanes : new boolean[] {true, false}) {
+          var declines = VarkaExpressionCompiler.declines(entries, columns, VarkaMatrixRuns.BASE,
+              new VarkaAdmission(Set.of(), twoLanes));
+          assertEquals(twoLanes ? refused : null,
+              declines.isEmpty() ? null : declines.get(0).reason(), zone + ", " + c.entry());
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("each conversion's reason at two long lanes names it and the host")
+  void twoLaneReasons() {
+    var reasons = new HashSet<String>();
+    for (TwoLaneForm form : TwoLaneForm.values()) {
+      String reason = VarkaZoneCompiler.twoLaneReason(form);
+      assertTrue(reasons.add(reason), reason);
+      assertTrue(reason.endsWith(", on an x86 host whose 64-bit species have two lanes or fewer: "
+          + "refused there, since its kernel was not measured faster than the row engine "
+          + "(VARKA-689)"), reason);
+    }
+    assertTrue(VarkaZoneCompiler.twoLaneReason(TwoLaneForm.GAP_END)
+        .startsWith("a local time resolved to an instant by the gap's end, on"));
   }
 
   /** The kernel of {@code entry} over {@link #NTZ} with {@code off} switched off, if it fuses. */
@@ -1575,7 +1773,8 @@ public final class VarkaZoneCompilerSuite {
           VarkaExpressionCompiler.declines(entries, columns, VarkaMatrixRuns.BASE, admission);
       assertEquals(utc, declines.isEmpty());
       if (!utc) {
-        assertEquals(VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON, declines.get(0).reason());
+        assertEquals(VarkaZoneCompiler.twoLaneReason(TwoLaneForm.GAP_END),
+            declines.get(0).reason());
       }
     }
   }
@@ -1676,6 +1875,24 @@ public final class VarkaZoneCompilerSuite {
     var nanos = new ConvertTimezone(zoneId("UTC"), zoneId("UTC"),
         VarkaSqlResolve.column("n", new TimestampNTZNanosType(9)));
     assertNull(VarkaZoneCompiler.arm(nanos, new VarkaSlotTable(), new VarkaSlotTable(), sink()));
+  }
+
+  @Test
+  @DisplayName("convert_timezone of a TIMESTAMP is that of its local time in the session's zone")
+  void convertOfAnInstant() {
+    var kernel = compiled(List.of(VarkaSqlResolve.parse(
+        "convert_timezone('Asia/Kathmandu', 'Europe/Amsterdam', ts)", COLUMNS)),
+        VarkaMatrixRuns.BASE, Set.of());
+    assertEquals(List.of(new ToLocal(
+        new ToInstant(new ToLocal(INSTANT, 0), 1, Resolve.EARLIER), 2)), kernel.outputs());
+    assertEquals(List.of("America/Los_Angeles", "Asia/Kathmandu", "Europe/Amsterdam"),
+        kernel.zones());
+    // With no source zone the session's is read twice, by the cast and as the source.
+    var fromSession = compiled(List.of(VarkaSqlResolve.parse(
+        "convert_timezone('Europe/Amsterdam', ts)", COLUMNS)), VarkaMatrixRuns.BASE, Set.of());
+    assertEquals(List.of(new ToLocal(
+        new ToInstant(new ToLocal(INSTANT, 0), 0, Resolve.EARLIER), 1)), fromSession.outputs());
+    assertEquals(List.of("America/Los_Angeles", "Europe/Amsterdam"), fromSession.zones());
   }
 
   @Test
@@ -1859,10 +2076,147 @@ public final class VarkaZoneCompilerSuite {
         }
       }
     }
-    var months = new TimeBucket(new Literal(1, YearMonthIntervalType.apply()), TS,
-        new Literal(0L, DataTypes.TimestampType), Option.apply("UTC"));
-    assertEquals(VarkaZonedDeclines.notYet("time_bucket of a TIMESTAMP by a year-month width", 668),
-        convertDecline(months, COLUMNS));
+  }
+
+  /**
+   * The run's options at the defaults of sharing, budget and chain cap for a long vector of {@code
+   * bits}, under the zone form that reads local times too. A month's tree is past the cap at 128.
+   */
+  private static VarkaEmitOptions deepLadder(int bits) {
+    return ofDefaultSize().withMaxChainDepth(VarkaEmitOptions.DEFAULTS.maxChainDepth())
+        .withChainCapLongBits(bits).withZoneForm(VarkaEmitOptions.ZoneForm.LADDER);
+  }
+
+  private static String declineOf(Expression e, VarkaEmitOptions options) {
+    Seq<NamedExpression> entry =
+        CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "o"))).toSeq();
+    var declines = VarkaExpressionCompiler.declines(
+        entry, COLUMNS, options, new VarkaAdmission(Set.of(), false));
+    return declines.isEmpty() ? null : declines.get(0).reason();
+  }
+
+  private static Optional<CompiledVarkaProjection> ofMonths(
+      Attribute column, Expression entry, Set<VarkaFamily> off) {
+    Seq<NamedExpression> entries =
+        CollectionConverters.asScala(List.of(VarkaSqlResolve.named(entry, "o"))).toSeq();
+    return VarkaExpressionCompiler.compilePartial(entries,
+        CollectionConverters.asScala(List.of(column)).toSeq(), deepLadder(256),
+        new VarkaAdmission(off, false)).map(PartialVarkaProjection::fused);
+  }
+
+  private static TimeBucket monthBucket(Integer months, Attribute ts, Long origin, String zone) {
+    return new TimeBucket(new Literal(months, YearMonthIntervalType.apply()), ts,
+        new Literal(origin, ts.dataType()), Option.apply(zone));
+  }
+
+  @Test
+  @DisplayName("time_bucket of a TIMESTAMP by months is the TIMESTAMP_NTZ kernel at UTC, and that "
+      + "kernel between the two conversions under another offset that never changes")
+  void bucketsOfMonthsUnderOneOffset() {
+    for (int months : new int[] {1, 3, 12}) {
+      for (long origin : new long[] {0, 8 * HOUR}) {
+        String context = months + " from " + origin;
+        var ntz = ofMonths(NTZ, monthBucket(months, NTZ, origin, "UTC"), Set.of()).orElseThrow();
+        var utc = ofMonths(TS, monthBucket(months, TS, origin, "UTC"), Set.of()).orElseThrow();
+        assertEquals(ntz.outputs(), utc.outputs(), context);
+        assertEquals(ntz.longLiterals(), utc.longLiterals(), context);
+        assertEquals(ntz.literals(), utc.literals(), context);
+        assertEquals(List.of(VarkaFamily.ZONE), utc.families(), context);
+        // An origin at 08:00 of UTC is at 09:00 of the clock.
+        var hour = ofMonths(TS, monthBucket(months, TS, origin - HOUR, "+01:00"), Set.of())
+            .orElseThrow();
+        assertEquals(ntz.literals(), hour.literals(), context);
+        assertTrue(hour.longLiterals().containsAll(List.of(HOUR, -HOUR)), context);
+        assertEquals(List.of(), hour.zones(), context);
+      }
+    }
+    assertEquals(Optional.empty(),
+        ofMonths(TS, monthBucket(1, TS, 0L, "UTC"), Set.of(VarkaFamily.ZONE)));
+  }
+
+  @Test
+  @DisplayName("time_bucket by months where the offset changes is the later of two starts that is "
+      + "not past the timestamp, both the origin moved on the clock and by its offset an instant")
+  void bucketsOfMonths() {
+    var zone = "America/Los_Angeles";
+    long behind = -8 * HOUR;
+    for (int months : new int[] {1, 3}) {
+      for (long origin : new long[] {8 * HOUR, SECOND_HALF_PAST_ONE}) {
+        String context = months + " from " + origin;
+        var kernel = ofMonths(TS, monthBucket(months, TS, origin, zone), Set.of()).orElseThrow();
+        var longs = kernel.longLiterals();
+        var root = (IfElse) kernel.outputs().getFirst();
+        var start = (ToInstantKept) root.thenNode();
+        var previous = (ToInstantKept) root.elseNode();
+        assertEquals(new Compare(CompareOp.LE, start, INSTANT), root.cond(), context);
+        var moved = new ArrayList<AddMonths>();
+        for (ToInstantKept s : List.of(start, previous)) {
+          assertEquals(slot(longs.indexOf(behind)), s.kept(), context);
+          assertNull(VarkaOperandRange.unsupported(s.local()), context);
+          VarkaVectorIR midnight = s.local();
+          long ofDay = Math.floorMod(origin + behind, MICROS_PER_DAY);
+          if (ofDay != 0) {
+            assertEquals(slot(longs.indexOf(ofDay)), ((IntArith) midnight).right(), context);
+            midnight = ((IntArith) midnight).left();
+          }
+          assertEquals(slot(longs.indexOf(MICROS_PER_DAY)), ((IntArith) midnight).right(), context);
+          moved.add((AddMonths) ((WidenLane) ((IntArith) midnight).left()).child());
+        }
+        // Both starts are the origin's own day moved, so that no end of a month is kept twice.
+        assertEquals(moved.get(0).days(), moved.get(1).days(), context);
+        int day = ((LiteralSlot) moved.get(0).days()).index();
+        assertEquals((int) Math.floorDiv(origin + behind, MICROS_PER_DAY),
+            kernel.literals().get(day), context);
+        assertEquals(List.of(zone), kernel.zones(), context);
+        assertEquals(List.of(VarkaFamily.ZONE), kernel.families(), context);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("time_bucket by months of a TIMESTAMP column is within the chain cap at 256 bits in "
+      + "every kind of zone, and at two lanes by one month at UTC alone")
+  void bucketsOfMonthsAndTheChainCap() {
+    for (String zone : List.of("UTC", "America/Los_Angeles")) {
+      for (int months : new int[] {1, 3}) {
+        var bucket = monthBucket(months, TS, zone.equals("UTC") ? 0 : 8 * HOUR, zone);
+        assertNull(declineOf(bucket, deepLadder(256)), bucket.toString());
+        assertEquals(zone.equals("UTC") && months == 1
+            ? null : "exceeds the emitter's fused budget",
+            declineOf(bucket, deepLadder(128)), bucket.toString());
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("time_bucket by months declines by name for a null width or origin, a width or an "
+      + "origin past the calendar's range, no zone and an unknown one, and for two long lanes")
+  void bucketsOfMonthsDeclineByName() {
+    var zone = "America/Los_Angeles";
+    record Case(TimeBucket bucket, boolean twoLanes, String reason) {}
+    for (Case c : List.of(
+        new Case(monthBucket(null, TS, 0L, zone), false,
+            VarkaChronoCompiler.NULL_MONTH_BUCKET_REASON),
+        new Case(monthBucket(1, TS, null, zone), false,
+            VarkaChronoCompiler.NULL_MONTH_BUCKET_REASON),
+        new Case(monthBucket(VarkaChrono.MONTH_ARITH_MAX_MONTHS, TS, 0L, zone), false, null),
+        new Case(monthBucket(VarkaChrono.MONTH_ARITH_MAX_MONTHS + 1, TS, 0L, zone), false,
+            "time_bucket by a year-month width past the month arithmetic's range"),
+        new Case(monthBucket(1, TS, 1L << 60, zone), false,
+            VarkaChronoCompiler.FAR_MONTH_ORIGIN_REASON),
+        new Case(monthBucket(1, TS, Long.MIN_VALUE, zone), false,
+            VarkaChronoCompiler.FAR_MONTH_ORIGIN_REASON),
+        new Case(monthBucket(1, TS, 0L, null), false, VarkaZoneCompiler.NO_ZONE_REASON),
+        new Case(monthBucket(1, TS, 0L, "Nowhere/Land"), false,
+            VarkaZoneCompiler.unresolvedReason("Nowhere/Land")),
+        new Case(monthBucket(1, TS, 0L, zone), true,
+            VarkaZoneCompiler.twoLaneReason(TwoLaneForm.KEPT)))) {
+      Seq<NamedExpression> entry =
+          CollectionConverters.asScala(List.of(VarkaSqlResolve.named(c.bucket(), "o"))).toSeq();
+      var declines = VarkaExpressionCompiler.declines(
+          entry, COLUMNS, deepLadder(256), new VarkaAdmission(Set.of(), c.twoLanes()));
+      assertEquals(c.reason(), declines.isEmpty() ? null : declines.get(0).reason(), c.toString());
+    }
   }
 
   /** The second 01:30 of 7 November 2021 in Los Angeles, in microseconds. */
@@ -1975,7 +2329,7 @@ public final class VarkaZoneCompilerSuite {
         new Case(bucket(MICROS_PER_DAY, TS, 0, "Nowhere/Land"), false,
             VarkaZoneCompiler.unresolvedReason("Nowhere/Land")),
         new Case(bucket(MICROS_PER_DAY, TS, 0, zone), true,
-            VarkaZoneCompiler.TWO_LANE_LOCAL_RULE_REASON),
+            VarkaZoneCompiler.twoLaneReason(TwoLaneForm.KEPT)),
         new Case(bucket(MICROS_PER_DAY, TS, 0, "+01:00"), true, null))) {
       Seq<NamedExpression> entry =
           CollectionConverters.asScala(List.of(VarkaSqlResolve.named(c.bucket(), "o"))).toSeq();

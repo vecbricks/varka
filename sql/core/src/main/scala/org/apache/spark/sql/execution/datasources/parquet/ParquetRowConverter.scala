@@ -35,7 +35,7 @@ import org.apache.spark.SparkException
 import org.apache.spark.internal.Logging
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.expressions._
-import org.apache.spark.sql.catalyst.types.{PhysicalByteType, PhysicalShortType}
+import org.apache.spark.sql.catalyst.types.{DataTypeUtils, PhysicalByteType, PhysicalShortType}
 import org.apache.spark.sql.catalyst.util.{ArrayBasedMapData, CaseInsensitiveMap, DateTimeUtils, GenericArrayData, ResolveDefaultColumns, STUtils}
 import org.apache.spark.sql.catalyst.util.RebaseDateTime.RebaseSpec
 import org.apache.spark.sql.catalyst.util.ResolveDefaultColumns._
@@ -791,12 +791,7 @@ private[parquet] class ParquetRowConverter(
     private[this] val currentArray = ArrayBuffer.empty[Any]
 
     private[this] val elementConverter: Converter = {
-      ParquetSchemaConverter.checkConversionRequirement(
-        parquetSchema.getFieldCount == 1 &&
-          parquetSchema.getType(0).isRepetition(Type.Repetition.REPEATED),
-        s"Invalid list type $parquetSchema")
-
-      val repeatedType = parquetSchema.getType(0)
+      val repeatedType = schemaConverter.listRepeatedType(parquetSchema)
       val elementType = catalystSchema.elementType
 
       // At this stage, we need to figure out if the repeated field maps to the element type or is
@@ -843,11 +838,7 @@ private[parquet] class ParquetRowConverter(
       val isLegacy = schemaConverter.isElementType(repeatedType, parquetSchema.getName)
       // Parquet groups convert to StructType, so normalize every SqlObjectType, including one
       // nested in another, to StructType for layout detection against the guessed element type.
-      def toStructLayout(dt: DataType): DataType = dt.transformRecursively {
-        case SqlObjectType(fields) =>
-          StructType(fields.map(f => f.copy(dataType = toStructLayout(f.dataType))))
-      }
-      val normalizedElementType = toStructLayout(elementType)
+      val normalizedElementType = DataTypeUtils.objectsAsStructs(elementType)
 
       if (DataType.equalsIgnoreCompatibleNullability(guessedElementType, normalizedElementType) ||
           isLegacy) {
@@ -900,7 +891,7 @@ private[parquet] class ParquetRowConverter(
     private[this] val currentValues = ArrayBuffer.empty[Any]
 
     private[this] val keyValueConverter = {
-      val repeatedType = parquetType.getType(0).asGroupType()
+      val repeatedType = schemaConverter.mapEntryType(parquetType)
       new KeyValueConverter(
         repeatedType.getType(0),
         repeatedType.getType(1),

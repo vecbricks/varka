@@ -31,6 +31,13 @@ because C2 stops inlining at 18,000 nodes. They are retaken from fixed loops. Th
 of them, and section 5 says of each part whether it waits for the new ones. Sixteen parts of twenty
 do not.
 
+*1 January 2027:* the readings are in (`VARKA-662-PARTS.md` 11). Spark's parts are the default of
+every class, so `AUTO` stays `PARTS` at every width. Part r is dropped: the `r2` line is empty. Part
+s has the comparison, the choice, the clock fields, the truncation and the chain at 128 bits, and
+the microseconds alone at 512; of the clock fields, the win is the second's alone (the caveats
+there). The narrow choice is a tie, so 5.5's follow-up falls. Parts k and l have no default to win;
+the rule's order is R3, then R4, and the times favour R4.
+
 ## 2. The admission check, done
 
 Read in this checkout. Nothing was run on a JVM; what only a JVM can say is in 2.5.
@@ -479,6 +486,36 @@ The coverage rows and the census claims of every part merged by then: at least t
 **Tests:** the two suites; question 1 of 2.5 first. **Done when** both suites are green in Build,
 and the check fails on a planted claim.
 
+**Built on 1 January 2027** on two stacked branches, `varka-699c-nanos-coverage` and
+`varka-699c-nanos-conformance`, over every part merged by then. No Java ran. It differs from the
+plan above in these places:
+
+- The columns are `n7` to `n9`, `n9b`, `z7` to `z9`, `z9b` and `t9`: one for each precision, and a
+  second of nine digits for a comparison. An entry has one row for each type over nine digits, and
+  one for each precision where the kernel cuts the second word by the type's digits.
+- The values are every first word of the microsecond suite with each of the second words 0, 1 and
+  999: 33 and 39 values, not 52.
+- The contract gives a kernel the words that its plan reads, and Spark the value they make. Its own
+  cast is the one to 7 digits, since `casts.tsv` has no cast to the same precision.
+- The sums with an interval raise over the ends of the long range, so the overflow check has two
+  forms: a day added, and a microsecond subtracted.
+- The casts from `DATE`, `TIME` and the microsecond timestamps give two words too. The contract
+  holds both, in the suites of those types (row 674).
+- Two planted faults: the second words compared wrong, and a claim of a form that declines: of
+  `nullif` until part e, which fuses it, and then of `DATE`'s cast to `DOUBLE`.
+- `unix_nanos` is row 675's and is not claimed. `timestamp_nanos` of a `DECIMAL` is not fused: Spark
+  floors the fraction and takes counts a thousand times past a `BIGINT`'s, so the kernel is a floor
+  division of the decimal's two words.
+- Under `validityByWidth=false` and `lanesOverride=16` a kernel that reads the second word declines,
+  and `sql/varka/matrix/skips.tsv` lists those rows. Under `checkIntOverflow=false` it lists the two
+  suites' overflow check, as the microsecond suites'. The list was derived from the code, and no
+  matrix has confirmed it.
+
+The claims need `coverage.json` with the new rows, so they are applied in the commit that regenerates
+it. Until then these suites fail, and the branches do not merge before it: the two new suites and
+`VarkaConformancePlantSuite`, which read the census; `VarkaFamilySwitchSuite`, `VarkaCoverageSuite`
+and `VarkaSparkFuzzSuite`, which read `coverage.json`.
+
 ### 5.4 Part d: the comparisons
 
 **Branch:** `varka-699d-compare` from master after 699a merged.
@@ -497,6 +534,27 @@ equalities, `between` as Spark rewrites it. A literal is Spark's own at its prec
 first word. **Done when** the nine entries and `equal_null` fuse at four lanes and more, and a
 filter at two lanes on x86 is refused by the existing reason.
 
+**Built on 31 December 2026** on `varka-699d-compare`, over parts a, a2, b and n. It differs from
+the plan above in these places:
+
+- An `IN` takes 8 distinct values, not 16. A leaf is three nodes, an `and` of two equalities, as a
+  wide decimal's is, so 16 values are 63 nodes of condition before any other, against the kernel's
+  cap of 64 fused nodes. The cap is the wide decimal's own, `MAX_WIDE_IN`, and the tests take 1, 8
+  and 9 values.
+- An `IN` with a null element declines, as over every other type, and the row path gives its
+  answer.
+- The kernel suite compares 24 values, eight first words with three second ones, in all 576
+  ordered pairs. They hold both ends of a long, both sides of the epoch and the second word's ends.
+- No coverage row and no census cell is claimed: part c adds them for the types.
+- vechrono's `NanosFormsBenchmark` compares by the same expression (`lessParts`), so the shape is
+  taken from it. Its form without masks is part m's.
+- `VarkaNanosAllocationSuite` is 3.7's allocation test. It runs at the host's own width, so a
+  runner with AVX-512 is what reads 512 bits. It emits at the level that a session on the host
+  resolves, and holds the kernels that divide (`timestamp_nanos`, a sum with a count of nanoseconds,
+  a timestamp made of a `TIME`), `unix_nanos` and the choices to the same byte a row.
+- The two filters of `VarkaTimestampNanosBaselineBenchmark` are now listed as fused; the timing of
+  them is owed.
+
 ### 5.5 Part e: the choices
 
 **Branch:** `varka-699e-choice` from master after 699b and 699d merged.
@@ -513,6 +571,33 @@ which our second word cannot (2.3), so if 662e finds the narrow form faster by t
 choice in a long kernel is a follow-up and not this row's. **Done when** the choices fuse, and the
 allocation test holds.
 
+**Built on 1 January 2027** on `varka-699e-nanos-choices`, over part c. No Java ran. What differs
+from the plan above, or adds to it:
+
+- `greatest(a, b)` keeps `a` where `a >= b` or `b` is null, and takes `b` otherwise, so an unknown
+  comparison, `a` being null, gives `b`. The null test of a computed operand is whether its first
+  word's comparison with itself is known, and there is none where an operand cannot be null.
+- Several operands are picked from in pairs, not one after another. A pick is five nodes deep and a
+  tree with a `SMALLINT` lane may be 16 deep, so four operands fuse and five decline.
+- A consumer of the first word alone, such as the cast to `DATE`, takes the microsecond type's own
+  `greatest` of the first words and reads no second word.
+- A condition of any lane is brought to the long lane, a floating one through `CrossLane`. A
+  condition is compiled once for the two words, by the memo that the decimals' choices have, which
+  now keeps nothing outside an open call or under a probe.
+- The triples are of 12 values and a null, and three widths. The coverage table has each of the six
+  forms at each precision, for each type: 36 rows, and 72 lines of `skips.tsv` for
+  `validityByWidth=false` and `lanesOverride=16`, derived from the code as part c's, with two more
+  for each of two query tests, in which nothing fuses there.
+- The harness's ANSI form writes each nanosecond row in the arm of a `CASE` too, beside the column
+  of its precision. The deepest second word, of `timestampadd(NANOSECOND, i, n7)`, is 15 levels
+  there, one under the depth that a tree with a `SMALLINT` lane may have.
+- vechrono has the form in its benchmarks alone (`NanosFormsState.choose`), not in its API. It was
+  followed and not copied there.
+
+The claims are `if`, `nullif`, `nvl2`, `when`, `greatest` and `least` for the two types, which wait
+for the regenerated `coverage.json` as part c's do. With part c's they make 62 of 65 pairs of
+`ntz_ns` and 61 of 64 of `ltz_ns`, by a simulated `coverage.json`.
+
 ### 5.6 Part f: the hashes
 
 **Branch:** `varka-699f-hash` from master after 699a merged.
@@ -522,6 +607,15 @@ then `n` widened to an int, which is what `hash(l, s)` gives. **Tests:** both ha
 over the values, alone, twice and between other children, with nulls. The kernel's shape equals that
 of the same hash over a bigint and a smallint column. **Planted fault:** the words swapped. **Done
 when** both fuse and prediction 1 is scored.
+
+**Built on 31 December 2026** on `varka-699f-hash`, over parts d and g, whose suites it extends. It
+is as planned but for the second word's width: a column's is loaded at the int width at once, not
+widened to a long and cut back, since only then is the tree that of `hash(l, s)`.
+
+**Prediction 1** is a test: `VarkaNanosCompilerSuite` compares the outputs and literals of the two
+compilations, for both hashes, and the bytes the emitter writes for each. CI's first run scores it.
+
+vechrono has no hash, so there is nothing of the library's to compare with.
 
 ### 5.7 Part g: the seconds with their fraction, and `hour`
 
@@ -534,15 +628,39 @@ second word added before the multiplication. The library's day is `ClockFields`'
 microsecond kernel's own, so the results are compared and not the code. **Done when** `extract` and
 `hour` fuse; row 673 has the rest of the fields.
 
+**Built on 31 December 2026** on `varka-699g-second`, over part d, whose allocation suite and family
+text it extends. `VarkaNanosCompiler` holds the form and `VarkaDecimalCompiler` one arm. `hour` was
+fused by part a2, and `extract(HOUR)` is now held to the same kernel, which reads the first word
+alone. It differs from the plan above in these places:
+
+- The coverage rows of `hour` are row 673's, whose suites hold every field; none is added here.
+- The arms of `VarkaTimeCompiler` and `VarkaZoneCompiler` stay the microsecond type's. This class
+  asks the switch of the same family for each kind.
+- vechrono's `secondParts` takes the minute away by one division and its multiplication by halves.
+  Ours goes by the day, as the microsecond kernel does, so that a query with both shares the node.
+  The answers are one.
+- A null test of it, or a `coalesce` with it before the last operand, still declines, as the
+  microsecond type's does: `VarkaDecimalCompiler.valid` has no arm for either.
+- At two long lanes on x86 it fuses, as the microsecond type's does. Its timing is owed there and
+  at 256 bits, in `VarkaTimestampNanosFieldsBaselineBenchmark`.
+
 ### 5.8 Part h: a filter keeps the struct
 
-**Branch:** `varka-699h-compaction` from master after 699a merged.
+**Branch:** `varka-699h-filter` from master after 699a merged.
 
 `filterCompact` takes a tagged struct: the long child by `compactLongs`, the short one by the typed
 copy, each with the struct's bitmap, and the struct's from the first. **Tests:** the filter is on an
 int column, so part d is not needed: nothing, one row, half and all kept; nulls; a projection above
 the filter is served by its kernel, counted. **Planted fault:** a child's own bitmap read. **Done
 when** no batch of that query falls back.
+
+**Built on 31 December 2026** on `varka-699h-filter`, over parts a, a2, b and n. Part a2 had already
+made the filter keep the struct, a row at a time; this part makes the copy of the microseconds the
+vector one of a bigint column, and copies the nanoseconds one kept row at a time from buffer to
+buffer. It differs from the plan above in one place: the bitmap is computed once, by the first copy,
+and handed to the struct and to both inner vectors, where the plan had each child's copy compute it.
+The timing is owed: the two filters of `VarkaTimestampNanosBaselineBenchmark` keep about half of
+their rows, and need part d.
 
 ### 5.9 Part i: epoch nanoseconds, split
 
@@ -772,4 +890,4 @@ so.
 
 ## 9. Outcome
 
-Not started.
+Parts a, a2, b, n, d, g, f, h, c and e are built; section 5 records each beside its plan. Nothing is measured.

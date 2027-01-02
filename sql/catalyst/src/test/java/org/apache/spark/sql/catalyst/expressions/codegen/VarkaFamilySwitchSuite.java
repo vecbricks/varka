@@ -102,7 +102,7 @@ public final class VarkaFamilySwitchSuite {
   private static final VarkaEmitOptions OPTIONS = VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE);
 
   /**
-   * The families whose arm fuses nothing yet, each with an expression of the family that a row of
+   * The families no coverage row holds yet, each with an expression of the family that a row of
    * the plan will fuse, on which its switch is checked until a coverage row holds the family and
    * the switch test makes it leave this map.
    */
@@ -201,7 +201,11 @@ public final class VarkaFamilySwitchSuite {
 
   /** A projection row of {@code sql} over the coverage table's columns. */
   private static Row probe(String sql) {
-    return new Row(sql, sql, false, VarkaSqlResolve.parse(sql, columns));
+    // A nanosecond type's name parses only with the preview flag on.
+    SQLConf conf = SQLConf.get().clone();
+    conf.setConfString(SQLConf.TIMESTAMP_NANOS_TYPES_ENABLED().key(), "true");
+    return SQLConf$.MODULE$.withExistingConf(conf,
+        () -> new Row(sql, sql, false, VarkaSqlResolve.parse(sql, columns)));
   }
 
   private Outcome compile(Row row, Set<VarkaFamily> off) {
@@ -272,8 +276,8 @@ public final class VarkaFamilySwitchSuite {
       if (isRead(e)) {
         continue;
       }
-      // A hash builds nodes of other families for its floating and boolean children
-      // (VARKA-337 2.3), which no node of the bound tree is.
+      // A hash builds nodes of other families for its floating, boolean and
+      // nanosecond timestamp children (VARKA-337 2.3), which no node of the bound tree is.
       if (e instanceof Murmur3Hash || e instanceof XxHash64) {
         found.addAll(VarkaHashCompiler.childFamilies(e));
       }
@@ -314,9 +318,12 @@ public final class VarkaFamilySwitchSuite {
         }
         continue;
       }
-      // The record holds every sure family, and a cast's family only where the cast computed.
-      var holds = on.families().stream()
-          .filter(f -> claims.sure().contains(f) || claims.castsOfReads().contains(f)).toList();
+      // The record holds every sure family, and a cast's family only where the cast computed. A
+      // nanosecond timestamp is compiled as its microsecond twin, a tree that the compiler makes
+      // and that the row's nodes do not show, so there the record is held to the switches alone.
+      var holds = on.families().contains(VarkaFamily.NANOS) ? on.families()
+          : on.families().stream().filter(
+              f -> claims.sure().contains(f) || claims.castsOfReads().contains(f)).toList();
       if (!on.families().equals(holds) || !holds.containsAll(claims.sure())) {
         failures.add("`" + row.sql() + "` records families " + on.families() + ", its nodes are "
             + claims);

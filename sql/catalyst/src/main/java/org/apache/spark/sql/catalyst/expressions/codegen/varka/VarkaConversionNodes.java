@@ -34,6 +34,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.LongNarrowReader;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 
@@ -273,6 +274,20 @@ public interface VarkaConversionNodes {
     public NarrowLane(VarkaVectorIR child, LaneType target) { this(child, target, 0); }
     @Override public int hashCode() { return hash; }
 
+    /**
+     * Whether this is {@code checkedIntMultiply=LONG_TREE}'s product: two ints widened and
+     * multiplied, under a guard that declines a batch with a product that is no int. A guard that
+     * nulls the lane is left out, since a day offset does not carry its null.
+     */
+    private boolean isCheckedIntProduct() {
+      return target == LaneType.INT && child instanceof GuardedRange g
+          && g.mode() == Overflow.FAIL && g.lo() == Integer.MIN_VALUE
+          && g.hi() == Integer.MAX_VALUE
+          && g.child() instanceof VarkaIntNodes.IntArith a && a.op() == IntOp.MUL
+          && a.left() instanceof WidenLane x && x.child().laneType() == LaneType.INT
+          && a.right() instanceof WidenLane y && y.child().laneType() == LaneType.INT;
+    }
+
     /** {@code child} narrowed to the int lane, the long-to-int cast. */
     public NarrowLane(VarkaVectorIR child) {
       this(child, LaneType.INT);
@@ -299,6 +314,11 @@ public interface VarkaConversionNodes {
         var withDays = new HashSet<>(fills);
         withDays.add(VarkaOperandPosition.DAY_OFFSET);
         fills = Set.copyOf(withDays);
+      }
+      // The long-lane form of a checked int product (VARKA-95) is int arithmetic, a count
+      // wherever the IntArith it stands for is one.
+      if (isCheckedIntProduct()) {
+        fills = VarkaOperandPosition.ARITH_FILLS;
       }
       return new VarkaNodeProps(NEVER, false, STRICT, 1, getClass().getSimpleName(), fills,
           RESTRICTS_NOTHING, LongNarrowReader.VALUE);

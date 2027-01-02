@@ -395,6 +395,21 @@ public final class VarkaDecimalPairSuite {
     }
   }
 
+  /** Holds that {@code sql}'s kernel hands the batch of {@code rows} on, at every width. */
+  static void checkDeclines(String sql, DataType ta, DecimalType tb, List<Row> rows,
+      VarkaEmitOptions options) {
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
+    CompiledVarkaPredicate compiled = VarkaExpressionCompiler.compilePredicate(
+        VarkaSqlResolve.parse(sql, seq(columns)), seq(columns), options,
+        VarkaAdmission.NO_HOST_REFUSAL)
+        .orElseThrow(() -> new AssertionError(sql + " does not fuse"));
+    for (int lanes : WIDTHS) {
+      int status = runCondition(compiled, rows, ta, tb, options, lanes, new Long[rows.size()]);
+      assertTrue(status != 0, () -> sql + " answered " + rows + " " + label(lanes));
+    }
+  }
+
   /**
    * {@link #check} for a condition whose kernel may decline a batch, as
    * {@link #storedOrDeclined} is for a stored shape: the rows Spark answers run as one batch and
@@ -412,6 +427,12 @@ public final class VarkaDecimalPairSuite {
    */
   static void checkedOrDeclined(String sql, DataType ta, DecimalType tb, List<Row> rows,
       VarkaEmitOptions options) {
+    checkedOrDeclined(sql, ta, tb, rows, options, VarkaFusedKernel.STATUS_VALUE_RANGE);
+  }
+
+  /** The same, a batch Spark raises on ending with {@code refusal} set in its status. */
+  static void checkedOrDeclined(String sql, DataType ta, DecimalType tb, List<Row> rows,
+      VarkaEmitOptions options, int refusal) {
     List<Attribute> columns =
         List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
     Expression e = VarkaSqlResolve.parse(sql, seq(columns));
@@ -437,7 +458,7 @@ public final class VarkaDecimalPairSuite {
       List<Row> batch = List.of(answered.get(0), r, answered.get(1), answered.get(2));
       for (int lanes : WIDTHS) {
         int status = runCondition(compiled, batch, ta, tb, options, lanes, new Long[4]);
-        assertTrue((status & VarkaFusedKernel.STATUS_VALUE_RANGE) != 0,
+        assertTrue((status & refusal) != 0,
             () -> sql + " " + label(lanes) + ": the batch of " + r + " must decline");
       }
     }
@@ -601,16 +622,17 @@ public final class VarkaDecimalPairSuite {
   }
 
   /**
-   * Runs {@code p}'s one output, a decimal pair's store, over {@code rows} at {@code lanes},
-   * emitted under {@code options}, fills {@code got} with each row's unscaled value or null, and
-   * returns the kernel's status.
+   * Runs {@code p}'s one output, a decimal's sixteen-byte store, over {@code rows} at
+   * {@code lanes}, emitted under {@code options}, fills {@code got} with each row's unscaled
+   * value or null, and returns the kernel's status.
    */
   private static int run(CompiledVarkaProjection p, List<Row> rows, DataType ta,
       DecimalType tb, VarkaEmitOptions options, int lanes, BigInteger[] got) {
     assertEquals(1, p.outputs().size());
     VarkaVectorIR root = p.outputs().get(0);
-    assertTrue(root instanceof VarkaDecimalNodes.InterleaveDecimal,
-        () -> "not the pair's store: " + VarkaVectorIR.canonical(root));
+    assertTrue(root instanceof VarkaDecimalNodes.InterleaveDecimal
+        || root instanceof VarkaDecimalNodes.WidenDecimal,
+        () -> "not a decimal store: " + VarkaVectorIR.canonical(root));
     long[] lits = new long[p.longLiterals().size()];
     for (int i = 0; i < lits.length; i++) {
       lits[i] = p.longLiterals().get(i);
@@ -688,6 +710,23 @@ public final class VarkaDecimalPairSuite {
     Expression e = VarkaSqlResolve.parse(sql, seq(columns));
     var type = (DecimalType) e.dataType();
     assertTrue(type.precision() > 18, () -> sql + " is not wide: " + type);
+    checkOutput(sql, e, type, columns, ta, tb, rows, options);
+  }
+
+  /** {@link #checkStored} for a decimal within 18 digits, one long and its sign extension. */
+  static void checkNarrowOutput(String sql, DataType ta, DecimalType tb, List<Row> rows,
+      VarkaEmitOptions options) {
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
+    Expression e = VarkaSqlResolve.parse(sql, seq(columns));
+    var type = (DecimalType) e.dataType();
+    assertTrue(type.precision() <= 18, () -> sql + " is wide: " + type);
+    checkOutput(sql, e, type, columns, ta, tb, rows, options);
+  }
+
+  private static void checkOutput(String sql, Expression e, DecimalType type,
+      List<Attribute> columns, DataType ta, DecimalType tb, List<Row> rows,
+      VarkaEmitOptions options) {
     NamedExpression entry = VarkaSqlResolve.named(e, "c");
     CompiledVarkaProjection p = VarkaExpressionCompiler.compile(
         CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns), options)
@@ -740,7 +779,7 @@ public final class VarkaDecimalPairSuite {
     storedOrDeclined(sql, ta, tb, ansi, options, null, pastGuard);
   }
 
-  private static void storedOrDeclined(String sql, DecimalType ta, DecimalType tb,
+  static void storedOrDeclined(String sql, DecimalType ta, DecimalType tb,
       boolean ansi, VarkaEmitOptions options, List<Row> given, Predicate<Row> pastGuard) {
     inMode(ansi, () -> {
       List<Attribute> columns =
@@ -861,12 +900,15 @@ public final class VarkaDecimalPairSuite {
 
   @Test
   @DisplayName("two wide scales compare by the rescale up, and by the cut where the common "
-      + "type cuts a scale: the operand of the finer scale rounds HALF_UP")
+      + "type cuts a scale: the operand of the finer scale by its floor or ceiling, and under "
+      + "a cast rounded HALF_UP")
   void unequalScalesFuse() {
     // DECIMAL(22, 4) keeps every digit of both, so coercion's cast up is pair's rescale.
     check("a < b", new DecimalType(20, 2), new DecimalType(20, 4), DEEP);
     // DECIMAL(38, 10) beside DECIMAL(38, 2) is DECIMAL(38, 2): the finer operand cut by 8.
-    // Spark compares the uncast pair exactly, which no kernel does (VARKA-810).
+    // Spark compares the uncast pair exactly, by its floor and ceiling, and a cast one rounded.
+    check("a < b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
+    check("a = b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
     String cut = "CAST(a AS DECIMAL(38, 2))";
     check(cut + " < b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
     check(cut + " = b", new DecimalType(38, 10), new DecimalType(38, 2), DEEP);
