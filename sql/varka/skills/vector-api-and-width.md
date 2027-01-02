@@ -1331,8 +1331,8 @@ alone predicted wrong.
   group runs in the epilogue, where that load runs past a segment mapped at exactly the batch's
   rows. The laptop lowers both; under `-XX:UseAVX=2` its width audit refuses the same six shapes.
 * **A widened operand carries the wider lane's guards** (`m8/VARKA-796.md` 10.9, 21 December
-  2026). A `FLOAT` argument to `time_from_seconds` or `signum` is widened to the double lane before
-  its guard, so at two long lanes it builds the same double-lane masks C2 does not lower as a
+  2026). A `FLOAT` argument to `signum`, or to the kernel `time_from_seconds` had then, is widened
+  to the double lane before its guard, so at two long lanes it builds the same double-lane masks C2 does not lower as a
   `DOUBLE` argument does. A decline keyed on `DoubleType` missed it; `width_audit.json` already
   listed the unsupported compares for `time_from_seconds(f)`.
 

@@ -37,12 +37,13 @@ import org.apache.spark.sql.test.SharedSparkSession
 class VarkaCodegenCliffLogSuite extends QueryTest with SharedSparkSession with VarkaTestWatchdog {
 
   /**
-   * The size ladder's projection at `n` entries over generated dates. The offsets are this
+   * The size ladder's projection at `n` entries over generated dates, some NULL: over dates that
+   * cannot be NULL the method has no null checks and stays below the limit. The offsets are this
    * suite's own, so no other test's compiled class can be served from the cache and skip the
    * compile that logs the line.
    */
   private def ladder(n: Int) = spark.range(0, 1000)
-    .selectExpr("date_add(date'2020-01-01', cast(id % 1460 as int)) AS d")
+    .selectExpr("if(id % 1461 = 0, null, date_add(date'2020-01-01', cast(id % 1460 as int))) AS d")
     .selectExpr((1 to n).map(k => s"greatest(add_months(d, ${k + 7000}), " +
       s"date_add(d, ${k + 7000}), last_day(d)) AS c$k"): _*)
 
