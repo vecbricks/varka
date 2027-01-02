@@ -306,9 +306,10 @@ fallbacks between batches.
   of each pair declines until row 817. Fails if the optimizer's threshold moves.
 - **`the aggregate census`** (814): every cell of this row is `fused`, or its rule names the reason.
 
-Both widths. At 128 bits on x86 a projection's decimal read declines (`TWO_LANE_READ_REASON`,
-`CG/VarkaDecimalCompiler.java:226`), and so does an aggregate over an `UnscaledValue`: a test holds
-that reason, so that it is not taken for a bug.
+Both widths. **At 128 bits no function of this row declines** (`m10/PLAN.md` 2.4). The
+`UnscaledValue` arm over a decimal column is no reader of VARKA-597: it does not ask
+`declinesAtTwoLanes`, and a test holds that `sum(DECIMAL(7, 2))` runs at 128 bits. Over a computed
+decimal the operand below it still declines there, as in any projection.
 
 ## 6. The measurement
 

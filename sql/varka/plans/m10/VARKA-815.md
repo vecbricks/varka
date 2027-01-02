@@ -17,6 +17,10 @@ the buffers get `release()`, which gives their memory back (`VARKA-819.md` 3.4);
 memory the fallback resumes at the refused row (819 3.4); a test hook refuses memory (819 3.5); the oracle pins Spark's adaptive partial aggregation off (818 5); and the
 evaluator's column check admits string vectors for keys (`VARKA-820.md` 3.4).
 
+*1 January 2027, from `READING_GROUPING.md` 6:* **one commit may cover several functions.** An
+update is no longer "one function's work" but that of one function or of several (3.2), so that row
+818's part F can add all sums of a row in one loop. This row makes one update a function, as before.
+
 ## 1. Where this came from
 
 A fused filter hands its rows to Spark's aggregate, and most of the gain is lost there. Over 20
@@ -66,7 +70,7 @@ VarkaAggregateExec                 the node: Spark expressions, one child of bat
       VarkaFilterEvaluator         the selection (exists)
       VarkaKernelEvaluator         arguments, FILTER masks, computed keys (exists)
       VarkaAggregateGroups         the group number of each row (one group here)
-      VarkaAggregateUpdate[]       one a function
+      List<VarkaAggregateUpdate>   one a function here; one may serve several (3.2)
       VarkaAggregateFallback       Spark's update expressions, row by row
     VarkaAggregateBuffers          the state, by column; both paths write it
 ```
@@ -116,9 +120,9 @@ public sealed interface VarkaAggregateFunction extends Serializable permits Vark
   VarkaAggregateUpdate newUpdate(VarkaAggregateBuffers buffers, int at);
 }
 
-/** One function's work in one task. Used by one thread, a batch at a time. */
+/** The work of one function, or of several, in one task. Used by one thread, a batch at a time. */
 public interface VarkaAggregateUpdate {
-  /** Reads; folds into its own scratch; false declines the batch. Writes no buffer. */
+  /** Reads; folds into its own scratch; false declines the batch for all. Writes no buffer. */
   boolean prepare(VarkaAggregateBatch batch);
   /** Writes the buffers. Neither refuses nor throws. */
   void commit(VarkaAggregateBatch batch);
@@ -139,11 +143,21 @@ public final class VarkaAggregateBatch {
 public record VarkaLive(@Nullable MemorySegment bits, int count) {}
 ```
 
+- **One update for several functions.** `VarkaAggregateEvaluator.updatesOf(functions, buffers)`
+  makes the task's list of updates, and it is the one place that says which functions share one.
+  Here it calls `newUpdate` once a function. A shared update holds its members' updates: its
+  `prepare` is true only if each member's is, and its `commit` writes all their buffers, by one loop
+  or by each member's own `commit`. The evaluator prepares the whole list, then commits the whole
+  list, so the rule of 3.1 does not change. *Why now:* rows 816 to 822 all write to this contract,
+  and at few groups one loop over all sums of a row is exact for `DOUBLE` too (`VARKA-818.md`
+  3.9.1).
 - **Live rows.** A function takes the rows that are selected by the filter, pass its `FILTER`
   clause, and have a value that is not null. That is an AND of up to four bitmaps: the selection;
   the clause's data and its validity (a clause is true only where it is not null); the argument's
   validity. `VarkaSelectionBitmap.andInto` (`:78`) does the AND and `countSet` (`:103`) the count.
-  The plan lists the distinct `(input, mask)` pairs, and each is made once a batch.
+  The plan lists the distinct `(input, mask)` pairs, and each is made once a batch. **A pair with no
+  mask whose argument has no null in the batch is the selection's own `VarkaLive` object**, and so
+  for `count(*)`: two columns without nulls then show by identity that they take the same rows.
 - **`rowsBefore`** is the rows the filter selected (all rows, with no filter) in the partition's
   earlier batches, on both paths, since the buffers were last empty. No function and no group can
   have taken more, so a guard on `rowsBefore() + rows()` is sound for each.
@@ -427,12 +441,14 @@ fallback in the metrics.
   absorbed projection, if any; then `groups.group(keys)`, the view set to that group, and Spark's
   update projection over `JoinedRow(view, row)`. Built on first use, since most tasks never need it.
   An error it raises is Spark's own and fails the task.
-- **Three test hooks**, statics of `VarkaAggregateEvaluator` that a suite sets and resets as it does
+- **Four test hooks**, statics of `VarkaAggregateEvaluator` that a suite sets and resets as it does
   `VarkaColumnarToRowExec.setFailKernelForTesting`. `setFallbackForTesting(IntPredicate byBatch)`:
   chosen batches take the fallback after `prepare`, the latest point a decline can come.
   `setUpdateWrapperForTesting(UnaryOperator<VarkaAggregateUpdate>)` wraps each update as it is made:
   `VarkaAggregateFunction` is sealed and `VarkaAggregateUpdate` is not, so this is how a test plants
-  a refusal or a throw. `setRowsBeforeForTesting(long)` presets `rowsBefore`, for the guards of rows
+  a refusal or a throw. `setUpdateJoinerForTesting(UnaryOperator<List<VarkaAggregateUpdate>>)` is
+  applied to the list of `updatesOf`, so that a test can join two. `setRowsBeforeForTesting(long)`
+  presets `rowsBefore`, for the guards of rows
   816 and 817.
 
 `VarkaAggregateIterator` drains its input, then gives one row a group:
@@ -498,7 +514,11 @@ final answer can hide a wrong buffer; this cannot. It fails if the plan has no V
 
 *Part A2, `VarkaAggregateEvaluatorSuite` in the `EJ` test tree*, over Arrow batches made by hand, as
 the suites of the filter evaluator do: the evaluator's buffers equal a plain loop's, with and
-without a filter; the planted refusal and the throwing commit below; each batch counted once.
+without a filter; the planted refusal and the throwing commit below; each batch counted once. **`two
+counts under one update`**: joined by the hook of 3.9, they give the buffers of two apart. If the
+second member refuses, neither buffer changes and the fallback adds the batch once. The joined
+update is the test's own, so this checks the evaluator alone: it fails if a commit comes before the
+last `prepare`.
 
 *Part A3, `ST/VarkaAggregateExecSuite.scala` and `VarkaAggregateQuerySuite.scala`:*
 
@@ -520,6 +540,8 @@ without a filter; the planted refusal and the throwing commit below; each batch 
 *Part B:*
 
 - **`count(x) over every type`**: each census type, `STRING`, `BINARY`, `ARRAY`, `STRUCT` and `MAP`.
+- **`two columns without nulls take the selection itself`**: one `VarkaLive` object; a null in one
+  of them, or a clause, and it has its own.
 - **`FILTER is a mask of its own`**: two counts, two clauses, one filter; clauses that are null.
 - **`one bad row that the filter rejects declines no batch`**: `count(a div b) .. WHERE b <> 0`,
   ANSI on, with zeros in `b`: 0 fallbacks. Fails without the `If` of 3.6.
@@ -607,12 +629,12 @@ Write the types of 3.2 to 3.4 with `VarkaCountFunction` and the two suites. Noth
 
 **Title:** `[VARKA-815] Fold a batch into aggregate buffers, or fall back into them`
 **Branch:** `varka-815a2-aggregate-evaluator` from `master` after 815a1 merged
-**Size:** about 650 lines.
+**Size:** about 690 lines.
 
 1. The planner with `count(*)` alone, and `VarkaAggregatePlan`.
 2. The hooks of `VarkaEvaluatorBase` (3.9), then the evaluator with the filter child alone, its
    `isCatchable` and the wrapping of 3.1.
-3. The fallback and the iterator, then the three test hooks and the suite.
+3. The fallback and the iterator, then the four test hooks and the suite.
 
 ### 8.3 Part A3: the node
 
@@ -628,7 +650,7 @@ Write the types of 3.2 to 3.4 with `VarkaCountFunction` and the two suites. Noth
 
 **Title:** `[VARKA-815] Count arguments and FILTER clauses in the aggregate node`
 **Branch:** `varka-815b-aggregate-arguments` from `master` after 815a3 merged
-**Size:** about 700 lines.
+**Size:** about 720 lines.
 
 The arguments child, `VarkaLive` with four bitmaps, `count(x)`, `FILTER`, step 3 of 3.6, and the
 cases of `inputOf` with a projection.

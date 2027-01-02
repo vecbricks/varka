@@ -3350,7 +3350,7 @@ with its own argument, and the reason it left is the start of that argument.
 | 132 | Kernel time split from conversion time, and a pivot budget | 2.67 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
 | 133 | The frequency-licence probes | 2.68 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
 | 135 | The backward interval pass | 2.70 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
-| 136 | The preimage rewrite | 2.71 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
+| 136 | The preimage rewrite | 2.71 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from. *1 January 2027: Spark does it for `year` since SPARK-62680, which the next sync brings. The owner decides in milestone 12, with the skipping of blocks, whether Varka builds what is left, `trunc` and a few forms of `year`: `m12/PLAN.md` 2.12 and its question 15.* |
 | 137 | Batch bounds at cache-write time, and a bounds check ahead of `IN` | 2.72 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
 | 138 | Three test forms | 2.73 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
 | 139 | A per-expression switch, and the tier ladder | 2.74 | one of the thirteen rows scoped on 16 September from this catalogue's own items 16 to 29; it returns to where it came from |
@@ -7525,7 +7525,8 @@ operators, or by every query over a cached table.
 
 The cost holds the sort, the moving of every other column, and putting the rows back where their
 order may be seen. An idea whose `uses` is above 10 for a cached table, or above 1 inside one query,
-is declined with its number.
+is declined with its number. **Uses inside one fused chain may share the cost of one ordering** (the
+owner's decision of 1 January 2027): the gain of a chain is the sum of the gains of its uses.
 
 **The experiments**, each a benchmark on GitHub's runners with committed results
 (`SPIKE_ROW_ORDER.md` has the predictions, and what each of the four needs):

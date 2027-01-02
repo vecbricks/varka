@@ -122,7 +122,7 @@ Hand-kept lists: none. The golden files of plans do not change, since no source 
 
 ## 5. Tests, and what each is for
 
-- **"the numbers are the kernels'"** (`VarkaAcceptedFormsSuite`): for `year(d) = 2020`, `d * 2 + x`
+- **"the numbers are the kernels'"** (`VarkaAcceptedFormsSuite`): for `month(d) = 3`, `d * 2 + x`
   and a kernel without a part, the numbers of each built form are `VarkaKernelCost`'s of the kernels
   that 850c runs, worked out apart in the test. At the `n / r` where `cheapest` turns from codes to
   plain, both sides are equal within one row's cost. A form that is not built has -1 and is never
@@ -150,7 +150,8 @@ Planning time: `VarkaCompileBenchmark` as in `VARKA-847.md` 6, unchanged without
 
 ### 6.1 Predictions, registered before the run
 
-1. `year(d) = 2020` wins by value down from 30% to 70% distinct; `d * 2 + x` never.
+1. `month(d) = 3` wins by value down from 30% to 70% distinct; `d * 2 + x` never. (Not a year: see
+   `VARKA-850.md` 3.2. The month costs the same split, so the range is as it was.)
 2. The crossing by price and by time lie within a factor of 1.5 for two of three kernels.
 
 ## 7. Risks
@@ -177,7 +178,7 @@ of milestone 12 to put `VarkaFormSource` where its plan says "the plan carries".
 ### 8.1 The build sheet
 
 - **Title:** `[VARKA-851] Tell a scan which column forms a kernel takes, and their cost`
-- **Branch:** `varka-851-accepted-forms`, from master after 850c merged. **Builder:** Sonnet-class.
+- **Branch:** `varka-851-accepted-forms`, from master after 850c merged. **Builder:** Opus-class.
 - **Size:** records 160, trait and rule 60, text and docs 60, suites 320, plan and row 50.
 
 **B0.** Structure (any other answer: stop and report):

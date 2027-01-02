@@ -206,7 +206,7 @@ Steps:
 ### 8.2 Part 835b, the build sheet
 
 - **Title:** `[VARKA-835] Remove the class digests that guarded the move to rows`
-- **Branch:** `varka-835b-digests-out`, from master after 835a merged. **Builder:** Sonnet-class.
+- **Branch:** `varka-835b-digests-out`, from master after 835a merged. **Builder:** Opus-class.
 - **Size:** suite and its helpers 220, lists 20, plan 10.
 
 **B0.** `git grep -ln 'class_digests\|VarkaClassDigest' -- ':!sql/varka/plans'` prints the files of

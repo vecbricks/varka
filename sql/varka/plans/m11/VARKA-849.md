@@ -192,6 +192,29 @@ of `REFUSED` on the long lane: truncated division, under the claim `|x| < bound`
 tried by hand, z3 5.1.0 and cvc5 1.4.1: the six equalities and "the product stays under 2^64" are
 `unsat` at once; `div-60-by-multiply` for `x` in -5 .. -1 is `sat`, so the condition is needed.
 
+**One planted rule on the kind of division** (added on 1 January 2027): `D[3](x + 6) = D[3](x) + 2`,
+wrapping, with `x` in -1,000 .. 1,000, in `rules_planted.smt2`, check 5 `sat`. It is right for a
+division that rounds down, as Halide's (`Simplify_Div.cpp:205`), and wrong for Java's, which cuts
+towards zero: at `x` = -1 the left side is 1 and the right one 2. So the file fails if the template
+of `ConstDivide` were written with the solver's own `div`. Every rule above has dividends from 0 on
+and would not notice. Tried under both solvers: `sat`.
+
+**Two rules that were looked at and are not built**: `D[b](D[a](x)) = D[a*b](x)` for positive `a`,
+`b` whose product fits, and `x - D[c](x) * c = x` for `x` in 0 .. c-1. Both are right for division
+towards zero.
+
+- *The first* has one chain in what the compilers build for a time, and 849a serves it already: the
+  minute and the second of a time are `q - 60 * D[60](q)` with `q` a quotient itself
+  (`VarkaTimeCompiler.remainderOfSixty`, `:1691`). There `div-60-by-multiply` takes the second
+  division. Joined, the minute's would be one more division by 3600 * 10^9, no cheaper than that
+  multiply. The rule would also need a side entry worked out from two matched ones, which `Entry` is
+  not.
+- *The second* has no case there: the quotient that the minute takes its remainder of goes to 1,439
+  and that of the second to 86,399, both past 59.
+
+849a counts both patterns over K1, K3 and K4 with `Matcher.search`, leaving out the chains whose
+outer division `div-60-by-multiply` takes, and prints the numbers. One over 0 is a row of its own.
+
 ### 3.3 849b: a field of a truncated date
 
 | name | left | right |
@@ -242,7 +265,8 @@ another.
 | `VarkaRules.java`, `egraph/Pattern.java`, `egraph/Matcher.java` | a, b | rules; `Entry` |
 | `VarkaRangeAnalysis.java`, `VarkaNodeCompiler.java` | a | the case of 3.2 |
 | `VarkaPrices.java`, `VarkaNodeFacts.java`, `VarkaNodeTimesProbes.java` (test) | a | `mul/uint` |
-| `VarkaSmtNodes.java`, `VarkaProofFiles.java` (tests), `rules_divide.smt2` (new) | a | proof |
+| `VarkaSmtNodes.java`, `VarkaProofFiles.java` (tests), `rules_divide.smt2` (new), `rules_planted.smt2` | a | proof |
+| `VarkaRulesSuite.java` (test) | a | its list of expected `sat` gets the false rule of 3.2 |
 | `VarkaTimeFieldsSuite.java`, `VarkaTruncFieldsSuite.java` (tests, new) | a, b | section 5 |
 | `VarkaRulePairsBenchmark.java` (test) | b | two pairs |
 | `VarkaRules.java`, `VarkaPrices.java`, `rules_int.smt2`, `VarkaNodeTimesProbes.java` (test) | c | 3.4 |
@@ -309,7 +333,7 @@ no kernel may change unless the prices say that a form is ahead by more than `t`
 
 | part | what | counted lines | waits for | beside |
 | :--- | :--- | ---: | :--- | :--- |
-| 849a | division by multiply; a time as seconds | about 880 | 847c | 848, 849b |
+| 849a | division by multiply; a time as seconds | about 920 | 847c | 848, 849b |
 | 849b | fields of a truncated date | about 430 | 847b | 848, 849a |
 | 849c | the low word of a decimal product | about 350 | 847c, 849a | 848, 849b |
 
@@ -321,7 +345,7 @@ end.
 
 - **Title:** `[VARKA-849] Read the fields of a time from one division`
 - **Branch:** `varka-849a-time-seconds`, from master after 847c merged. **Builder:** Opus-class.
-- **Size:** benchmark 90, rules and `Entry` 160, the case 60, prices 60, proof 110, suites 330,
+- **Size:** benchmark 90, rules and `Entry` 160, the case 60, prices 60, proof 130, suites 350,
   lists, plan 70.
 
 **B0.** Structure (any other answer: stop and report):
@@ -340,7 +364,7 @@ dispatch of `VarkaNodeTimesBenchmark`; suites; regenerate; the last run; section
 ### 8.2 Part 849b, the build sheet
 
 - **Title:** `[VARKA-849] Split a truncated date once, not twice`
-- **Branch:** `varka-849b-trunc-fields`, from master after 847b merged. **Builder:** Sonnet-class.
+- **Branch:** `varka-849b-trunc-fields`, from master after 847b merged. **Builder:** Opus-class.
 - **Size:** rules 90, suite 220, pairs 40, lists, plan and row 60.
 
 **B0.**
@@ -356,7 +380,7 @@ the decision of 3.3; regenerate if the rules stay; section 9.
 
 Built by the owner's answer (b) to question 11 (1 January 2027). **Title:** `[VARKA-849] Let the
 price pick a product's low word`. **Branch:** `varka-849c-low-word`, from master after 847c and 849a
-merged, whose first step has the times it prices. **Builder:** Sonnet-class. **Size:** rule 30,
+merged, whose first step has the times it prices. **Builder:** Opus-class. **Size:** rule 30,
 prices 120, suite 140, plan 60. **B0:** `git grep -n 'WIDE_PRODUCT' -- '*VarkaNodeFacts.java'` shows
 the composite with weight 0. Steps: the features and their dispatch; the rule and its proof in
 `rules_int.smt2`; a test that a planted price picks the one multiply and today's prices do not;

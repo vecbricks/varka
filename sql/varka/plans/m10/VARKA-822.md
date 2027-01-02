@@ -150,8 +150,9 @@ compiler's reason. The other seven classes of item 1 go on to the arm that decli
 
 *A batch* falls back only for its arguments' kernel or another function's bound. The fallback is
 Spark's own update projection through 815's row view, so nothing is written for it here. *An
-aggregate* declines for a decimal argument above 15 digits (row 366), and at 128 bits on x86 for any
-decimal argument, as `VARKA-816.md` 5 describes for the read of a decimal.
+aggregate* declines for a decimal argument above 15 digits (row 366). A decimal argument arrives as
+a cast to `DOUBLE`, which is a computed entry, so at 128 bits on x86 it meets the decline that a
+projection has already (VARKA-597). This row adds none (`m10/PLAN.md` 2.4).
 
 ### 3.5 What is deliberately unchanged
 

@@ -225,7 +225,7 @@ Owner's questions of `PLAN.md`: no answer changes this row.
 ### 8.1 The build sheet
 
 - **Title:** `[VARKA-828] Print, name and compare kernels from the node table`
-- **Branch:** `varka-828-text-hash-key`, from master after 827e merged. **Builder:** Sonnet-class.
+- **Branch:** `varka-828-text-hash-key`, from master after 827e merged. **Builder:** Opus-class.
 - **Size:** text 250, key 130, compiler 60, tests 330, benchmark 60, plan 20.
 
 **B0.** Structure (any other answer: stop and report):

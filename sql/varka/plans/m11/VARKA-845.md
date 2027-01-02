@@ -387,7 +387,7 @@ measures cold, warm and memory whatever the answer. Question 8 decides the width
 ### 8.1 Part 845a, the build sheet
 
 - **Title:** `[VARKA-845] Measure what compiling a kernel costs before the node table`
-- **Branch:** `varka-845a-compile-baseline`, from master. **Builder:** Sonnet-class.
+- **Branch:** `varka-845a-compile-baseline`, from master. **Builder:** Opus-class.
 - **Size:** compile benchmark 150, emission 30, first run 200, plan and row 40.
 
 **B0, premises.** Structure (any other answer: stop and report):
@@ -413,7 +413,7 @@ Steps:
 
 - **Title:** `[VARKA-845] List the kernels that the e-graph's gate will compare`
 - **Branch:** `varka-845b-gate-corpora`, from master after 845a and 827e merged. **Builder:**
-  Sonnet-class.
+  Opus-class.
 - **Size:** queries suite 220, corpora and suite 300, script and lists 80, plan 40.
 
 **B0.** Structure:

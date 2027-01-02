@@ -379,7 +379,7 @@ on 1 January 2027.
 ### 8.1 Part 843a, the build sheet
 
 - **Title:** `[VARKA-843] Pick the cheapest form of each class, a shared one paid once`
-- **Branch:** `varka-843a-extract-start`, from master after 837a merged. **Builder:** Sonnet-class.
+- **Branch:** `varka-843a-extract-start`, from master after 837a merged. **Builder:** Opus-class.
 - **Size:** `Extractor` 330, `Selection` 90, `Limits` 10, suite 290, lists, plan 30.
 
 **B0.** Structure (any other answer: stop and report):
@@ -408,7 +408,7 @@ of steps; section 9 with the misses by name.
 ### 8.3 Part 843c, the build sheet
 
 - **Title:** `[VARKA-843] Hold extraction to jegg's costs on sixty graphs`
-- **Branch:** `varka-843c-gym`, from master after 843b merged. **Builder:** Sonnet-class.
+- **Branch:** `varka-843c-gym`, from master after 843b merged. **Builder:** Opus-class.
 - **Size:** tool 110, script 60, suite 180, lists, plan 40. The two data files are generated.
 
 **B0.** `git -C <jegg> cat-file -t 2e13186` prints `commit`; `git

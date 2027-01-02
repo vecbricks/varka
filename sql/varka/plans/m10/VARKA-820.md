@@ -254,8 +254,9 @@ string filter may lose there too. If a section that returns rows is slower than 
 family on, and `VarkaFilterExec`'s and the projections' compiles have `STRING_PREDICATE` off through
 `VarkaAdmission`. If none is, they fuse everywhere.
 
-**Part D:** T1 and q1 by `VarkaTargetQueriesBenchmark`, both widths. At 128 bits q1's decimals
-decline, and the file says so.
+**Part D:** T1 and q1 by `VarkaTargetQueriesBenchmark`, both widths. At 128 bits q1 has
+computed decimal arguments, which a projection declines already (VARKA-597), so its aggregate stays
+Spark's there, and the file says so.
 
 ### 6.1 Predictions, registered before the run
 
