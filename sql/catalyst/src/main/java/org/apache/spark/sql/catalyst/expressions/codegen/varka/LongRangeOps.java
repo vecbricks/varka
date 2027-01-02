@@ -152,8 +152,8 @@ public final class LongRangeOps {
    * @param lanes the preferred species' count of long lanes
    */
   static Dense defaultDense(String arch, int lanes) {
-    boolean measured = VarkaHostIsa.isX86(arch) && (lanes == 2 || lanes == 4)
-        || VarkaHostIsa.isAarch64(arch) && lanes == 2;
+    boolean measured = (VarkaHostIsa.isX86(arch) && (lanes == 2 || lanes == 4))
+        || (VarkaHostIsa.isAarch64(arch) && lanes == 2);
     return measured ? Dense.TWO_PAIRS : Dense.ONE_PAIR;
   }
 
@@ -166,8 +166,8 @@ public final class LongRangeOps {
    * @param lanes the preferred species' count of long lanes
    */
   static Nulls defaultNulls(String arch, int lanes) {
-    boolean words = VarkaHostIsa.isX86(arch) && lanes >= 2
-        || VarkaHostIsa.isAarch64(arch) && lanes == 2;
+    boolean words = (VarkaHostIsa.isX86(arch) && lanes >= 2)
+        || (VarkaHostIsa.isAarch64(arch) && lanes == 2);
     return words ? Nulls.WORDS : Nulls.NO_MASK;
   }
 
