@@ -347,7 +347,8 @@ of it, since a warm JVM of 1 GB waits whether anybody comes or not. *No sum is g
 brings the measured seconds and memory of a request, and with them the offers of two providers. The
 owner of the project pays, or says who does.
 
-**Open, for the owner, before row P starts:**
+**Open, for the owner. The first six before row P starts; the seventh is made from row P's own
+report, before its last part:**
 
 1. Which provider, and in whose name the account is.
 2. The cap on money a month, and who pays.
@@ -355,7 +356,7 @@ owner of the project pays, or says who does.
 4. Which address gets mail about abuse, and who reads it.
 5. Which CPU it runs on. AVX-512 is what the project leads with, and costs more at some providers.
 6. Who keeps it: updates, certificates, mail. Without a person it is not opened.
-7. The day it opens, after he has read the report on security of rows O and P.
+7. The day it opens, after the owner has read the report on security of rows O and P.
 
 ## 3. Rows
 
@@ -380,7 +381,7 @@ names a row by its letter; the letters and the numbers are:
 | M | 892 | The trial of G8: a new expression and a new lowering, spec first | D, L | medium |
 | N | 893 | The links of 2.3: from a node to its SQL and to the line that emits it, and Spark's forms beside Varka's | A, milestone 11 | large |
 | O | 894 | **The service of 2.8, built and attacked, and open to nobody.** The front with its queue, limits and kept answers; the sandbox image; the page's field and what it says when the service is off; a test for each limit and each wall, with an input made to break it, a function named by `IDENTIFIER` and a request that tries to switch the gates off among them; the seconds and the memory of a request; a security review by somebody who did not build it; two offers with the measured load. It runs on the builder's machine and on GitHub's runners, so it needs no account | G | large |
-| P | 895 | **The service opened.** The account, the caps, the address, the log's rules, the abuse address and the person who keeps it, as the owner chose them. **Row O's tests of the walls and limits run again on the provider**, since the sandbox, the closed network and the kill from outside are the provider's there; both caps are tried with a low value; the security review reads the provider's settings. Then a week for invited readers, then the public; the switch tried in both ways | O; the owner's seven choices of 2.8 | medium |
+| P | 895 | **The service opened.** The account, the caps, the address, the log's rules, the abuse address and the person who keeps it, as the owner chose them. **Row O's tests of the walls and limits run again on the provider**, since the sandbox, the closed network and the kill from outside are the provider's there; both caps are tried with a low value; the security review reads the provider's settings. Then a week for invited readers, then the public; the switch tried in both ways | O; the owner's choices 1 to 6 of 2.8, and for its last part the seventh | medium |
 
 <!-- varka-task-table -->
 
