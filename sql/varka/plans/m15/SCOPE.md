@@ -19,7 +19,7 @@ copy of a column of nanosecond timestamps; it is not merged yet, and is off.
 
 | | Case | How much of it | What is known |
 | :--- | :--- | :--- | :--- |
-| 1 | Entries of a supported type that no kernel computes, at any width: an interval times or over a column, `%`, `mod` and `pmod` of more types, `div`, `width_bucket` | 39 of the 156 open pairs | each leaves a projection of Spark's beside the kernel, for every batch |
+| 1 | Entries of a supported type that no kernel computes, at any width: an interval times or over a column, `%`, `mod` and `pmod` of more types, `div`, `width_bucket` | 39 of the 158 open pairs of a function and a type (`m9/census.tsv`) | each leaves a projection of Spark's beside the kernel, for every batch |
 | 2 | Batches that a kernel declines although Spark answers: a value past an exact range, a double near the end of its digits, one far date among ordinary timestamps | 8 of the 14 reasons a kernel gives; for some of them Spark raises on other rows | one row sends its whole batch away; how often is not measured |
 | 3 | Forms that Varka refuses where a vector holds two 64-bit lanes, since they would be slower than Spark | about 250 refused forms, 102 of them over decimals | a 128-bit decimal as a scalar loop costs about 1 to 6 ns a row, and about 380 on Spark's row path (row 540) |
 
