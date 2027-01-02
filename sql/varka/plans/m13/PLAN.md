@@ -3,8 +3,8 @@
 *Opened 31 December 2026, while milestone 9 runs. The owner set the theme the same day and answered
 the questions of section 5 on 1 January 2027. No row but A starts before milestone 11 closes,
 because that milestone rebuilds the IR and two of the levels below describe it. Row A, one page, may
-start when milestone 9 closes. The rows have letters; they get numbers when the milestone is near.
-The source was read at master `02b89ea45ce`.*
+start when milestone 9 closes. The rows have letters, and since 1 January 2027 the numbers 880 (A)
+to 895 (P); section 3 has both. The source was read at master `02b89ea45ce`.*
 
 ## 1. The question, and what "done" means
 
@@ -50,7 +50,8 @@ repository and written for its developers: `MAP.md` says where things live, `WAL
   down beforehand.
 - **G6. A reader can explore, and not only read.** *Done when* the reader steps through each
   expression of the deep set (2.2) one transformation at a time, each with its explanation, and
-  feeds it values of their own (2.5), unless the owner drops row K.
+  feeds it values of their own (2.5), unless the owner drops row K. An expression whose values are
+  recorded only, as `sin(x)`, offers the recorded rows; its page says so.
 - **G7. Agents understand it too.** *Done when* an agent with the public pages alone answers at
   least 18 of 20 questions about Varka, which are written down before the pages are.
 - **G8. The spec comes first.** *Done when* two changes, a new expression and a new lowering of an
@@ -341,7 +342,8 @@ of it, since a warm JVM of 1 GB waits whether anybody comes or not. *No sum is g
 brings the measured seconds and memory of a request, and with them the offers of two providers. The
 owner of the project pays, or says who does.
 
-**Open, for the owner, before row P starts:**
+**Open, for the owner. The first six before row P starts; the seventh is made from row P's own
+report, before its last part:**
 
 1. Which provider, and in whose name the account is.
 2. The cap on money a month, and who pays.
@@ -349,28 +351,34 @@ owner of the project pays, or says who does.
 4. Which address gets mail about abuse, and who reads it.
 5. Which CPU it runs on. AVX-512 is what the project leads with, and costs more at some providers.
 6. Who keeps it: updates, certificates, mail. Without a person it is not opened.
-7. The day it opens, after he has read the report on security of rows O and P.
+7. The day it opens, after the owner has read the report on security of rows O and P.
 
 ## 3. Rows
 
-| row | what | after | size |
-| :--- | :--- | :--- | :--- |
-| A | **One example through all levels**, the `hour(t)` of `WALKTHROUGH.md`, over a `TIME`. It measures 2.3 and shows the format, with the steps of 2.5 and the visual language of 2.7. Levels 5 to 7 of it are made again after milestone 11 | milestone 9 | medium |
-| B | The generator: levels 4 and 5 from the spec files, the emit dump, the proofs and the results; step 1 of item 159 | A, L | large |
-| C | Levels 6 and 7: the emitted class, links to source lines, assembly from three hosts | B, N | large |
-| D | The checks of G3: links, stale pages, a moved kernel, a figure whose class changed | B, C | medium |
-| E | The overview, a query's path and the parts, with the map and the figures of 2.7 | A, milestone 11 | medium |
-| F | The texts of the deep set | C, E | large |
-| G | A local tool: any expression in, its pages out; step 2 of item 159. It is the engine of row O too, so it takes the gates of 2.8 and gives the answer in their fixed shape | J | medium |
-| H | The readers' test and the agents' test, and the fixes | D, E, F, J, K, M | medium |
-| I | The post, and the close. It does not wait for P: if the service is not open then, the book says "off", and G9 stays with the owner's choices | H, O | small |
-| J | The interactive page of 2.5: the steps, the marks across forms, the comparison | B, C, N | large |
-| K | Values in the browser: the interpreter of the IR and its check | B, J | large |
-| L | The spec's form: a file for each class or family, ids on rules, the check that each id is named by a test, proof or pin; the coverage rows moved into it. | A, milestone 11 | large |
-| M | The trial of G8: a new expression and a new lowering, spec first | D, L | medium |
-| N | The links of 2.3: from a node to its SQL and to the line that emits it, and Spark's forms beside Varka's | A, milestone 11 | large |
-| O | **The service of 2.8, built and attacked, and open to nobody.** The front with its queue, limits and kept answers; the sandbox image; the page's field and what it says when the service is off; a test for each limit and each wall, with an input made to break it, a function named by `IDENTIFIER` and a request that tries to switch the gates off among them; the seconds and the memory of a request; a security review by somebody who did not build it; two offers with the measured load. It runs on the builder's machine and on GitHub's runners, so it needs no account | G | large |
-| P | **The service opened.** The account, the caps, the address, the log's rules, the abuse address and the person who keeps it, as the owner chose them. **Row O's tests of the walls and limits run again on the provider**, since the sandbox, the closed network and the kill from outside are the provider's there; both caps are tried with a low value; the security review reads the provider's settings. Then a week for invited readers, then the public; the switch tried in both ways | O; the owner's seven choices of 2.8 | medium |
+The table is one file a row under `rows/`, named by the row's number; `dev/varka_plan_rows.py table
+m13` prints it and `row <n>` prints one row. A row file says what the row is done with. This document
+names a row by its letter; the letters and the numbers are:
+
+| row | number | what | after | size |
+| :--- | ---: | :--- | :--- | :--- |
+| A | 880 | **One example through all levels**, the `hour(t)` of `WALKTHROUGH.md`, over a `TIME`. It measures 2.3 and shows the format, with the steps of 2.5 and the visual language of 2.7. Levels 5 to 7 of it are made again after milestone 11 | milestone 9 | medium |
+| B | 881 | The generator: levels 4 and 5 from the spec files, the emit dump, the proofs and the results; step 1 of item 159 | A, L | large |
+| C | 882 | Levels 6 and 7: the emitted class, links to source lines, assembly from three hosts | B, N | large |
+| D | 883 | The checks of G3: links, stale pages, a moved kernel, a figure whose class changed | B, C | medium |
+| E | 884 | The overview, a query's path and the parts, with the map and the figures of 2.7 | A, milestone 11 | medium |
+| F | 885 | The texts of the deep set | C, E | large |
+| G | 886 | A local tool: any expression in, its pages out; step 2 of item 159. It is the engine of row O too, so it takes the gates of 2.8 and gives the answer in their fixed shape | J | medium |
+| H | 887 | The readers' test and the agents' test, and the fixes | D, E, F, J, K, M | medium |
+| I | 888 | The post, and the close. It does not wait for P: if the service is not open then, the book says "off", and G9 stays with the owner's choices | H, O | small |
+| J | 889 | The interactive page of 2.5: the steps, the marks across forms, the comparison | B, C, N | large |
+| K | 890 | Values in the browser: the interpreter of the IR and its check | B, J | large |
+| L | 891 | The spec's form: a file for each class or family, ids on rules, the check that each id is named by a test, proof or pin; the coverage rows moved into it. | A, milestone 11 | large |
+| M | 892 | The trial of G8: a new expression and a new lowering, spec first | D, L | medium |
+| N | 893 | The links of 2.3: from a node to its SQL and to the line that emits it, and Spark's forms beside Varka's | A, milestone 11 | large |
+| O | 894 | **The service of 2.8, built and attacked, and open to nobody.** The front with its queue, limits and kept answers; the sandbox image; the page's field and what it says when the service is off; a test for each limit and each wall, with an input made to break it, a function named by `IDENTIFIER` and a request that tries to switch the gates off among them; the seconds and the memory of a request; a security review by somebody who did not build it; two offers with the measured load. It runs on the builder's machine and on GitHub's runners, so it needs no account | G | large |
+| P | 895 | **The service opened.** The account, the caps, the address, the log's rules, the abuse address and the person who keeps it, as the owner chose them. **Row O's tests of the walls and limits run again on the provider**, since the sandbox, the closed network and the kill from outside are the provider's there; both caps are tried with a low value; the security review reads the provider's settings. Then a week for invited readers, then the public; the switch tried in both ways | O; the owner's choices 1 to 6 of 2.8, and for its last part the seventh | medium |
+
+<!-- varka-task-table -->
 
 ## 4. Risks
 
@@ -395,7 +403,7 @@ owner of the project pays, or says who does.
   is shown as open on its page and counted.
 - **Figures by hand get old** as prose does. The check of 2.7 asks for a look, and cannot tell a
   good look from a quick one.
-- **Moving about 1,260 rows into spec files** touches what every branch in flight edits. Many
+- **Moving over 1,500 rows into spec files** touches what every branch in flight edits. Many
   are made by functions, and some by hand in Scala, so it is no mechanical change. It is made when
   no other expression work is open.
 
