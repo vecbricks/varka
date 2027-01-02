@@ -23,7 +23,8 @@ import scala.jdk.CollectionConverters._
 
 import org.apache.spark.sql.QueryTest
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
-import org.apache.spark.sql.execution.VarkaSharedSessions
+import org.apache.spark.sql.execution.{VarkaSessionEmit, VarkaSharedSessions}
+import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types._
 
 /**
@@ -122,13 +123,18 @@ class VarkaIntegralDivisionBaselineQueriesSuite extends QueryTest with VarkaShar
         assert(r.getLong(column) === rows / 10, s"nulls, column $column")
       }
 
-      val sections = VarkaIntegralDivisionBaselineBenchmark.sections(false).asScala.toSeq
-      // 31 sections at each of the two null densities, every one unfused but the control.
-      assert(sections.size === 2 * 31)
-      for (declines <- Seq(false, true)) {
-        val classes = VarkaIntegralDivisionBaselineBenchmark.sections(declines).asScala
-          .groupBy(_.fusion.toString).map { case (k, v) => k -> v.size }
-        assert(classes === Map("WHOLE" -> 2, "NONE" -> 60), s"refusal $declines")
+      val sections = VarkaIntegralDivisionBaselineBenchmark.sections(false, false).asScala.toSeq
+      // 33 sections at each of the two null densities: the control, the INT `div`, `%`,
+      // `try_mod` and `pmod` sections, the SMALLINT ones and the five of BIGINT `% 7` fuse whole
+      // (VARKA-30), and the ten BIGINT ones by a column do at emit level 3. Where 64-bit
+      // conditions are refused, those ten, the two ANSI `div` forms and the five of `% 7` at each
+      // density are unfused.
+      assert(sections.size === 2 * 33)
+      for (declines <- Seq(false, true); level3 <- Seq(false, true)) {
+        val whole = VarkaIntegralDivisionBaselineBenchmark.sections(declines, level3).asScala
+          .count(_.fusion == VarkaSqlBenchmarkBase.Fusion.WHOLE)
+        assert(whole === (if (declines) 32 else if (level3) 66 else 46),
+          s"refusal $declines, level 3 $level3")
       }
       for (s <- sections) {
         withClue(s.title) {
@@ -166,15 +172,28 @@ class VarkaIntegralDivisionBaselineQueriesSuite extends QueryTest with VarkaShar
       s"-D${VarkaSqlBenchmarkBase.FUSE_CHECK_PROPERTY}=false times the sections fused")
     withTable {
       forEachTwoLaneRefusal { declines =>
-        for (s <- VarkaIntegralDivisionBaselineBenchmark.sections(declines).asScala) {
-          withClue(s"${s.title}, refusal $declines") {
-            withSettings(s) {
-              val plan = varkaSpark.sql(s.query).queryExecution.executedPlan
-              assert(VarkaSqlBenchmarkBase.fusion(plan) === Optional.of(s.fusion))
-              // The benchmark's kernel check too: the WHOLE control hands no batch to the row
-              // path.
-              if (s.checksKernels) {
-                VarkaSizeLadder.varkaFused(varkaSpark, s.query)
+        // The benchmark plans at its host's level. The shared sessions have the unknown one, so
+        // each class of level is set here: a BIGINT by a column fuses at level 3 alone.
+        for (level <- Seq(-1, 2, 3)) {
+          withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, level.toString) {
+            val level3 = VarkaIntegralDivisionBaselineBenchmark.fusesLongColumns(
+              VarkaSessionEmit.of(varkaSpark.sessionState.conf))
+            assert(level3 === (level == 3))
+            for (s <- VarkaIntegralDivisionBaselineBenchmark.sections(declines, level3).asScala) {
+              withClue(s"${s.title}, refusal $declines, level $level") {
+                withSettings(s) {
+                  val df = varkaSpark.sql(s.query)
+                  assert(VarkaSqlBenchmarkBase.fusion(df.queryExecution.executedPlan) ===
+                    Optional.of(s.fusion))
+                  // The benchmark's kernel check too: the WHOLE control hands no batch to the
+                  // row path.
+                  if (s.checksKernels) {
+                    VarkaSizeLadder.varkaFused(varkaSpark, s.query)
+                  }
+                  if (level3 && !declines && s.title.contains("BIGINT")) {
+                    checkAnswer(df, spark.sql(s.query).collect().toSeq)
+                  }
+                }
               }
             }
           }

@@ -338,10 +338,10 @@ class VarkaLongLaneSuite extends QueryTest with VarkaSharedSessions with VarkaTe
     }
   }
 
-  test("a long filter forwards unread 8-byte columns through the compaction") {
-    // The filter's kernel writes a selection bitmap; every surviving column is then compacted
-    // to the selected rows, an eight-byte one by `SelectionVectorOps.compactLongs` where the
-    // plan is columnar (VARKA-870). Checked here with nulls in the columns the filter never reads.
+  test("a long filter forwards unread 8-byte columns with their nulls") {
+    // The filter's kernel writes a selection bitmap. This plan ends in rows, so the selected ones
+    // are read out of the source columns through the bitmap. A columnar plan compacts the columns
+    // (`SelectionVectorOps.compactLongs`), which is `VarkaFilterExecSuite`'s to test.
     fixtures.foreach { case (fixture, _) =>
       val query = s"SELECT l2, t9, dt2 FROM $fixture WHERE l > 0"
       val actual = varkaSpark.sql(query)

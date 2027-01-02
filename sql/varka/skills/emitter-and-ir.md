@@ -1170,8 +1170,9 @@ as a literal, and a class for each zone would defeat the cache of shapes.
   691's to measure.
 * **A change belongs to the rows at or after it**: `instant >= at` adds the change, and the zone
   data gives those after the least instant and at or before the greatest. A list that is shorter
-  than the form is padded with `Long.MAX_VALUE` and a change of 0, so that even an instant of
-  `Long.MAX_VALUE`, which reaches the padding, stays right.
+  than the form is padded with `Long.MAX_VALUE` and a change of 0, so that an instant which
+  reaches the padding gets no change from it. A batch with an instant that near an end of a long is
+  declined before that, since the zone's first offset may take its sum out of the long.
 * **An allocation test of such a kernel mixes the kinds of batch**, after a run of one kind alone,
   and serves each kind often enough that one object a batch of one kind passes the allowance. A
   warmed kernel may still allocate the segments it maps (row 795), so the test bounds the kernel by

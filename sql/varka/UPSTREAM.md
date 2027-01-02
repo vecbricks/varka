@@ -6,8 +6,8 @@ pins it, and what to do when it changes. **Read this before a sync of apache/spa
 change of JDK.** A *pin* is a test that fails when the upstream behaviour changes; a test that
 only holds Varka's workaround in place is not one.
 
-The entries still to come arrive with the rows that build their tests: rows 661 and 662
-(SPARK-56822 and SPARK-60335) and item 50 (SPARK-57853, if taken).
+Still to come, with the rows that build their tests: what row 699's storage adds to entry 8, and
+item 50 (SPARK-57853, if taken).
 
 `dev/varka_lint.py` (rule `upstream-register`) checks that every file, class and test case named
 here exists. It reads these forms, so keep to them: a path in backticks starts at the repository
@@ -102,9 +102,9 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 * **Varka depends on it** in the fused `ym / x` and `dt / x` by a floating divisor
   (`floatingQuotient` in `VarkaIntervalCompiler`): a zero divisor declines the batch, and the
   fallback, compiled on the executor, must raise with the query's context. So must that of
-  `make_ym_interval` over int columns (`makeInterval` there). It also still works
-  around the old behaviour: the same class declines `DivideYMInterval` by `-1`, and
-  `DivideDTInterval` by `-1` or by a decimal under one, for a reason that is gone.
+  `make_ym_interval` over int columns (`makeInterval` there) and of `make_dt_interval`
+  (`makeDayTime`). So must that of `ym / -1`, `dt / -1` and `dt / k` for a decimal `k` under one
+  (`negatedQuotient` and `dayTimeDivide`), whose batch declines where the quotient leaves the type.
 * **Pin.** `VarkaFloatingLaneSuite` case "ym / x by a zero divisor raises
   INTERVAL_DIVIDED_BY_ZERO with the query's context, and past the int Guava's error, as the row
   engine does", and `VarkaFloatingLaneSuite` case "dt / x by a zero divisor raises
@@ -112,11 +112,17 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   INTERVAL_ARITHMETIC_OVERFLOW, as the row engine does (VARKA-342, 342f)", and
   `VarkaYmDivideSuite` case "make_ym_interval over int columns raises
   INTERVAL_ARITHMETIC_OVERFLOW with the query's context, as the row engine does, after the kernel
+  declines its batch", and its twin for `make_dt_interval` over an int column,
+  and `VarkaYmDivideSuite` case "ym / -1 raises INTERVAL_ARITHMETIC_OVERFLOW with the query's
+  context, as the row engine does, alone, beside a fused entry and under a cast", and
+  `VarkaYmDivideSuite` case "a residual ym / 0 beside a fused entry raises
+  INTERVAL_DIVIDED_BY_ZERO with the query's context, as the row engine does", and
+  `VarkaDayTimeArithmeticSuite` case "dt / -1 and dt by a decimal under one raise
+  INTERVAL_ARITHMETIC_OVERFLOW with the query's context, as the row engine does, after the kernel
   declines its batch". Each requires `== SQL` in the error of the fallback and compares it with
   Spark's.
 * **When upstream changes it.** The cases fail. The fused forms then raise an error that is
-  not Spark's: decline them until the context is kept again. Row 873 lifts the three declines,
-  which no run has yet shown to raise with the context.
+  not Spark's: decline them until the context is kept again.
 
 ## 6. Special datetime strings cast to nanosecond timestamps (SPARK-61538)
 
@@ -125,12 +131,12 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 * **Version.** JIRA lists the fix in 4.4.0 and 4.5.0; this repository holds it (commit
   `9cfdfbd4603`).
 * **Issue.** https://issues.apache.org/jira/browse/SPARK-61538
-* **Varka depends on it** nowhere yet: it holds no kernel over the nanosecond types. Rows 661
-  and 662 bring them.
+* **Varka depends on it** nowhere: no shape it fuses holds a cast from a string, which declines by
+  name. A special string reaches a kernel as the literal upstream made of it.
 * **Pin.** None in Varka. Upstream's `TimestampNanosSpecialValuesSuiteBase` case
   "SPARK-61538: foldable casts of special strings equal the micro value" checks the behaviour.
-* **When upstream changes it.** Nothing in Varka changes today. The rows that add the
-  nanosecond types decide whether a fused shape meets such a cast, and then pin it here.
+* **When upstream changes it.** Nothing in Varka changes: `VarkaNanosCompilerSuite.stringsAreOut`
+  holds the cast itself to decline.
 
 ## 7. Every zone of the JDK's time-zone data fits a sorted array of changes
 
@@ -149,12 +155,13 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   zone with no data runs on Spark's row path. Read the reason that the entry's `check()` gives, and
   decide whether the layout is to hold such rules.
 
-## 8. The Arrow cache's bounds of a timestamp column hold every live value
+## 8. The Arrow cache's bounds of a timestamp or date column hold every live value
 
 * **Upstream.** `ArrowCachedBatch` keeps five statistics a column, in the order lower bound, upper
   bound, null count, row count and size. For `TIMESTAMP` and `TIMESTAMP_NTZ` the bounds are the
-  least and the greatest live value, in microseconds and not rounded, from both of the cache's
-  writers. Spark reads them only to skip batches, where a looser bound would be right too.
+  least and the greatest live value, in microseconds and not rounded, and for `DATE` the least and
+  the greatest day, as ints, from both of the cache's writers. Spark reads them only to skip
+  batches, where a looser bound would be right too.
 * **Version.** The behaviour of the Spark this repository holds (5.0.0-SNAPSHOT).
 * **Issue.** None: it is how the cache computes them.
 * **Varka depends on it** in `VarkaRangedArrowColumnVector`, which reads the row by position, and
@@ -162,6 +169,57 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   that left out a live value would be a wrong answer that nothing reports.
 * **Pin.** `VarkaCachedRangeSuite` case "a column written from rows carries each batch's own range"
   and `VarkaCachedRangeSuite` case "a column written from columnar batches carries each batch's own
-  range". With the memory sanitizer on, every batch of every suite is compared too.
-* **When upstream changes it.** Both cases fail. Set the default of
+  range", and for `DATE` `VarkaCachedRangeSuite` case "a DATE column carries each batch's own
+  range, from either writer". With the memory sanitizer on, every batch of every suite is compared
+  too.
+* **When upstream changes it.** These cases fail. Set the default of
   `spark.sql.codegen.varka.cachedRange.enabled` to false until the reader follows the new row.
+
+## 9. The nanosecond timestamps are a preview behind a flag (SPARK-56822)
+
+* **Upstream.** `TIMESTAMP_NTZ(p)` and `TIMESTAMP_LTZ(p)` with `p` from 7 to 9 exist only while
+  `spark.sql.timestampNanosTypes.enabled` is on, which it is under tests and not in production.
+  The preview may change in any release.
+* **Version.** The flag's definition says 4.3.0.
+* **Issue.** https://issues.apache.org/jira/browse/SPARK-56822
+* **Varka depends on it** in the type registry, `VarkaTypes`, whose two nanosecond entries say how
+  a kernel reads the types, in `VarkaInputVectors`, which reads the struct Spark's cache writes for
+  them, recognised by `ArrowUtils.isTimestampNanosStructField`, and in the census, `dev/varka_census.py`: its types `NS`, and `PRECISION` and
+  `reads_precision`, which list where Spark's answer depends on `p`.
+* **Pin.** `VarkaNanosAdmissionSuite` case "the flag and ANSI are the ones this suite sets, and a
+  broken call is no answer" for the flag, and `VarkaTimestampNanosSuite` for the struct: its forms
+  fuse only where a batch of the cache is admitted. The two lists have no pin.
+* **When upstream changes it.** The case fails if the flag goes or changes its meaning: set the
+  types up as Spark then does. **After each sync, check the two lists by hand** with the three
+  commands of `sql/varka/plans/m9/VARKA-660.md` 4.4, "The upkeep of the list".
+
+## 10. Spark does not narrow a nanosecond timestamp to fit a function (SPARK-60335)
+
+* **Upstream.** A function with no nanosecond support rejects such an argument in the analyzer.
+  Before, the argument was cast to microseconds without a word. Which functions have the support
+  moves from release to release.
+* **Version.** This repository holds it (commit `ec58b58440a`).
+* **Issue.** https://issues.apache.org/jira/browse/SPARK-60335
+* **Varka depends on it** in the census: `sql/varka/plans/m9/nanos_admission.tsv` holds Spark's
+  answer for each entry, and `dev/varka_census.py` admits the two types from it.
+* **Pin.** `VarkaNanosAdmissionSuite` case "nanos_admission.tsv is Spark's answer for every entry
+  the census asks".
+* **When upstream changes it.** The case fails and names the entries. Follow
+  `sql/varka/skills/working-in-this-repo.md`, "Spark's nanosecond surface is asked, not listed".
+
+## 11. C2 does not compile Long.compress and Long.expand to an instruction (JDK-8350896)
+
+* **Upstream.** C2 could give `java.lang.Long.compress` a wrong type and so a wrong answer. The
+  update release turns the intrinsics of `compress` and `expand` off, for `int` and `long`, on every
+  CPU. The answers are right, and each call is a loop of six rounds in Java where it was one
+  instruction (`PEXT`, `PDEP`).
+* **Version.** Off in 25.0.5.1 (commit `86b58b61cf` of the JDK 25 update tree); on in 25.0.5 and
+  before, and in the main line, which has the real fix.
+* **Issue.** https://bugs.openjdk.org/browse/JDK-8350896
+* **Varka depends on it** for speed alone. `SelectionVectorOps` calls `compress` at most once for 64
+  rows of a column with a kept null (`sql/varka/plans/m9/VARKA-870.md` 9.1). `VarkaVectorWalk`
+  (`emitShuffleFreeCheck`) calls `expand` twice a lane group for a 64-bit decimal column with nulls,
+  only under the emit option `decimalCheckShuffleFree`, which is off by default.
+* **Pin.** None: only a time shows it.
+* **When upstream changes it.** Nothing turns red and nothing has to change. Do not put either call
+  in a loop over lane groups until every JDK 25 in use has the intrinsic.

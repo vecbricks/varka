@@ -31,9 +31,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.GeneratePredicate$;
  * ({@code VarkaFilterExecBase.fallbackEliminatesSubexpressions}). Where Spark compiles the filter,
  * its whole-stage code eliminates common subexpressions only when one of them is not cheap
  * ({@code FilterExec.eliminatesSubexpressions}); without elimination each conjunct, and each
- * operand inside one, short-circuits. {@code GeneratePredicate} with elimination on would instead
- * evaluate a cheap shared {@code arr[5]} before an {@code OR} whose first operand is TRUE, and
- * raise under ANSI on a row Spark answers (VARKA-541).
+ * operand inside one, short-circuits. {@code GeneratePredicate} with elimination on evaluates a
+ * shared {@code arr[5]} just before the first conjunct that always evaluates it, so for {@code
+ * c + arr[5] > 0} it would raise under ANSI on a row whose {@code c} is NULL, where Spark's filter,
+ * with the cheap {@code arr[5]} alone to share, answers (VARKA-541).
  *
  * <p>As in {@code Predicate}, a code generation that fails, or the test-only
  * {@code spark.sql.codegen.factoryMode=NO_CODEGEN}, gives the interpreted predicate, which reads

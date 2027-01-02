@@ -631,6 +631,15 @@ public final class VarkaKernelChecks {
   }
 
 
+  /** {@link #runEachBodyStatus} for a kernel whose columns are stored narrow. */
+  public static List<Integer> runEachBodyNarrowStatus(String context, String className,
+      byte[] bytes, List<VarkaVectorIR> roots, int numInputs, int[] lits, Batch batch) {
+    return each(context, numInputs, batch.length(), batch.nulls(), batch.forceMasked(),
+        (label, nulls, forced) -> runOne(label, className, bytes, roots, numInputs,
+            new StoredNarrowLane(batch.withNulls(nulls, forced), lits, roots), true, null,
+            ValidityFill.BOTH));
+  }
+
   /** {@link #runEachBodyStatus} for a kernel of both lanes. */
   public static List<Integer> runEachBodyMixedStatus(String context, String className,
       byte[] bytes, List<VarkaVectorIR> roots, int numInputs, int[] intLits, long[] longLits,

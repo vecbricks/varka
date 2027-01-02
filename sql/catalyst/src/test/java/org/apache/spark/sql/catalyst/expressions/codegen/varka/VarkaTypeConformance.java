@@ -37,9 +37,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.LongFunction;
 import java.util.stream.DoubleStream;
 import java.util.stream.LongStream;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -52,6 +54,7 @@ import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaPredicate;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaDerivedInput;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.Batch;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.CallHook;
@@ -67,6 +70,7 @@ import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.DecimalType;
 import org.apache.spark.sql.types.IntegralType;
+import org.apache.spark.unsafe.types.TimestampNanosVal;
 
 /**
  * The conformance contract a type is held to (VARKA-484, `VARKA-475.md` 3.1): seven checks -
@@ -123,7 +127,8 @@ public abstract class VarkaTypeConformance {
    * the null handling check runs ({@code pair}). Every value is the type's internal one, as a
    * column of it stores it: days for a date, nanoseconds of the day for a time, months for a
    * year-month interval, microseconds for a day-time interval. A decimal's values are indices
-   * into its suite's {@link #decimalSlots} instead, since a 128-bit value fits no long.
+   * into its suite's {@link #decimalSlots} instead, since a 128-bit value fits no long, and a
+   * nanosecond timestamp's into its {@link #nanosSlots}, since its value is two words.
    *
    * <p>{@code pair} is null for {@code BOOLEAN} alone, whose null handling is its connectives.
    */
@@ -217,6 +222,48 @@ public abstract class VarkaTypeConformance {
    */
   protected BigInteger[] decimalSlots() {
     return null;
+  }
+
+  /**
+   * For a nanosecond timestamp, the values its fixture's values index, as {@link #decimalSlots}
+   * are a decimal's. A kernel reads such a column as its two words, each an input of its own, and
+   * Spark is handed the value they make. Null, the default, for every other type.
+   */
+  protected TimestampNanosVal[] nanosSlots() {
+    return null;
+  }
+
+  /**
+   * The values of a nanosecond timestamp over {@code micros}: each with the second words 0, 1 and
+   * 999, so that values which differ in the second word alone stand side by side.
+   */
+  protected static TimestampNanosVal[] nanosValues(long[] micros) {
+    return Arrays.stream(micros).boxed().flatMap(m -> Stream.of(0, 1, 999)
+        .map(n -> TimestampNanosVal.fromParts(m, n.shortValue())))
+        .toArray(TimestampNanosVal[]::new);
+  }
+
+  /**
+   * A nanosecond timestamp {@code spark} over {@code slots}, which its suite's {@link #nanosSlots}
+   * returns too: the fixture's values are their indices. The pair form is {@code x < y}, as a
+   * decimal's is: Spark has no difference of two nanosecond timestamps.
+   */
+  protected static ConformanceType nanos(String census, DataType spark,
+      Function<TimestampNanosVal, String> literal, TimestampNanosVal[] slots,
+      TimestampNanosVal... picks) {
+    List<TimestampNanosVal> values = List.of(slots);
+    return new ConformanceType(census, spark, spark.sql(), i -> literal.apply(slots[(int) i]),
+        LongStream.range(0, slots.length).toArray(),
+        Arrays.stream(picks).mapToLong(values::indexOf).toArray(), new PairForm("x < y", "<"));
+  }
+
+  /**
+   * The SQL of the cast's target of census type {@code to}, the registry's by default. A suite
+   * whose type casts to itself by a change of form names another form there; the cast of a type
+   * to itself is not checked in a suite that does not.
+   */
+  protected String castTarget(String to) {
+    return CAST_TARGETS.get(to);
   }
 
   /**
@@ -500,10 +547,11 @@ public abstract class VarkaTypeConformance {
         + "census type: add a test for each census type the registry names");
     List<CastPair> row = Registers.casts(type().census());
     assertTrue(!row.isEmpty(), "casts.tsv has no row from " + type().census());
-    Optional<CastPair> pair = row.stream().filter(p -> p.to().equals(to)).findFirst();
-    assumeTrue(pair.isPresent(), "casts.tsv has no cast from " + type().census() + " to " + to
-        + (to.equals(type().census()) ? ": the identity cast, which the analyzer removes" : ""));
-    String target = CAST_TARGETS.get(to);
+    String target = castTarget(to);
+    assumeTrue(!to.equals(type().census()) || !target.equals(CAST_TARGETS.get(to)),
+        "the identity cast of " + type().census() + ", which the analyzer removes");
+    assumeTrue(row.stream().anyMatch(p -> p.to().equals(to)),
+        "casts.tsv has no cast from " + type().census() + " to " + to);
     boolean toBoolean = to.equals("bool");
     var forms = new ArrayList<Form>();
     for (Mode mode : Mode.values()) {
@@ -517,7 +565,7 @@ public abstract class VarkaTypeConformance {
           false).over(castValues(to));
       // An ANSI narrowing raises on the type's values, and so does an interval cast under
       // LEGACY too; TRY never raises. An owed form is only held to decline, so it has no values
-      // to compare and Spark is not evaluated for it: the oracle reads no nanosecond timestamp.
+      // to compare and Spark is not evaluated for it.
       Optional<Form> twin = mode == Mode.TRY || owedTo(f, DataType.fromDDL(target)).isPresent()
           ? Optional.empty() : inRange(f, DataType.fromDDL(target));
       forms.add(twin.isPresent() ? f.raising() : f);
@@ -554,7 +602,7 @@ public abstract class VarkaTypeConformance {
         CollectionConverters.asScala(List.of(columns().get(0))).toSeq());
     var answered = new ArrayList<Long>();
     for (long v : candidates) {
-      if (!(spark(oracle, 0, new long[] {v}, new boolean[] {false})
+      if (!(spark(oracle, List.of(Input.whole(0)), 0, new long[] {v}, new boolean[] {false})
           instanceof VarkaSparkOracle.Raised)) {
         answered.add(v);
       }
@@ -711,7 +759,7 @@ public abstract class VarkaTypeConformance {
    */
   private Optional<String> owedTo(Form f, DataType result) {
     String census = type().census();
-    if (f.register() == null) {
+    if (f.register() == null || f.register().equals(plantedClaim)) {
       return Optional.empty();
     }
     if (f.register().startsWith("cast:")) {
@@ -776,12 +824,30 @@ public abstract class VarkaTypeConformance {
   private static final AtomicInteger CLASS_COUNTER = new AtomicInteger();
 
   /**
-   * One compiled form: the emitted class, its roots, its two literal tables, whether its loop runs
-   * at the long lane (and so which {@code run} it is called through), and the expressions Spark
-   * answers.
+   * One input of a kernel's batch: column {@code column} as stored, or where {@code word} is not
+   * null that word of a nanosecond timestamp.
+   */
+  private record Input(int column, VarkaDerivedKind word) {
+    static Input whole(int column) {
+      return new Input(column, null);
+    }
+
+    /** Whether the input is a column's whole value, which is what Spark is handed. */
+    boolean whole() {
+      return word == null;
+    }
+  }
+
+  /**
+   * One compiled form: the emitted class, its roots, its inputs, its two literal tables, whether
+   * its loop runs at the long lane (and so which {@code run} it is called through), and the
+   * expression Spark answers for each root. A nanosecond timestamp is two roots, its microseconds
+   * and then the nanoseconds within the microsecond, so its expression is there twice and {@link
+   * VarkaSparkOracle} answers each word. The inputs of a kernel over such a column are the words
+   * it reads and then, past the last input the kernel knows of, each column whole.
    */
   private record Compiled(String className, byte[] bytes, List<VarkaVectorIR> roots,
-      List<Integer> inputs, int[] lits, long[] longLits, boolean longLane,
+      List<Input> inputs, int[] lits, long[] longLits, boolean longLane,
       List<Expression> outputs) {}
 
   /**
@@ -830,6 +896,13 @@ public abstract class VarkaTypeConformance {
             continue;
           }
           if (!listed) {
+            // A width the configuration bakes no lanes for explains a decline here as it does one
+            // of an operator that is fused for the whole type, below.
+            Optional<String> unbakedReason = unbakedWidthDecline(expr);
+            if (unbakedReason.isPresent()) {
+              unbaked.add(f + " (" + unbakedReason.get() + ")");
+              continue;
+            }
             drift.add(f + " declines, and the census marks the type fused in part for it, "
                 + "which this suite's fixture is inside" + declineReason(f, expr));
             continue;
@@ -919,9 +992,10 @@ public abstract class VarkaTypeConformance {
   /**
    * The compiler's reason for declining {@code expr} where the configuration itself explains it
    * ({@link VarkaMatrixRuns#isUnbakedWidthDecline}), or empty: a cast that stores a narrow value
-   * from an int one, or loads a narrow column into a bigint kernel, needs a lane count the type's
-   * own column probe above does not ask for. A condition is asked as its value twin, the
-   * BOOLEAN output of the same tree (VARKA-27). Every other form of the check still runs.
+   * from an int one, or loads a narrow column into a bigint kernel, as every form does that reads
+   * the second word of a nanosecond timestamp, needs a lane count the type's own column probe
+   * above does not ask for. A condition is asked as its value twin, the BOOLEAN output of the
+   * same tree (VARKA-27). Every other form of the check still runs.
    */
   private Optional<String> unbakedWidthDecline(Expression expr) {
     var entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(expr, "c"))).toSeq();
@@ -951,6 +1025,7 @@ public abstract class VarkaTypeConformance {
     SQLConf conf = SQLConf.get().clone();
     conf.setConfString(SQLConf.ANSI_ENABLED().key(), f.mode() == Mode.LEGACY ? "false" : "true");
     conf.setConfString(SQLConf.SESSION_LOCAL_TIMEZONE().key(), "UTC");
+    conf.setConfString(SQLConf.TIMESTAMP_NANOS_TYPES_ENABLED().key(), "true");
     var cols = CollectionConverters.asScala(columns()).toSeq();
     return SQLConf$.MODULE$.withExistingConf(conf, () -> VarkaSqlResolve.parse(f.sql(), cols));
   }
@@ -977,13 +1052,11 @@ public abstract class VarkaTypeConformance {
         return Optional.empty();
       }
       plan = p.get();
-      outputs = List.of(expr);
+      outputs = VarkaTypes.isNanos(expr.dataType()) ? List.of(expr, expr) : List.of(expr);
     }
     assertEquals(outputs.size(), plan.outputs().size(),
-        f + ": one Spark expression a kernel output");
-    // A derived input is computed by the evaluator from a column before the kernel runs, which
-    // this harness does not do: every input must be a column as stored.
-    assertTrue(plan.derivedInputs().isEmpty(), f + ": a derived input " + plan.derivedInputs());
+        f + ": one Spark expression a kernel output, two for a nanosecond timestamp");
+    List<Input> inputs = inputs(f, plan);
     String className = "org.apache.spark.sql.varka.execution.VarkaConformance"
         + CLASS_COUNTER.incrementAndGet();
     byte[] bytes = VarkaLoopEmitter.emit(className, plan.outputs(), plan.inputOrdinals().size(),
@@ -992,8 +1065,37 @@ public abstract class VarkaTypeConformance {
     long[] longLits = plan.longLiterals().stream().mapToLong(Long::longValue).toArray();
     // The long harness at every 64-bit lane, DOUBLE's bits included.
     boolean longLane = plan.lane(VarkaMatrixRuns.BASE).bits() == Long.SIZE;
-    return Optional.of(new Compiled(className, bytes, plan.outputs(), plan.inputOrdinals(), lits,
-        longLits, longLane, outputs));
+    return Optional.of(new Compiled(className, bytes, plan.outputs(), inputs, lits, longLits,
+        longLane, outputs));
+  }
+
+  /**
+   * The inputs of a batch of {@code plan}: the kernel's own in its order, and for a nanosecond
+   * timestamp then each column it reads, whole, for Spark alone. An input the evaluator computes
+   * from a column before the kernel runs fails, since this harness does not compute it.
+   */
+  private List<Input> inputs(Form f, CompiledVarkaProjection plan) {
+    boolean words = nanosSlots() != null;
+    var inputs = new ArrayList<Input>();
+    for (int k = 0; k < plan.inputOrdinals().size(); k++) {
+      VarkaDerivedKind kind = plan.derivedAt(k).map(VarkaDerivedInput::kind).orElse(null);
+      assertTrue(words ? kind != null && !kind.computed : kind == null, f + ": input " + k
+          + " is " + (kind == null ? "a column as stored" : "derived as " + kind));
+      inputs.add(new Input(plan.inputOrdinals().get(k), kind));
+    }
+    if (words) {
+      plan.inputOrdinals().stream().distinct().sorted().forEach(o -> inputs.add(Input.whole(o)));
+    }
+    return inputs;
+  }
+
+  /** The fixture's value {@code v} as input {@code in} holds it. */
+  private long stored(Input in, long v) {
+    if (in.whole()) {
+      return v;
+    }
+    TimestampNanosVal t = nanosSlots()[(int) v];
+    return in.word() == VarkaDerivedKind.NANOS_MICROS ? t.epochMicros : t.nanosWithinMicro;
   }
 
   /** The fixture's rows: every pair of the type's values under every null pattern of a pair. */
@@ -1027,15 +1129,15 @@ public abstract class VarkaTypeConformance {
    * {@code rows} from {@code offset} on, cycled to {@code length}, over the kernel's inputs: the
    * values at 64 bits, which a kernel run at a narrower lane reads narrowed to its column's width.
    */
-  private static LongBatch batch(List<Row> rows, int offset, int length, List<Integer> inputs) {
+  private LongBatch batch(List<Row> rows, int offset, int length, List<Input> inputs) {
     var nulls = new boolean[inputs.size()][length];
     var data = new long[inputs.size()][length];
     for (int c = 0; c < inputs.size(); c++) {
-      int column = inputs.get(c);
+      Input in = inputs.get(c);
       for (int i = 0; i < length; i++) {
         Row r = rows.get((offset + i) % rows.size());
-        nulls[c][i] = r.isNull(column);
-        data[c][i] = r.value(column);
+        nulls[c][i] = r.isNull(in.column());
+        data[c][i] = stored(in, r.value(in.column()));
       }
     }
     return new LongBatch(length, nulls, data, false);
@@ -1051,7 +1153,7 @@ public abstract class VarkaTypeConformance {
   }
 
   /** Every batch a form runs: the fixture whole at several offsets, its tails, and dense. */
-  private static List<LongBatch> batches(List<Row> all, List<Row> dense, List<Integer> inputs) {
+  private List<LongBatch> batches(List<Row> all, List<Row> dense, List<Input> inputs) {
     var out = new ArrayList<LongBatch>();
     for (int offset : new int[] {0, 1, 5}) {
       out.add(batch(all, offset, all.size(), inputs));
@@ -1067,7 +1169,8 @@ public abstract class VarkaTypeConformance {
 
   private void check(Form f, Compiled c) {
     var oracle = new VarkaSparkOracle(CollectionConverters.asScala(c.outputs()).toSeq(),
-        CollectionConverters.asScala(c.inputs().stream().map(columns()::get).toList()).toSeq());
+        CollectionConverters.asScala(c.inputs().stream().filter(Input::whole)
+            .map(in -> columns().get(in.column())).toList()).toSeq());
     List<Row> all = rows(f, true);
     requireTheFixtureDiscriminates(f, c, oracle, all);
     var answered = new Seen[c.outputs().size()];
@@ -1085,13 +1188,14 @@ public abstract class VarkaTypeConformance {
         BigInteger[] slots = decimalSlots();
         int status = slots != null
             ? VarkaKernelChecks.runLoadedDecimal(ctx, loaded.kernel(), c.roots(),
-                c.inputs().size(), c.longLits(), c.lits(), b, slots, raises, answers(oracle),
+                c.inputs().size(), c.longLits(), c.lits(), b, slots, raises, answers(oracle, c),
                 CallHook.NONE)
             : c.longLane()
             ? VarkaKernelChecks.runLoadedLong(ctx, loaded.kernel(), c.roots(), c.inputs().size(),
-                c.longLits(), c.lits(), b, raises, answers(oracle), CallHook.NONE)
+                c.longLits(), c.lits(), b, raises, answers(oracle, c), CallHook.NONE)
             : VarkaKernelChecks.runLoadedNarrow(ctx, loaded.kernel(), c.roots(),
-                c.inputs().size(), c.lits(), intBatch(b), raises, answers(oracle), CallHook.NONE);
+                c.inputs().size(), c.lits(), intBatch(b), raises, answers(oracle, c),
+                CallHook.NONE);
         if (type().isFloating() && f.overflowing()) {
           assertEquals(0, status, ctx + ": the kernel declined a floating overflow, which Spark "
               + "answers");
@@ -1164,17 +1268,29 @@ public abstract class VarkaTypeConformance {
         bothValid &= !isNull[col];
       }
       for (int o = 0; o < seen.length; o++) {
-        seen[o].see(spark(oracle, o, values, isNull), bothValid);
+        seen[o].see(spark(oracle, c.inputs(), o, values, isNull), bothValid);
       }
     }
   }
 
   /**
-   * Spark's answer for output {@code o} on a row of the fixture's values: the lane values
-   * themselves, or for a decimal the {@code Decimal} each index names ({@link #decimalSlots}).
+   * Spark's answer for output {@code o} on a row of {@code inputs}: over the lane values
+   * themselves, or for a decimal the {@code Decimal} each index names ({@link #decimalSlots}), or
+   * for a nanosecond timestamp the value the index of each whole column names
+   * ({@link #nanosSlots}).
    */
-  private VarkaSparkOracle.Answer spark(VarkaSparkOracle oracle, int o, long[] values,
-      boolean[] isNull) {
+  private VarkaSparkOracle.Answer spark(VarkaSparkOracle oracle, List<Input> inputs, int o,
+      long[] values, boolean[] isNull) {
+    TimestampNanosVal[] nanos = nanosSlots();
+    if (nanos != null) {
+      var row = new ArrayList<Object>();
+      for (int c = 0; c < values.length; c++) {
+        if (inputs.get(c).whole()) {
+          row.add(isNull[c] ? null : nanos[(int) values[c]]);
+        }
+      }
+      return oracle.answerInternal(o, CollectionConverters.asScala(row).toList());
+    }
     BigInteger[] slots = decimalSlots();
     if (slots != null) {
       DecimalType t = (DecimalType) type().spark();
@@ -1234,10 +1350,11 @@ public abstract class VarkaTypeConformance {
         long[] values = new long[n];
         boolean[] isNull = new boolean[n];
         for (int k = 0; k < n; k++) {
-          values[k] = r.value(c.inputs().get(k));
-          isNull[k] = r.isNull(c.inputs().get(k));
+          Input in = c.inputs().get(k);
+          values[k] = stored(in, r.value(in.column()));
+          isNull[k] = r.isNull(in.column());
         }
-        s.see(spark(oracle, o, values, isNull), !r.xNull() && !r.yNull());
+        s.see(spark(oracle, c.inputs(), o, values, isNull), !r.xNull() && !r.yNull());
       }
       String at = f + " output " + o + " (" + oracle.sql(o) + ") over the fixture";
       requireDiscriminates(f, c, o, at, s);
@@ -1271,7 +1388,7 @@ public abstract class VarkaTypeConformance {
         values[col] = b.data()[col][i];
       }
       for (int o = 0; o < c.outputs().size(); o++) {
-        if (spark(oracle, o, values, isNull) instanceof VarkaSparkOracle.Raised) {
+        if (spark(oracle, c.inputs(), o, values, isNull) instanceof VarkaSparkOracle.Raised) {
           return true;
         }
       }
@@ -1286,12 +1403,19 @@ public abstract class VarkaTypeConformance {
    */
   BiFunction<long[], VarkaKernelChecks.Answer, VarkaKernelChecks.Answer> plantedAnswer;
 
-  /** Spark's answers for one batch, as {@link VarkaKernelChecks} reads them. */
-  private SparkAnswers answers(VarkaSparkOracle oracle) {
+  /**
+   * A census operator taken as claimed for the type whatever the census says, or null for the
+   * census's own word. A planted-fault test claims one the compiler declines, which the check
+   * that runs its forms must then fail on ({@code VarkaConformancePlantSuite}).
+   */
+  String plantedClaim;
+
+  /** Spark's answers for one batch of {@code c}, as {@link VarkaKernelChecks} reads them. */
+  private SparkAnswers answers(VarkaSparkOracle oracle, Compiled c) {
     return new SparkAnswers() {
       @Override
       public VarkaKernelChecks.Answer answer(int output, long[] values, boolean[] isNull) {
-        VarkaSparkOracle.Answer a = spark(oracle, output, values, isNull);
+        VarkaSparkOracle.Answer a = spark(oracle, c.inputs(), output, values, isNull);
         VarkaKernelChecks.Answer answer;
         if (a instanceof VarkaSparkOracle.Value v) {
           answer = new VarkaKernelChecks.Answer.Value(v.v());
@@ -1407,9 +1531,9 @@ public abstract class VarkaTypeConformance {
       return e;
     }
 
-    /** The pairs from {@code from}, its identity cast left out: the analyzer removes that one. */
+    /** The pairs from {@code from}, among them one to itself where the type has several forms. */
     static List<CastPair> casts(String from) {
-      return CASTS.stream().filter(f -> f[0].equals(from) && !f[1].equals(from))
+      return CASTS.stream().filter(f -> f[0].equals(from))
           .map(f -> new CastPair(f[0], f[1], f[9])).toList();
     }
 

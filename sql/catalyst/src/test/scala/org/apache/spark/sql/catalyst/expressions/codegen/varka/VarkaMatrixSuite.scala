@@ -58,6 +58,8 @@ class VarkaMatrixSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(named === expected)
     assert(VarkaMatrix.configurations.contains("lanesOverride=4"))
     assert(VarkaMatrix.configurations.contains("division=DOUBLE_DIV"))
+    // A node kind's own option the compiler builds the node of runs over its subject (VARKA-604).
+    assert(VarkaMatrix.configurations.contains("lanesOverride=2,decimalRemainderTwoLane=true"))
   }
 
   test("an arm that emits what the defaults or another arm emits does not run") {
@@ -199,6 +201,7 @@ class VarkaMatrixSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(VarkaMatrixRuns.changesC2("lanesOverride=4,narrowGroupStore=COMBINED"))
     assert(VarkaMatrixRuns.changesC2("uncountedMainLoop=true"))
     assert(VarkaMatrixRuns.changesC2("stripCalls=false"))
+    assert(VarkaMatrixRuns.changesC2("checkedIntMultiply=LONG_TREE"))
     assert(VarkaMatrixRuns.changesC2("mathPortSinh=true"))
     assert(VarkaMatrixRuns.changesC2("mathPortCosh=true"))
     assert(VarkaMatrixRuns.changesC2("mathPortTanh=true"))

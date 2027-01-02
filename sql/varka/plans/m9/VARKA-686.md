@@ -1301,6 +1301,7 @@ To be written when the row closes.
   this plan expects. On an EPYC 9V45, `int.MIN`, `long.gather`, `long.gather_then_int` and
   `long.int_then_gather` are `I` with 0.0 bytes a row at 512 and at 256 bits; at 128 bits `int.MIN`
   is `I` and `long.gather` is `F`, 120 bytes a row. On the Arm runner, which has SVE, both are `I`.
+  The files are `results/VARKA-686-census-52610079092-x86_64.json` and `-aarch64.json`.
 - **Owed:** `operator_census.json`, on the laptop; the
   three planted faults, which need a JVM.
 
@@ -1432,3 +1433,28 @@ run, and both of the loop's pins are worked out by hand.
   defaults only where the ladder takes the table.
 - **Owed:** Build; the matrix; the four planted faults; `VarkaZoneIndexBenchmark` at 256 and 512
   bits, whose ratio says whether the default stands.
+
+**The comparison, read on 31 December 2026:** it replaces the benchmark in "Owed" above. The map wins
+in all eight cases, so by the rule of 5.6 the default stays `MAP`. The last section of each file, the
+map's median over the spill's:
+
+| kernel | 512 bits, EPYC 9V45 | 256 bits, EPYC 9V74 |
+| :--- | ---: | ---: |
+| one zone, ten years | 0.771 | 0.742 |
+| one zone, 1900 to 2100 | 0.763 | 0.850 |
+| two zones, ten years | 0.684 | 0.725 |
+| two zones, 1900 to 2100 | 0.746 | 0.694 |
+
+- **The files,** each of one run: `results/VARKA-686-index-epyc9v45-results.txt` (run 52817104033,
+  commit `c16634555da`) and `results/VARKA-686-index-epyc9v74avx512-256bit-results.txt` (run
+  52921840369, commit `4371a1a5503`), with a provenance file beside each. The classes of the index
+  map, the table and the zone lowering are the same at both commits and in the merged part. Other
+  classes of the emitter differ, and the kernels' bytes were not compared.
+- **How sure it is.** There is one run a width. In each case the slowest of the map's readings is
+  below the fastest of the spill's. The two columns are two CPUs, so they are not compared with each
+  other. A size of the gain quoted from the smaller ones, 0.850 above all, needs a second run
+  (`sql/varka/.agents/measurements.md`); the rule asks only which side of 1 they are on.
+- **Not read:** an EPYC 7763, which has no AVX-512. The 256 bits here are a 9V74 that has it, held to
+  32-byte vectors by `-XX:MaxVectorSize=32`.
+- The laptop's loops had said 0.92 at eight lanes and 0.95 at four. The kernels here gain more, but on
+  other CPUs, so whether the kernel or the CPU makes the difference is not known.

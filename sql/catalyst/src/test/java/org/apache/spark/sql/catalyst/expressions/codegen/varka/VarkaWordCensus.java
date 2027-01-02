@@ -74,6 +74,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.BoundedDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.FloatRemainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.PairRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.CanonicalBits;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaHashNodes.HashStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitCount;
@@ -270,7 +272,8 @@ public final class VarkaWordCensus {
           && nn.child().equals(x.thenNode())
           ? orW(pure(x.thenNode(), coalesce, absorb), pure(x.elseNode(), coalesce, absorb), absorb)
           : null;
-      case MakeDate _, IntArith _, IntNeg _, ConstDivide _, BoundedDivide _, Cond _,
+      case MakeDate _, IntArith _, IntDivide _, PairRemainder _, IntNeg _, ConstDivide _,
+          BoundedDivide _, Cond _,
           CondValue _, VarkaLeafNodes.NullValue _, BoolOutput _, GuardedDay _, GuardedRange _,
           WidenLane _, NarrowLane _, ConvertLane _, ReinterpretLane _, WidenDecimal _,
           VarkaDecimalNodes.InterleaveDecimal _ -> null;

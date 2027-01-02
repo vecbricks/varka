@@ -155,7 +155,6 @@ NEEDS = ["done", "plumbing", "semantics", "ulp", "hard"]  # hard: empty since 14
 DECLINED = "owner's decision, 14 October 2026"
 
 STRING = "STRING input or output: owner's decision, 14 October 2026"
-NANOS = "nanosecond timestamps, precision 7 to 9: phase 2 of milestone 9, rows 661 and 675"
 FOLDED = "a constant per query: folded to a literal before Varka sees it"
 OPTIMIZER_ONLY = (
     "no query reaches Varka with it: the optimizer removes or adds it before Varka sees a plan;"
@@ -232,8 +231,6 @@ NAME_EXCLUSIONS = {
     "localtimestamp": FOLDED,
     "current_timestamp": FOLDED,
     "now": FOLDED,
-    "timestamp_nanos": NANOS,
-    "unix_nanos": NANOS,
     "window": "STRUCT result: nested types, no representation",
     "session_window": "STRUCT result: nested types, no representation",
     "window_time": "STRUCT input: nested types, no representation",
@@ -249,7 +246,12 @@ NAME_EXCLUSIONS = {
     # conversion
     "binary": "BINARY: outside the type set",
     "string": STRING,
+    "to_file": "FILE: outside the type set",
+    "try_to_file": "FILE: outside the type set",
     # misc
+    "create_file": "FILE: outside the type set",
+    "copy_file": "FILE: outside the type set",
+    "try_copy_file": "FILE: outside the type set",
     "try_aes_decrypt": "BINARY: outside the type set",
     "aes_encrypt": "BINARY: outside the type set",
     "aes_decrypt": "BINARY: outside the type set",
@@ -260,6 +262,10 @@ NAME_EXCLUSIONS = {
     "assert_true": "NULL-typed result: raises or returns null, nothing to compute",
     "raise_error": "NULL-typed result: raises or returns null, nothing to compute",
     "uuid": RANDOM,
+    "uuidv4": RANDOM,
+    "uuidv7": RANDOM,
+    "uuid_extract_version": "UUID input: outside the type set",
+    "uuid_extract_timestamp": "UUID input: outside the type set",
     "spark_partition_id": "a per-task fact, not a function of the row",
     "input_file_name": STRING,
     "input_file_block_start": "a per-file fact, not a function of the row",
@@ -408,11 +414,83 @@ def admission_errors(asked, admission):
     return errors
 
 
+def one_setting(answer):
+    """(the ANSI setting that rejects, its error class) for an answer that Spark gives under one
+    setting alone, the call being taken under the other; None for every other answer. The suite
+    writes such an answer as "ANSI:<class>" or "LEGACY:<class>", and an answer that both settings
+    reject as the one class or as "ANSI:<class>,LEGACY:<class>".
+
+    >>> one_setting("ANSI:X.Y"), one_setting("LEGACY:X.Y")
+    (('ANSI', 'X.Y'), ('LEGACY', 'X.Y'))
+    >>> [one_setting(a) for a in (ACCEPTED, "X.Y", "ANSI:X.Y,LEGACY:Z", UNASKED)]
+    [None, None, None, None]
+    """
+    m = re.fullmatch(r"(ANSI|LEGACY):([^,:]+)", answer)
+    return m.groups() if m else None
+
+
+def alone(name, admission):
+    """For the entry `name`, each nanosecond type that is admitted and that Spark takes under one
+    ANSI setting alone at some precision: {type: [(the setting that rejects, the clause of the
+    census's reason column)]}. A row that fuses such a cell owes a kernel that declines under
+    the rejecting setting and a test of that decline (the owner's answer of 27 November 2026,
+    VARKA-661.md 13); row() holds a fused claim to it.
+
+    >>> adm = {("year", NS[0]): (("ANSI:X.Y",) * 3, "-"),
+    ...        ("year", NS[-1]): ((ACCEPTED, "LEGACY:Z", "ANSI:X.Y"), "-")}
+    >>> for x, clauses in alone("year", adm).items():
+    ...     for clause in clauses:
+    ...         print(x, clause)
+    ntz_ns ('ANSI', 'Spark takes ntz_ns under LEGACY alone: ANSI raises X.Y')
+    ltz_ns ('ANSI', 'Spark takes ltz_ns under LEGACY alone at precision 9: ANSI raises X.Y')
+    ltz_ns ('LEGACY', 'Spark takes ltz_ns under ANSI alone at precision 8: LEGACY raises Z')
+    >>> alone("year", {("year", NS[0]): (("X.Y", "ANSI:X.Y", ACCEPTED), "-")}), alone("abs", adm)
+    ({}, {})
+    """
+    out = {}
+    for x in NS:
+        answers = admission.get((name, x), ((UNASKED,) * 3, "-"))[0]
+        split = [one_setting(a) for a in answers]
+        if any(a != ACCEPTED and s is None for a, s in zip(answers, split)):
+            continue  # not admitted: no line, no answer yet, or rejected under both settings
+        clauses = []
+        for setting, other in (("ANSI", "LEGACY"), ("LEGACY", "ANSI")):
+            at = [str(7 + i) for i, s in enumerate(split) if s and s[0] == setting]
+            if at:
+                where = "" if len(at) == 3 else f" at precision {', '.join(at)}"
+                why = " and ".join(dict.fromkeys(s[1] for s in split if s and s[0] == setting))
+                clauses.append(
+                    (setting, f"Spark takes {x} under {other} alone{where}: {setting} raises {why}")
+                )
+        if clauses:
+            out[x] = clauses
+    return out
+
+
+def names_decline(note, setting):
+    """Whether an entry's note names the test of the kernel's decline under the ANSI `setting`, in
+    the form row() asks for: "declines under <setting>: <suite>, <test>", the suite a class name
+    that ends in Suite and the test its name or its sentence, up to the note's next ";". The
+    words alone name no test.
+
+    >>> names_decline('a relabel; declines under ANSI: VarkaYearSuite, "year declines"', "ANSI")
+    True
+    >>> notes = ("declines under ANSI: ", "declines under ANSI: VarkaYearSuite",
+    ...          "declines under ANSI: VarkaYearSuite, ; x", "declines under ANSI: , a test",
+    ...          "declines under ANSI: Varka, a test", "declines under LEGACY: VarkaYearSuite, t")
+    >>> [names_decline(n, "ANSI") for n in notes]
+    [False, False, False, False, False, False]
+    """
+    return re.search(rf"declines under {setting}: \w+Suite, [^\s;][^;]*", note) is not None
+
+
 def admit_nanos(name, t, admission, errors):
     """An entry's types `t` with the nanosecond types as Spark's own answer has them: (types,
-    results, rejected). A nanosecond type is admitted when Spark accepts the entry over it at
-    every precision; otherwise it leaves the types, and `rejected` says at which precisions
-    Spark rejects it and with which error class. Only an entry that takes a timestamp is asked.
+    results, rejected). A nanosecond type is admitted when, at every precision, Spark accepts
+    the entry over it under at least one ANSI setting; otherwise it leaves the types, and
+    `rejected` says at which precisions Spark rejects it under both settings and with which
+    error class. alone() says where one setting alone takes an admitted type. Only an entry that
+    takes a timestamp is asked.
 
     >>> adm = {("year", NS[0]): ((ACCEPTED,) * 3, "int"),
     ...        ("year", NS[-1]): ((ACCEPTED, "X.Y", "X.Y"), "-")}
@@ -425,6 +503,15 @@ def admit_nanos(name, t, admission, errors):
     (['int'], [], [])
     >>> admit_nanos("try_eval", ["ntz", "ntz_ns"], {}, [])
     (['ntz'], [], [])
+    >>> adm[("year", NS[-1])] = ((ACCEPTED, "ANSI:X.Y", "LEGACY:X.Y"), "-")
+    >>> admit_nanos("year", ["date", "ntz"], adm, [])
+    (['date', 'ntz', 'ntz_ns', 'ltz_ns'], ['int'], [])
+    >>> adm[("year", NS[-1])] = ((ACCEPTED, "ANSI:X.Y,LEGACY:Z", "ANSI:X.Y"), "-")
+    >>> admit_nanos("year", ["date", "ntz"], adm, [])[2]
+    ['ltz_ns at precision 8: ANSI:X.Y,LEGACY:Z']
+    >>> adm[("year", NS[-1])] = ((ACCEPTED, "X.Y", "Z"), "-")
+    >>> admit_nanos("year", ["date", "ntz"], adm, [])[2]  # two classes, each named
+    ['ltz_ns at precision 8, 9: X.Y and Z']
     """
     results, rejected = [], []
     if name in NOT_ASKED:
@@ -441,7 +528,8 @@ def admit_nanos(name, t, admission, errors):
             )
             t = [y for y in t if y != x]
             continue
-        no = [str(7 + i) for i, a in enumerate(answers) if a != ACCEPTED]
+        both = [a for a in answers if a != ACCEPTED and one_setting(a) is None]
+        no = [str(7 + i) for i, a in enumerate(answers) if a in both]
         if not no:
             t = sorted(set(t) | {x}, key=ORDER.index)
             if result != "-" and result not in results:
@@ -449,9 +537,74 @@ def admit_nanos(name, t, admission, errors):
         else:
             t = [y for y in t if y != x]
             at = "" if len(no) == 3 else f" at precision {', '.join(no)}"
-            why = next(a for a in answers if a != ACCEPTED)
+            why = " and ".join(dict.fromkeys(both))
             rejected.append(f"{x}{at}: {why}")
     return t, results, rejected
+
+
+def nanos_owners(text, errors):
+    """The curated file's section [nanos] as {entry: (the rows that owe its nanosecond types, the
+    need they leave)}. An entry named twice is an error, as is a need the census does not know or
+    `done`, which no cell that is owed has.
+
+    >>> errors = []
+    >>> nanos_owners("699|plumbing|= <\\n699,673|semantics|hour =", errors)["hour"], errors
+    (('699,673', 'semantics'), ['[nanos] names = twice'])
+    >>> _ = nanos_owners("699|done|=", errors)
+    >>> errors[1]
+    "[nanos]: need 'done' of rows 699"
+    """
+    owners = {}
+    for rows, need, names in parse_table(text, 3):
+        if need not in NEEDS[1:]:
+            errors.append(f"[nanos]: need {need!r} of rows {rows}")
+        for name in names.split():
+            if name in owners:
+                errors.append(f"[nanos] names {name} twice")
+            owners[name] = (rows, need)
+    return owners
+
+
+def owe_nanos(name, t, fused, need, rows, note, owners, errors):
+    """An entry's (need, rows, note) with its nanosecond types in them: the rows that owe the two
+    types join the entry's, and while an admitted one is not fused the note says whose it is and
+    the need is the harder of the entry's own and the one it leaves. An entry whose own line lists
+    no other type (unix_nanos) says all three itself.
+
+    >>> owners = {"year": ("673", "semantics")}
+    >>> owe_nanos("year", ["date", *NS], ["date"], "done", "340", "a", owners, [])
+    ('semantics', '340,673', 'a; ntz_ns, ltz_ns: row 673')
+    >>> owe_nanos("year", ["date", *NS], ["date", NS[0]], "ulp", "340", "", owners, [])
+    ('ulp', '340,673', 'ltz_ns: row 673')
+    >>> owe_nanos("year", ["date", *NS], ["date", *NS], "done", "340,673", "a", owners, [])
+    ('done', '340,673', 'a')
+    >>> owe_nanos("year", ["date"], ["date"], "done", "340", "a", owners, [])
+    ('done', '340', 'a')
+    >>> errors = []
+    >>> owe_nanos("hour", ["time", NS[0]], ["time"], "done", "340", "", owners, errors)
+    ('done', '340', '')
+    >>> errors
+    ['hour: Spark takes ntz_ns, and no line of [nanos] names the row that owes it']
+    """
+    admitted = [x for x in t if x in NS]
+    if not admitted or admitted == t:
+        return need, rows, note
+    if name not in owners:
+        errors.append(
+            f"{name}: Spark takes {', '.join(admitted)}, and no line of [nanos] names the row that"
+            " owes it"
+        )
+        return need, rows, note
+    owing, left = owners[name]
+    held = [r for r in rows.split(",") if r]
+    rows = ",".join(held + [r for r in owing.split(",") if r not in held])
+    owed = [x for x in admitted if x not in fused]
+    if owed:
+        if need in NEEDS:
+            need = max(need, left, key=NEEDS.index)
+        said = f"{', '.join(owed)}: row{'s' if ',' in owing else ''} {owing.replace(',', ', ')}"
+        note = "; ".join(x for x in (note, said) if x)
+    return need, rows, note
 
 
 def read(path):
@@ -459,8 +612,10 @@ def read(path):
         return f.read()
 
 
+# The first form takes the wrappers of `expression` too, such as `uuidExpression`, so that one
+# the patterns of registry() do not know fails the count there.
 ENTRY_START = (
-    r"\bexpression\[|\bexpressionBuilder\(|\bexpressionGeneratorBuilderOuter\(|"
+    r"\b\w*[eE]xpression\[\w+\]\(|\bexpressionBuilder\(|\bexpressionGeneratorBuilderOuter\(|"
     r"\bcastAlias\(|\.registryEntry\b"
 )
 # The cast aliases and the type each casts to: their admitted sources come from legal().
@@ -495,6 +650,7 @@ def registry():
     section = None
     patterns = [
         (r'expression\[(\w+)\]\(\s*"([^"]+)"', lambda m: (m.group(2), m.group(1))),
+        (r'uuidExpression\[(\w+)\]\(\s*"([^"]+)"', lambda m: (m.group(2), m.group(1))),
         (r'expressionBuilder\(\s*"([^"]+)",\s*(\w+)', lambda m: (m.group(1), m.group(2))),
         (
             r'expressionGeneratorBuilderOuter\(\s*"([^"]+)",\s*(\w+)',
@@ -582,6 +738,8 @@ def coverage_index():
     index = collections.defaultdict(set)
     index["#sql"] = {}
     index["#casts"] = set()
+    index["#bands"] = nanos_bands(data)
+    index["#cast_bands"] = cast_bands(data)
     for row in data["expressions"]:
         for operand in row["operands"]:
             cls, t = operand.split(":")
@@ -663,6 +821,11 @@ def build():
     admission = nanos_admission()
     classes = defined_classes()
     errors = []
+    owners = nanos_owners(sections.get("nanos", ""), errors)
+    nanos = (admission, owners)
+    asked = asked_entries()
+    for name in sorted(set(owners) - set(asked)):
+        errors.append(f"[nanos] names {name}, which takes no timestamp or is not asked")
     seen = set()
     out = []
     for section, name, cls in entries:
@@ -673,9 +836,8 @@ def build():
         if name in curated:
             if reason:
                 errors.append(f"{name}: both curated and excluded ({reason})")
-            _, types, result, fused, need, rows, note = curated[name]
-            r = row(section, name, cls, types, result, fused, need, rows, note, cov, errors, probe)
-            out.append(r)
+            claim = curated[name][1:]
+            out.append(row(section, name, cls, *claim, cov, errors, probe, nanos))
         elif reason:
             out.append([name, cls, section, "out", reason, "", "", "", "", "", "", "", ""])
         else:
@@ -683,10 +845,10 @@ def build():
     for name in curated:
         if name not in seen:
             errors.append(f"{name}: curated but no longer registered")
-    for name, cls, family, types, result, fused, need, rows, note in implicit:
+    for name, cls, family, *claim in implicit:
         if cls not in classes:
             errors.append(f"{name}: class {cls} is not defined in the sources")
-        r = row("implicit", name, cls, types, result, fused, need, rows, note, cov, errors, probe)
+        r = row("implicit", name, cls, *claim, cov, errors, probe, nanos)
         r[2] = "implicit: " + family
         out.append(r)
     for name, cls, family, reason in implicit_out:
@@ -697,11 +859,11 @@ def build():
         out.append(
             [name, cls, "implicit: " + family, "out", reason, "", "", "", "", "", "", "", ""]
         )
-    errors += admission_errors(asked_entries(), admission)
+    errors += admission_errors(asked, admission)
     return out, errors
 
 
-def row(section, name, cls, types, result, fused, need, rows, note, cov, errors, probe):
+def row(section, name, cls, types, result, fused, need, rows, note, cov, errors, probe, nanos=None):
     """One census entry's row, each claim rule it breaks appended to `errors`.
 
     Each rule is shown failing on a planted claim (VARKA-504), against a coverage index whose one
@@ -734,6 +896,51 @@ def row(section, name, cls, types, result, fused, need, rows, note, cov, errors,
     ["year: need plumbing disagrees with fused ['date'] of ['date']"]
     >>> claim("date", "", "unplanned")  # a need the census does not know
     ["year: unknown need 'unplanned'"]
+    >>> def stamp(bands, fused="ntz_ns", need="done"):  # an entry of PRECISION
+    ...     errors = []
+    ...     c = {"TimestampAdd": {"ntz_ns"}, "#sql": {},
+    ...          "#bands": {("timestampadd", "TimestampAdd", "ntz_ns"): bands}}
+    ...     row("implicit", "timestampadd", "TimestampAdd", "ntz_ns", "same", fused, need, "",
+    ...         "", c, errors, {})
+    ...     return errors
+    >>> stamp({"p7", "p8", "p9"})  # fault: a claim with every precision refused
+    []
+    >>> stamp({"p9"})[0].split(" column of ")[1]  # fault: a claim with a precision missing passes
+    'precision 7, 8: mark it ntz_ns^'
+    >>> stamp({"p9"}, "ntz_ns^", "semantics")  # fault: a claim in part held to every precision
+    []
+
+    The admission table's rules, each on a planted table: `row` is asked for its reason, types and
+    result columns and for its errors. `asked` is the entry's line with `nanos`, the table and the
+    owners of [nanos].
+
+    >>> def asked(name, ntz, types="ntz", result="int", fused="", note="", got="-"):
+    ...     adm = {(name, NS[0]): (ntz, got), (name, NS[-1]): (("X.Y",) * 3, "-")}
+    ...     owners = {"year": ("673", "semantics")}
+    ...     errors = []
+    ...     r = row("datetimeExpressions", name, "Year", types, result, fused, "semantics", "",
+    ...             note, {"Year": {"ntz", "ntz_ns"}, "#casts": set()}, errors, {}, (adm, owners))
+    ...     return r[4:7], errors
+    >>> yes, split = (ACCEPTED,) * 3, ("ANSI:X.Y",) * 3
+    >>> asked("year", ("X.Y",) * 3, types="ntz,NS")  # a type typed by hand that Spark rejects
+    (['Spark rejects ntz_ns: X.Y; Spark rejects ltz_ns: X.Y', 'ntz', 'int'], [])
+    >>> asked("year", yes)[0][1:]  # a type Spark takes, which the curated line does not list
+    ['ntz,ntz_ns', 'int']
+    >>> asked("year", yes, result="ntz", got=NS[0])[0][2]  # the result type is the table's too
+    'ntz,ntz_ns'
+    >>> asked("year", split)[0][0].split("; ")[1]  # one ANSI setting alone: admitted, and said
+    'Spark takes ntz_ns under LEGACY alone: ANSI raises X.Y'
+    >>> asked("year", yes, fused="ntz_ns")[1]
+    []
+    >>> for f in (NS[0], NS[0] + "^"):  # a claim over it, whole or in part, owes the decline
+    ...     e = asked("year", split, fused=f)[1]
+    ...     print(len(e), e[0].split('"')[1])
+    1 declines under ANSI: <suite>, <test>
+    1 declines under ANSI: <suite>, <test>
+    >>> asked("year", split, fused=NS[0], note="declines under ANSI: VarkaYearSuite, t")[1]
+    []
+    >>> asked("cast", yes, types="ntz,NS", fused="matrix")[0]  # a cast entry is the cast table's
+    ['', 'ntz,ntz_ns,ltz_ns', 'int']
     """
     if (name in CAST_ALIASES) != (types == "legal") and section != "implicit":
         errors.append(f"{name}: a cast alias, and only one, takes its sources from legal()")
@@ -747,12 +954,15 @@ def row(section, name, cls, types, result, fused, need, rows, note, cov, errors,
     # (and so the done-when denominator) and is recorded in the reason column instead.
     declined = expand(",".join(p[:-1] for p in types.split(",") if p.endswith("!")))
     t = expand(",".join(p for p in types.split(",") if p and not p.endswith("!")))
-    # A nanosecond type is admitted by Spark's own answer and by no list (m9/PLAN.md 2.4): until
-    # the census reads that answer, no entry admits one but a cast entry, whose types are the
-    # cast table's, which VarkaCastMatrixSuite holds to Cast.
-    if name not in CAST_ENTRY_MODES:
-        t = [x for x in t if x not in NS]
-    res = t if result == "same" else expand(result)
+    # A nanosecond type is admitted by Spark's own answer (nanos_admission), not by this file;
+    # a cast entry's types are the cast table's, which VarkaCastMatrixSuite holds to Cast.
+    asked = nanos is not None and name not in CAST_ENTRY_MODES
+    more, rejected, one = [], [], {}
+    if asked:
+        admission, owners = nanos
+        t, more, rejected = admit_nanos(name, t, admission, errors)
+        one = alone(name, admission)
+    res = t if result == "same" else expand(",".join([result] + more))
     fused_by_matrix = fused == "matrix" and name in CAST_ENTRY_MODES
     if fused_by_matrix:
         fused = matrix_fused(name, t, probe, cov)
@@ -782,6 +992,17 @@ def row(section, name, cls, types, result, fused, need, rows, note, cov, errors,
         if not any(x in cov.get(c, set()) for c in check_classes):
             classes = " or ".join(check_classes)
             errors.append(f"{name}: no coverage row has a {classes} node over a {x} operand")
+    for x in f:
+        if x in NS and name in PRECISION:
+            held = cov.get("#bands", {})
+            seen = set().union(*(held.get((name, c, x), set()) for c in check_classes))
+            missing = [b[1:] for b in PRECISION_BANDS if b not in seen]
+            if missing:
+                errors.append(
+                    f"{name}: its answer over {x} depends on the precision, and no coverage row"
+                    f" holds its {PRECISION[name][1]} call over a column of precision"
+                    f" {', '.join(missing)}: mark it {x}^"
+                )
     for x in partial:
         if x not in t:
             errors.append(f"{name}: type {x} fused in part is not among its types")
@@ -790,17 +1011,38 @@ def row(section, name, cls, types, result, fused, need, rows, note, cov, errors,
         if not any(x in cov.get(c, set()) for c in check_classes):
             classes = " or ".join(check_classes)
             errors.append(f"{name}: no coverage row has a {classes} node over a {x} operand")
+    # A type that Spark takes under one ANSI setting alone is admitted, and a claim over it owes
+    # the other setting: a kernel that declines there by name, and the test of that decline,
+    # which the note names by its suite and its name (names_decline).
+    for x in [*f, *partial]:
+        for setting, clause in one.get(x, []):
+            if not names_decline(note, setting):
+                errors.append(
+                    f"{name}: {clause}, so a fused claim over {x} needs a kernel that declines"
+                    f" under {setting} by name and a test of that decline: name the test in the"
+                    f' note as "declines under {setting}: <suite>, <test>"'
+                )
     if need not in NEEDS:
         errors.append(f"{name}: unknown need {need!r}")
-    if (need == "done") != (set(f) == set(t)):
-        errors.append(f"{name}: need {need} disagrees with fused {f} of {t}")
+    # A curated line's need leaves out the nanosecond types, which owe_nanos() adds, so an answer
+    # of Spark's that moves rewrites no line.
+    own = ([x for x in t if x not in NS] or t) if asked else t
+    own_fused = [x for x in f if x in own or x not in NS]
+    if (need == "done") != (set(own_fused) == set(own)):
+        errors.append(f"{name}: need {need} disagrees with fused {own_fused} of {own}")
+    if own != t:
+        need, rows, note = owe_nanos(name, t, f, need, rows, note, owners, errors)
     lanes = [x for x in ORDER if x in NEW and (x in t or x in res)]
     return [
         name,
         cls,
         section,
         "in",
-        f"declined {','.join(declined)}: {DECLINED}" if declined else "",
+        "; ".join(
+            ([f"declined {','.join(declined)}: {DECLINED}"] if declined else [])
+            + ["Spark rejects " + r for r in rejected]
+            + [clause for x in NS for _, clause in one.get(x, [])]
+        ),
         ",".join(t),
         ",".join(res),
         ",".join(f),
@@ -884,6 +1126,262 @@ def decimal_representation_lines(scoped):
     return lines
 
 
+# The entries whose answer over a nanosecond timestamp depends on the type's precision. For
+# each: the spellings of its call in SQL, the keyword its first argument must be for the answer
+# to depend on the precision, the position of its timestamp argument, and what reads the
+# precision in Spark. Every other entry reads the two words alone, so a kernel at one precision
+# is the kernel at all three. A fused claim of a listed entry needs, for each precision 7, 8 and
+# 9, a coverage row that holds such a call over a column of that precision (nanos_bands;
+# m9/VARKA-660.md 4.4); until then it is fused in part. A coverage row is also a query of the
+# coverage differential, so such a call is run against Spark's row path.
+PRECISION = {
+    # SqlBaseParser.g4, #timestampadd: name=(TIMESTAMPADD | DATEADD | DATE_ADD), unit=datetimeUnit.
+    "timestampadd": (
+        ("timestampadd", "dateadd", "date_add"),
+        "NANOSECOND",
+        2,
+        "the NANOSECOND unit floors the sum to the type's step (DateTimeUtils.timestampAddNanos)",
+    ),
+}
+PRECISION_BANDS = ("p7", "p8", "p9")
+# A nanosecond type with its precision, as a cast's target is written in a coverage row's SQL.
+CAST_TARGET = re.compile(r"timestamp_(ntz|ltz)\s*\(\s*([789])\s*\)", re.IGNORECASE)
+
+
+def reads_precision(src, dst):
+    """Whether a cast's answer depends on the target's precision: a nanosecond target, from a
+    source that can hold digits below its step, which are TIME and the nanosecond types. Such a
+    pair counts fused only with a coverage row that casts to each precision (cast_bands).
+
+    >>> # Fault: a pair that reads the precision left out of the band, or one that does not in it.
+    >>> [(s, d) for s in ORDER for d in ORDER if reads_precision(s, d)]
+    [('time', 'ntz_ns'), ('time', 'ltz_ns'), ('ntz_ns', 'ntz_ns'), ('ntz_ns', 'ltz_ns'), \
+('ltz_ns', 'ntz_ns'), ('ltz_ns', 'ltz_ns')]
+    """
+    return dst in NS and src in ("time", *NS)
+
+
+def sql_code(sql):
+    r"""A coverage row's SQL with its string literals and its comments blanked, so that a word
+    inside one is no code. A doubled quote and a backslash escape stay inside a literal, and in a
+    raw literal, R'...', a backslash is a character. Two forms of SqlBaseLexer.g4 are not read: a
+    $$...$$ string and a comment inside a comment.
+
+    >>> sql_code("f(a, 'it''s NANOSECOND') > b").split()  # fault: a string read as code
+    ['f(a,', ')', '>', 'b']
+    >>> sql_code("a /* NANOSECOND */ > b -- NANOSECOND").split()  # fault: a comment read as code
+    ['a', '>', 'b']
+    >>> sql_code(r"f('it\'s NANOSECOND', a)").split()  # fault: a string ended at an escaped quote
+    ['f(', ',', 'a)']
+    >>> sql_code(r"f(R'\', a, 'b')").split()  # fault: a raw string's backslash read as an escape
+    ['f(', ',', 'a,', ')']
+    """
+    literal = r"""\b[rR]'[^']*'|\b[rR]"[^"]*"|'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*\""""
+    return re.sub(literal + r"|/\*.*?\*/|--[^\n]*", " ", sql, flags=re.DOTALL)
+
+
+def sql_calls(code, names):
+    """The calls of the functions `names` in `code` (sql_code's result), in any case and at any
+    depth: (name in lower case, the call's arguments). A call whose brackets do not close is
+    left out.
+
+    >>> # Faults: a split at a nested call's comma; a nested or a mixed-case call missed; a call
+    >>> # that does not close kept.
+    >>> sql_calls("g(TimestampAdd(HOUR, f(i, 1), n7)) > dateadd(DAY, 1, d", ("timestampadd",
+    ...           "dateadd"))
+    [('timestampadd', ['HOUR', 'f(i, 1)', 'n7'])]
+    """
+    out = []
+    for m in re.finditer(r"\b(" + "|".join(names) + r")\s*\(", code, re.IGNORECASE):
+        depth, start, args = 1, m.end(), []
+        for i in range(m.end(), len(code)):
+            if code[i] == "(":
+                depth += 1
+            elif code[i] == ")":
+                depth -= 1
+                if depth == 0:
+                    out.append((m.group(1).lower(), args + [code[start:i].strip()]))
+                    break
+            elif code[i] == "," and depth == 1:
+                args.append(code[start:i].strip())
+                start = i + 1
+    return out
+
+
+def bare_column(text, columns):
+    """The column `text` is, when it is one column's name and nothing more, with or without
+    brackets around it; else None. An argument that is a cast or a call or a sum has a type the
+    census does not know, so it is no column here.
+
+    >>> # Faults: a bracketed column refused; a sum or a call taken for the column inside it.
+    >>> [bare_column(t, {"n7", "i"}) for t in ("n7", " ( n7 ) ", "n7 + i", "f(n7)", "x")]
+    ['n7', 'n7', None, None, None]
+    """
+    name = text.strip()
+    while name.startswith("(") and name.endswith(")"):
+        name = name[1:-1].strip()
+    return name if name in columns else None
+
+
+def nanos_bands(data):
+    """Per listed entry, Catalyst class and nanosecond type, the precisions at which a coverage
+    row shows the entry's dependence: {(entry, class, type): {"p7", ...}}. A precision counts
+    when the row's SQL, its strings and comments apart, holds a call of the entry (PRECISION's
+    spellings, in any case) whose first argument is the keyword and whose timestamp argument is
+    a bare column of that precision. The class is an operand of the row that takes the
+    column's type. Any other row counts for nothing, and so does any other argument: a cast, a
+    call or a sum in the timestamp's place has a precision the census does not know.
+
+    >>> def bands(*sqls):
+    ...     data = {"columns": {"n7": "timestamp_ntz(7)", "n8": "timestamp_ntz(8)",
+    ...                         "n9": "timestamp_ntz(9)", "i": "bigint"},
+    ...             "expressions": [{"executable": s, "operands": ["TimestampAdd:ntz_ns"]}
+    ...                             for s in sqls]}
+    ...     return sorted(nanos_bands(data).get(("timestampadd", "TimestampAdd", "ntz_ns"), ()))
+    >>> bands("concat('timestampadd(NANOSECOND, i, n7)', 'x') = 'x'")  # fault: a call in a string
+    []
+    >>> bands("n7 = n7 /* timestampadd(NANOSECOND, i, n7) */")  # fault: a call in a comment
+    []
+    >>> # Fault: a call of another unit counted.
+    >>> bands("timestampadd(NANOSECOND, i, n9) > timestampadd(HOUR, i, n7)")
+    ['p9']
+    >>> bands("timestampadd(NANOSECOND, i, n9) = n7")  # fault: a column outside the call counted
+    ['p9']
+    >>> # Fault: the column inside a cast, or inside another call, taken for the argument.
+    >>> bands("timestampadd(NANOSECOND, i, CAST(n9 AS TIMESTAMP_NTZ(7)))")
+    []
+    >>> bands("timestampadd(NANOSECOND, i, timestampadd(HOUR, i, n7))")
+    []
+    >>> # Fault: a call Spark takes refused, for its spelling, case, nesting or brackets.
+    >>> bands("timestampadd(nanosecond, i, n7)", "date_trunc('DAY', DateAdd(NANOSECOND, i, n8))",
+    ...       "DATE_ADD(NANOSECOND, 0, (n9))")
+    ['p7', 'p8', 'p9']
+    """
+    columns = {n: column_type(t) for n, t in data["columns"].items()}
+    columns = {n: tb for n, tb in columns.items() if tb[0] in NS}
+    bands = collections.defaultdict(set)
+    for row in data["expressions"]:
+        code = sql_code(row["executable"])
+        for entry, (names, keyword, at, _) in PRECISION.items():
+            for _, args in sql_calls(code, names):
+                column = bare_column(args[at], columns) if len(args) > at else None
+                if column is None or args[0].upper() != keyword:
+                    continue
+                t, band = columns[column]
+                for operand in row["operands"]:
+                    cls, takes = operand.split(":")
+                    if takes == t:
+                        bands[(entry, cls, t)].add(band)
+    return bands
+
+
+def cast_bands(data):
+    """Per cast pair that reads its target's precision, the precisions the coverage rows cast
+    to: {(from, to): {"p7", ...}}. A precision counts when the row performs the pair's cast (its
+    `casts`) and its SQL, its strings and comments apart, holds a cast written CAST(x AS T),
+    TRY_CAST(x AS T) or x::T, where T is the target type at that precision and x is a bare
+    column of the pair's source type. A cast of another source, a typed literal, a cast the
+    analyzer adds and a cast of anything but a column count for nothing. So does a cast that
+    can floor no value: to 7 or 8 from a column with no more digits than that, and to the
+    column's own type and precision, which the analyzer removes.
+
+    >>> def bands(sql, *casts):
+    ...     data = {"columns": {"t": "time(9)", "u": "time", "d": "date", "n9": "timestamp_ntz(9)"},
+    ...             "expressions": [{"executable": sql, "casts": [c + ":ansi" for c in casts]}]}
+    ...     return {k: sorted(v) for k, v in cast_bands(data).items()}
+    >>> # Fault: a cast in a string counted.
+    >>> bands("CAST(t AS TIMESTAMP_NTZ(9)) <> 'CAST(t AS TIMESTAMP_NTZ(7))'", "time>ntz_ns")
+    {('time', 'ntz_ns'): ['p9']}
+    >>> # Fault: a cast credited to another source the row casts.
+    >>> bands("CAST(t AS TIMESTAMP_NTZ(9)) = CAST(n9 AS TIMESTAMP_NTZ(7))", "time>ntz_ns",
+    ...       "ntz_ns>ntz_ns")
+    {('time', 'ntz_ns'): ['p9'], ('ntz_ns', 'ntz_ns'): ['p7']}
+    >>> # Fault: a band for a pair that reads no precision.
+    >>> bands("CAST(t AS TIMESTAMP_NTZ(8)) = CAST(d AS TIMESTAMP_NTZ(9))", "time>ntz_ns",
+    ...       "date>ntz_ns")
+    {('time', 'ntz_ns'): ['p8']}
+    >>> # Fault: a typed literal's precision counted.
+    >>> bands("CAST(t AS TIMESTAMP_NTZ(9)) < TIMESTAMP_NTZ(8) '2020-01-01'", "time>ntz_ns")
+    {('time', 'ntz_ns'): ['p9']}
+    >>> # Fault: a cast Spark takes refused, for its form, its case, its spaces or its brackets.
+    >>> bands("t::TIMESTAMP_NTZ(8) < try_cast((t) AS timestamp_ntz ( 7 ))", "time>ntz_ns")
+    {('time', 'ntz_ns'): ['p7', 'p8']}
+    >>> # Fault: a cast that is not among the row's `casts` counted.
+    >>> bands("CAST(t AS TIMESTAMP_LTZ(7)) IS NULL", "time>ntz_ns")
+    {}
+    >>> # Fault: a cast that the analyzer removes counted.
+    >>> bands("CAST(n9 AS TIMESTAMP_NTZ(9)) = CAST(n9 AS TIMESTAMP_NTZ(7))", "ntz_ns>ntz_ns")
+    {('ntz_ns', 'ntz_ns'): ['p7']}
+    >>> # Fault: a precision shown by a column with no digit below it, here a TIME(6).
+    >>> bands("CAST(u AS TIMESTAMP_NTZ(8)) = CAST(u AS TIMESTAMP_NTZ(9))", "time>ntz_ns")
+    {('time', 'ntz_ns'): ['p9']}
+    >>> # Fault: a function that is no cast, or a cast of a sum, counted.
+    >>> bands("to_timestamp_ntz(t, 7) = n9 OR CAST(n9 + t AS TIMESTAMP_NTZ(7)) = n9",
+    ...       "time>ntz_ns", "ntz_ns>ntz_ns")
+    {}
+    """
+    columns = {n: column_type(t)[0] for n, t in data["columns"].items()}
+    # A type that is written with no precision has 6, as TIME does.
+    digits = {n: re.search(r"\((\d)\)", t) for n, t in data["columns"].items()}
+    digits = {n: int(m.group(1)) if m else 6 for n, m in digits.items()}
+    bands = collections.defaultdict(set)
+    for row in data["expressions"]:
+        code = sql_code(row["executable"])
+        found = []
+        for _, args in sql_calls(code, ("cast", "try_cast")):
+            parts = re.split(r"\s+AS\s+", args[0], flags=re.IGNORECASE) if len(args) == 1 else []
+            if len(parts) == 2:
+                found.append(parts)
+        found += re.findall(r"(\w+)\s*::\s*(timestamp_(?:ntz|ltz)\s*\(\s*[789]\s*\))", code, re.I)
+        performed = {tuple(cast.split(":")[0].split(">")) for cast in row["casts"]}
+        for operand, target in found:
+            m = CAST_TARGET.fullmatch(target.strip())
+            column = bare_column(operand, columns)
+            if m and column:
+                src, dst, to = columns[column], m.group(1).lower() + "_ns", int(m.group(2))
+                floors = digits[column] > to
+                if to == 9:  # nothing is below its step: any cast shows it but an identity
+                    floors = (src, digits[column]) != (dst, to)
+                if reads_precision(src, dst) and (src, dst) in performed and floors:
+                    bands[(src, dst)].add(f"p{to}")
+    return bands
+
+
+def precision_lines(scoped, data):
+    """The summary lines of what depends on the precision: for each nanosecond type, how many
+    listed entries have a matching row of the coverage table `data` at every precision, and how
+    many of the cast pairs that read their target's precision have one.
+
+    >>> def lines(*precisions):
+    ...     data = {"columns": {f"n{p}": f"timestamp_ntz({p})" for p in "789"} | {"t": "time(9)"}}
+    ...     sql = "timestampadd(NANOSECOND, 5, n{0}) > CAST(t AS TIMESTAMP_NTZ({0}))"
+    ...     data["expressions"] = [{"executable": sql.format(p), "casts": ["time>ntz_ns:ansi"],
+    ...                             "operands": ["TimestampAdd:ntz_ns"]} for p in precisions]
+    ...     entry = ["timestampadd", "TimestampAdd", "", "in", "", "ntz,ntz_ns,ltz_ns"]
+    ...     return [line.split()[-3] for line in precision_lines([entry], data)[1:]]
+    >>> lines(7, 9)  # fault: an entry or a pair counted with a precision missing
+    ['0', '0', '0']
+    >>> lines(7, 8, 9)  # faults: a whole one not counted; one type's rows counted for the other
+    ['1', '0', '1']
+    """
+    bands, casts = nanos_bands(data), cast_bands(data)
+    every = set(PRECISION_BANDS)
+    lines = ["nanosecond entries and cast pairs whose answer depends on the precision, with a"]
+    lines[0] += " matching coverage row at each of 7, 8 and 9:"
+    for t in NS:
+        held = [r for r in scoped if r[0] in PRECISION and t in r[5].split(",")]
+        n = sum(
+            1
+            for r in held
+            if any(bands.get((r[0], c, t), set()) >= every for c in check_cls_of(r[0], r[1]))
+        )
+        lines.append(f"  {t:28s} {n:4d} / {len(held)}")
+    pairs = [(s, d) for s in ORDER for d in ORDER if reads_precision(s, d)]
+    n = sum(casts.get(pair, set()) >= every for pair in pairs)
+    lines.append(f"  {'cast pairs':28s} {n:4d} / {len(pairs)}")
+    return lines
+
+
 def pair_counts(scoped):
     """The (entry, type) pairs of the in-scope rows, per type: (admitted, fused today), each a
     Counter. The summary's "pairs by type" and the support table's by-type columns read this."""
@@ -894,8 +1392,8 @@ def pair_counts(scoped):
 
 
 def summary(out, milestone=MILESTONE, bands=True):
-    """The counts of a census's rows. `bands` adds the decimal lines, which read today's
-    coverage table and so are left out of a closed milestone's summary."""
+    """The counts of a census's rows. `bands` adds the decimal and the nanosecond lines, which
+    read today's coverage table and so are left out of a closed milestone's summary."""
     registered = [r for r in out if not r[2].startswith("implicit")]
     lines = []
     sections = collections.Counter(r[2] for r in registered)
@@ -929,6 +1427,7 @@ def summary(out, milestone=MILESTONE, bands=True):
         lines.append(f"  {t:7s} {tag:8s} {per_type_fused.get(t, 0):4d} / {per_type.get(t, 0)}")
     if bands:
         lines.extend(decimal_representation_lines(scoped))
+        lines.extend(precision_lines(scoped, json.loads(read(COVERAGE))))
     full = [r for r in scoped if r[9] == "done"]
     lines.append(f"entries fused for every admitted type: {len(full)}")
     some = [r for r in scoped if r[7]]
@@ -1314,8 +1813,9 @@ def ltz_cast_kind(src, dst):
 
 
 # The proof of a pair that reads the session time zone: the sweep over every zone the session can
-# name, at each change of offset (m9/PLAN.md 2.2).
+# name, at each change of offset (m9/PLAN.md 2.2): from an instant to a local time, and back.
 ZONE_PROOF = "zone sweep (VarkaZoneSweepSuite) over every zone's changes, and the fuzzer"
+LOCAL_PROOF = "zone sweep (VarkaZoneLocalSweepSuite) over every zone's changes, and the fuzzer"
 
 
 def cast_proof(src, dst):
@@ -1325,7 +1825,7 @@ def cast_proof(src, dst):
     useful time (VARKA-241.md); the sweep of every zone where the pair reads the session time
     zone, which no proof over one long decides."""
     if (src in LTZ_KIND) != (dst in LTZ_KIND) and {src, dst} & {"date", "ntz", "time", "ntz_ns"}:
-        return ZONE_PROOF
+        return LOCAL_PROOF if dst in LTZ_KIND else ZONE_PROOF
     if src in ("bool", "byte", "short", "int", "date", "ym", "float"):
         return "exhaustion"
     if src in ("bigint", "dt", "time", "ntz", "ltz", "dec", *NS) and dst not in ("float", "double"):
@@ -1374,8 +1874,12 @@ def cast_rows(src, dst):
     # A TIME to an integral type, its whole seconds of the day (m9/PLAN.md 2.7).
     if src == "time" and dst in INTEGRAL:
         return "659"
-    # What is left - TIME to a coarser TIME, and DATE to a number or BOOLEAN under LEGACY - no
-    # row claims: VARKA-332.md section 7 suggests each one's home.
+    # A TIME to a coarser TIME, a quotient and a product (VARKA-672.md 3.1, part c).
+    if src == "time" and dst == "time":
+        return "873"
+    # A DATE to BOOLEAN or an integral type, null on every row under LEGACY: it stays declined.
+    if src == "date" and dst in INTEGRAL + ["bool"]:
+        return "873"
     return "unclaimed"
 
 
@@ -1490,6 +1994,13 @@ def pair_credit(probe, cov, src, dst, modes, read=None):
     True
     >>> pair_credit(probe, cov, "int", "int", ("ansi",), read={"date"})  # no kernel reads it
     ''
+    >>> probe = {("time", "ntz_ns"): ({"ansi": 9}, {"ansi": 9})}  # every form fuses
+    >>> cov = {"#casts": {("time", "ntz_ns", "ansi")}, "#cast_bands": {("time", "ntz_ns"): {"p9"}}}
+    >>> pair_credit(probe, cov, "time", "ntz_ns", ("ansi",))  # fault: one precision is enough
+    'part'
+    >>> cov["#cast_bands"][("time", "ntz_ns")] = {"p7", "p8", "p9"}
+    >>> pair_credit(probe, cov, "time", "ntz_ns", ("ansi",))  # fault: all three are not enough
+    'all'
     """
     admitted = [m for m in modes if legal(src, dst)[MODE_LEGAL[m]]]
     if not admitted:
@@ -1501,6 +2012,11 @@ def pair_credit(probe, cov, src, dst, modes, read=None):
         return ""
     legal_forms, fused = probe.get((src, dst), ({}, {}))
     if all(0 < fused.get(m, 0) == legal_forms.get(m) for m in admitted):
+        # A pair that reads its target's precision is fused only when a coverage row casts to
+        # each precision: the probe compiles each form, and only a coverage row is run.
+        cast_to = cov.get("#cast_bands", {}).get((src, dst), set())
+        if reads_precision(src, dst) and not cast_to >= set(PRECISION_BANDS):
+            return "part"
         return "all"
     return "part" if any(fused.get(m) for m in admitted) else ""
 
@@ -1539,6 +2055,35 @@ def matrix_fused(name, sources, probe, cov):
     return ",".join(out)
 
 
+def cast_band_errors(cov, probe):
+    """A pair that reads its target's precision, whose every form the compiler fuses in some mode
+    and which a coverage row casts, has such a row at each precision (cast_bands). casts.tsv records
+    the probe alone and calls the pair `all`, so without this rule nothing would fail.
+
+    >>> def lacks(forms, *bands):
+    ...     pair = ("time", "ntz_ns")
+    ...     cov = {"#casts": {(*pair, "ansi")}, "#cast_bands": {pair: bands}}
+    ...     found = cast_errors(cov, {pair: ({"ansi": 9}, {"ansi": forms})})
+    ...     return [e.split(" and ")[1] for e in found if "every form" in e]
+    >>> lacks(9, "p9")  # fault: a pair fused whole passes with a precision not shown
+    ['no coverage row shows precision 7, 8']
+    >>> lacks(9, "p7", "p8", "p9")  # fault: a pair shown at every precision fails
+    []
+    >>> lacks(3, "p9")  # fault: a pair fused in part is held to every precision
+    []
+    """
+    errors = []
+    for src, dst in sorted({(s, d) for s, d, _ in cov["#casts"] if reads_precision(s, d)}):
+        shown = cov.get("#cast_bands", {}).get((src, dst), ())
+        lacks = [b[1:] for b in PRECISION_BANDS if b not in shown]
+        if lacks and fused_cells(probe, src, dst)[1] == "all":
+            errors.append(
+                f"the compiler fuses every form of cast {src} to {dst} and no coverage row shows"
+                f" precision {', '.join(lacks)}"
+            )
+    return errors
+
+
 def cast_errors(cov, probe):
     """Comet's rule over the probe and the coverage table, per mode: a pair the compiler fuses has
     a coverage row casting it, unless it is on UNSHOWN_CASTS, a pair no fixture column can show,
@@ -1569,7 +2114,7 @@ def cast_errors(cov, probe):
     for src, dst in UNSHOWN_CASTS:
         if (src, dst) not in probe:
             errors.append(f"cast {src} to {dst} is in UNSHOWN_CASTS and the probe never emits it")
-    return errors
+    return errors + cast_band_errors(cov, probe)
 
 
 # The verdicts of Spark's cast suites run under Varka, per suite, form pair and mode, written by

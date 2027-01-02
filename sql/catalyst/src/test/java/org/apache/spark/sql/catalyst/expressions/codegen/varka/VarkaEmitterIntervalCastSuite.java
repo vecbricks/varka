@@ -54,8 +54,14 @@ import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalDays;
 import org.apache.spark.sql.catalyst.expressions.GenericInternalRow;
 import org.apache.spark.sql.catalyst.expressions.InterpretedUnsafeProjection;
 import org.apache.spark.sql.catalyst.expressions.Literal;
+import org.apache.spark.sql.catalyst.expressions.MakeYMInterval;
+import org.apache.spark.sql.catalyst.expressions.Month;
 import org.apache.spark.sql.catalyst.expressions.MultiplyDTInterval;
+import org.apache.spark.sql.catalyst.expressions.MultiplyYMInterval;
+import org.apache.spark.sql.catalyst.expressions.NumericEvalContext$;
+import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.expressions.UnsafeProjection;
+import org.apache.spark.sql.catalyst.expressions.Year;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.GenerateUnsafeProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
@@ -88,9 +94,10 @@ import org.apache.spark.sql.types.YearMonthIntervalType;
  * (the DAY end is exact over every long), whatever the mode, and the row engine then divides.
  *
  * <p>Beside them, forms over the same nodes (VARKA-103): {@code extract(DAY FROM dt)}, the
- * DAY end's division narrowed to an int; and {@code dt / k} by a divisor of a day and the decimal
- * literal products and quotients, the day division's split with a {@code HALF_UP} step, where
- * Spark's interpreted and generated code are both held to the same answers.
+ * DAY end's division narrowed to an int; {@code ym * k} for an integral literal, the year
+ * cast's guard for any factor; and {@code dt / k} by a divisor of a day and the decimal literal
+ * products and quotients, the day division's split with a {@code HALF_UP} step, where Spark's
+ * interpreted and generated code are both held to the same answers.
  *
  * <p>In its own JVM: the year cast runs at the int lane and the division at the long lane.
  */
@@ -263,6 +270,33 @@ public final class VarkaEmitterIntervalCastSuite {
   }
 
   @Test
+  @DisplayName("a day-time interval casts to every other field range as Spark does over every "
+      + "long, in the three modes: whole units of the target's end field, toward zero")
+  void dayTimeToDayTime() {
+    var rnd = new Random(1034);
+    var types = new ArrayList<DayTimeIntervalType>();
+    for (int start = 0; start <= 3; start++) {
+      for (int end = start; end <= 3; end++) {
+        types.add(new DayTimeIntervalType((byte) start, (byte) end));
+      }
+    }
+    for (DayTimeIntervalType from : types) {
+      Attribute dt = VarkaSqlResolve.column("dt", from);
+      for (DayTimeIntervalType to : types) {
+        long unit = unit(to.endField());
+        long[] values = LongStream.concat(LongStream.concat(LongStream.of(namedCells()),
+            LongStream.of(dayTimeValues(unit))), LongStream.concat(
+            LongStream.of(aboutMultiples(unit, rnd)), LongStream.of(drawn(rnd, 1000)))).toArray();
+        // The mode cannot change the answer, so one source runs under all three.
+        for (Enumeration.Value mode : from.equals(DT) ? MODES : List.of(EvalMode.ANSI())) {
+          assertTrue(kernel(cast(dt, to, mode), List.of(dt)).answers(values),
+              from.simpleString() + " to " + to.simpleString() + " " + mode);
+        }
+      }
+    }
+  }
+
+  @Test
   @DisplayName("an overflowing value that sits only in a NULL row never makes the kernel answer "
       + "differently from Spark, which does not evaluate the cast on a null input; the kernel "
       + "may decline such a batch, and the row engine then answers it")
@@ -319,7 +353,7 @@ public final class VarkaEmitterIntervalCastSuite {
   }
 
   // -------------------------------------------------------------------------------------------
-  // extract(DAY FROM dt) (VARKA-103 2.3)
+  // extract(DAY FROM dt) and ym * k (VARKA-103 2.2, 2.3)
   // -------------------------------------------------------------------------------------------
 
   /** The named cells of `VARKA-103.md` 3.3 for the day extract, both signs. */
@@ -363,6 +397,58 @@ public final class VarkaEmitterIntervalCastSuite {
     var failure = assertThrows(IllegalStateException.class,
         () -> k.answers(new long[] {Long.MIN_VALUE}), "the planted fault passes at MIN");
     assertTrue(failure.getMessage().contains("disagree"), failure.getMessage());
+  }
+
+  @Test
+  @DisplayName("ym * k for an integral literal answers as Spark does at the guard's ends and "
+      + "declines one past each, for an int, a bigint past the int and the int's least")
+  void yearMonthTimesLiteral() {
+    Attribute ym = VarkaSqlResolve.column("ym", new YearMonthIntervalType(
+        YearMonthIntervalType.YEAR(), YearMonthIntervalType.MONTH()));
+    for (long k : new long[] {2, -2, 3, Integer.MIN_VALUE, 1L << 31, (1L << 32) + 3}) {
+      Literal factor = k == (int) k ? new Literal((int) k, DataTypes.IntegerType)
+          : new Literal(k, DataTypes.LongType);
+      Kernel kernel = kernel(new MultiplyYMInterval(ym, factor, false), List.of(ym));
+      long[] b = VarkaIntervalCompiler.yearMonthProductBounds(k);
+      assertTrue(kernel.answers(new long[] {b[0], b[1], 0}), "k = " + k);
+      for (long past : new long[] {b[0] - 1, b[1] + 1}) {
+        if (past >= Integer.MIN_VALUE && past <= Integer.MAX_VALUE) {
+          assertNotEquals(0, kernel.status(new long[] {0, past}),
+              "k = " + k + " answered " + past + ", whose product leaves the int");
+        }
+      }
+      // try_multiply nulls those lanes and answers the batch.
+      Kernel nulling = kernel(new MultiplyYMInterval(ym, factor, true), List.of(ym));
+      long[] ends = LongStream.of(b[0] - 1, b[0], 0, b[1], b[1] + 1)
+          .filter(x -> x >= Integer.MIN_VALUE && x <= Integer.MAX_VALUE).toArray();
+      assertTrue(nulling.answers(ends), "try_multiply, k = " + k);
+    }
+  }
+
+  @Test
+  @DisplayName("ym * (2^32 + 3) over a bounded operand keeps the guard, though its low bits are 3")
+  void factorWithSmallLowBitsKeepsTheGuard() {
+    Attribute d = VarkaSqlResolve.column("d", DataTypes.DateType);
+    var ym = new MakeYMInterval(new Year(d), new Month(d));
+    long k = (1L << 32) + 3;
+    Kernel kernel = kernel(new MultiplyYMInterval(ym, new Literal(k, DataTypes.LongType), false),
+        List.of(d));
+    assertNotEquals(0, kernel.status(new long[] {0}), "1970-01 is 23641 months, which times "
+        + k + " leaves the int");
+  }
+
+  @Test
+  @DisplayName("a checked subtract over ym * 2^31 declines where the difference leaves the int")
+  void checkedParentOfTheLargestYearMonthFactor() {
+    Attribute ym = VarkaSqlResolve.column("ym", new YearMonthIntervalType(
+        YearMonthIntervalType.YEAR(), YearMonthIntervalType.MONTH()));
+    // At -1 the product is Integer.MIN_VALUE, and a month less leaves the int, which Spark
+    // raises on, so the batch declines.
+    Kernel less = kernel(new Subtract(new MultiplyYMInterval(ym, new Literal(1L << 31,
+        DataTypes.LongType), false), new Literal(1, ym.dataType()),
+        NumericEvalContext$.MODULE$.apply(EvalMode.ANSI(), false)), List.of(ym));
+    assertTrue(less.answers(new long[] {0}), "0 * 2^31 - 1 month");
+    assertNotEquals(0, less.status(new long[] {0, -1}), "-1 * 2^31 - 1 month leaves the int");
   }
 
   // -------------------------------------------------------------------------------------------
@@ -491,7 +577,8 @@ public final class VarkaEmitterIntervalCastSuite {
     Attribute dt = VarkaSqlResolve.column("dt", DT);
     String[][] cases = {{"0.5", "*"}, {"-0.5", "*"}, {"1.5", "*"}, {"-1.5", "*"}, {"0.70", "*"},
         {"1.0", "*"}, {"-1.0", "*"}, {"2.0", "*"}, {"0.0", "*"}, {"2.0", "/"}, {"1.5", "/"},
-        {"-1.5", "/"}, {"24.0", "/"}, {"2.5", "/"}, {"1.00", "/"}};
+        {"-1.5", "/"}, {"24.0", "/"}, {"2.5", "/"}, {"1.00", "/"}, {"-1.0", "/"}, {"0.5", "/"},
+        {"-0.5", "/"}, {"-0.4", "/"}, {"0.3", "/"}};
     long[] values = LongStream.concat(LongStream.of(namedCells()), LongStream.of(drawn(rnd,
         2000))).toArray();
     for (String[] c : cases) {

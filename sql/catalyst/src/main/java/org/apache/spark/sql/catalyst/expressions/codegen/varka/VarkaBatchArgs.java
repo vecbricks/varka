@@ -19,8 +19,10 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
@@ -64,19 +66,31 @@ public final class VarkaBatchArgs {
    * The programs of {@code outputs}, one for each distinct {@link Zoned} node, in the order a walk
    * of the outputs finishes them: a node's children, in {@code childrenOf} order, before the node.
    * They lie one after another from index {@code numLiterals}, each as long as the form of
-   * {@code options} makes it ({@link VarkaZoneLadder#emitted}).
+   * {@code options} makes it ({@link VarkaZoneLadder#emitted}). But under {@link ZoneForm#TABLE}
+   * the nodes that read one table share its place: a table does not depend on the batch, so all
+   * the {@link ToLocal}s of a zone read one, and all its other nodes, which read local times,
+   * another.
    */
   public static List<Program> layout(List<VarkaVectorIR> outputs, int numLiterals,
       VarkaEmitOptions options) {
     List<Program> programs = new ArrayList<>();
-    int first = numLiterals;
+    ZoneForm form = VarkaZoneLadder.emitted(options);
+    Map<Table, Integer> tables = new HashMap<>();
+    int end = numLiterals;
     for (Zoned node : zoned(outputs)) {
-      int count = count(node, VarkaZoneLadder.emitted(options));
-      programs.add(new Program(node, first, count));
-      first += count;
+      int count = count(node, form);
+      Integer placed = form == ZoneForm.TABLE
+          ? tables.putIfAbsent(new Table(node.zone(), node instanceof ToLocal), end) : null;
+      programs.add(new Program(node, placed == null ? end : placed, count));
+      if (placed == null) {
+        end += count;
+      }
     }
     return List.copyOf(programs);
   }
+
+  /** A table of a kernel: its zone's index, and whether it is of instants or of local times. */
+  private record Table(int zone, boolean instants) {}
 
   /**
    * How many arguments {@code node} reads under {@code form}: the offset that holds first in the
@@ -121,12 +135,13 @@ public final class VarkaBatchArgs {
     if (programs.isEmpty()) {
       return longLiterals;
     }
-    Program last = programs.getLast();
     if (longLiterals.length > numLiterals) {
       throw VarkaErrors.illegalArgument(longLiterals.length + " long literals of a kernel of "
           + numLiterals + " literals");
     }
-    return Arrays.copyOf(longLiterals, last.first() + last.count());
+    // The last program may read a table that an earlier one has placed.
+    int end = programs.stream().mapToInt(p -> p.first() + p.count()).max().getAsInt();
+    return Arrays.copyOf(longLiterals, end);
   }
 
   /**
@@ -174,16 +189,63 @@ public final class VarkaBatchArgs {
   public static final long LOCAL_MAX_SPAN = Long.MAX_VALUE - 2 * MAX_OFFSET_MICROS;
 
   /**
-   * The data that fills {@code node}'s program: {@code zone} itself for a node that reads
-   * instants, and for one that reads local times a view of it, whose {@code changes}, {@code
-   * toLocalArgs} and {@code toLocalTable} are those of the local times. So a caller counts the
-   * changes of a range and writes its arguments or its table in one way for every node.
+   * The data that fills {@code node}'s program, a view of {@code zone}. For a node that reads
+   * local times its {@code changes}, {@code toLocalArgs} and {@code toLocalTable} are those of the
+   * local times. So a caller counts the changes of a range and writes its arguments or its table in
+   * one way for every node. Either view counts a range that is too wide for a step with no mask as
+   * {@code MANY} changes, under every option, so that the caller declines the batch.
    */
   public static VarkaZoneData dataOf(Zoned node, VarkaZoneData zone) {
     return switch (node) {
-      case ToLocal _ -> zone;
+      case ToLocal _ -> new InstantLine(zone);
       case ToInstant _, ToInstantKept _ -> new LocalLine(node, zone);
     };
+  }
+
+  /**
+   * {@link #dataOf} for a {@link ToLocal}: {@code zone} but for a range that holds a change and is
+   * wider than {@link VarkaZoneLowering#STEP_NO_MASK_MAX_SPAN}. With no change there is no step.
+   */
+  private record InstantLine(VarkaZoneData zone) implements VarkaZoneData {
+
+    @Override
+    public String id() {
+      return zone.id();
+    }
+
+    @Override
+    public boolean fixed() {
+      return zone.fixed();
+    }
+
+    @Override
+    public int changes(long least, long greatest) {
+      int changes = zone.changes(least, greatest);
+      // A span over Long.MAX_VALUE wraps to a negative number.
+      boolean tooWide = greatest > least && greatest - least < 0;
+      return changes > 0 && tooWide ? VarkaChronoZoneChanges.MANY : changes;
+    }
+
+    @Override
+    public int localChanges(long least, long greatest) {
+      return zone.localChanges(least, greatest);
+    }
+
+    @Override
+    public void toLocalArgs(long least, long greatest, int steps, long[] args, int first) {
+      zone.toLocalArgs(least, greatest, steps, args, first);
+    }
+
+    @Override
+    public boolean toLocalTable(long[] args, int first) {
+      return zone.toLocalTable(args, first);
+    }
+
+    @Override
+    public void toInstantArgs(Zoned node, long least, long greatest, int steps, long[] args,
+        int first) {
+      zone.toInstantArgs(node, least, greatest, steps, args, first);
+    }
   }
 
   /** {@link #dataOf} for {@code node}, which reads local times. */

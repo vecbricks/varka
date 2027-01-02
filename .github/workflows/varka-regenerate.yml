@@ -27,7 +27,8 @@
 #
 # sql/varka/width_audit.json is not among the files: it is the census of one laptop's CPU, so the
 # script skips it on any other, and a branch that gives a kernel shape a new verdict still owes it
-# there. The summary says so.
+# there. The summary says so. The rendered proofs are among the change, and nothing here proves
+# them: run dev/varka_prove.sh on each that moved.
 name: Varka regenerate
 
 on:
@@ -69,6 +70,13 @@ jobs:
         if [ -f sql/varka/ci/sbt-repositories ]; then
           install -D -m 0644 sql/varka/ci/sbt-repositories ~/.sbt/repositories
         fi
+    - name: Render the proof files
+      # The files of sql/varka/proofs that VarkaProofFiles renders. The script below leaves them
+      # out: a proof that moved has to be proved again too, by dev/varka_prove.sh.
+      env:
+        VARKA_PROOFS_REGEN: "true"
+        SPARK_LOCAL_IP: 127.0.0.1
+      run: build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'
     - name: Regenerate
       env:
         # VarkaEmittedBytesSuite writes its whole file in one test, close to ten minutes on an
