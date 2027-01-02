@@ -73,8 +73,8 @@ import org.apache.spark.sql.internal.SQLConf;
  *       a part of. Its kernel and its rows also follow the share, so no copy's cost is read from
  *       it.</li>
  *   <li><b>{@code i2} beside a column</b> of another type. What its copies cost beyond those of
- *       the section with the BIGINT, which {@code SelectionVectorOps} copies, is the price of that
- *       type's copy of a row at a time.</li>
+ *       the section with the BIGINT is the price of a copy that takes one value at a time, where
+ *       the BIGINT's takes a vector of them if the host can.</li>
  * </ul>
  *
  * <p>To run this benchmark:

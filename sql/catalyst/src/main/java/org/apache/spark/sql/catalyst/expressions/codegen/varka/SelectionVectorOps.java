@@ -73,6 +73,10 @@ import jdk.incubator.vector.VectorSpecies;
  * the selection's bits and the {@code compress} under it. Elsewhere it runs a loop over the set
  * bits of the selection ({@code copySetBits}), since the vector form would be the Vector API's
  * Java fallback, which allocates.
+ *
+ * <p>{@link #compactFixed} serves the other widths by a loop over the set bits on every host: x86
+ * has {@code compress} for lanes of 1 and 2 bytes only with AVX-512 VBMI2, and a lane group holds
+ * few values of 16 bytes. It stores nothing past the last selected row, so it needs no slack.
  */
 public final class SelectionVectorOps {
 
@@ -91,6 +95,13 @@ public final class SelectionVectorOps {
   // that row r of a bitmap is bit r of its word.
   private static final ValueLayout.OfLong WORD =
       ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ORDER);
+
+  // One 2-byte value, at any address.
+  private static final ValueLayout.OfShort HALF_WORD =
+      ValueLayout.JAVA_SHORT_UNALIGNED.withOrder(ORDER);
+
+  /** The width {@link #compactFixed} takes for values of one bit: a BOOLEAN column's bitmap. */
+  public static final int BIT_WIDTH = 0;
 
   /** Whether {@link #compactLongs} runs its vector form in this JVM. */
   static final boolean COMPRESS_LONGS =
@@ -310,6 +321,81 @@ public final class SelectionVectorOps {
     return pos;
   }
 
+  /** Whether {@link #compactFixed} copies values of {@code width} bytes, or of one bit. */
+  public static boolean copiesFixed(int width) {
+    return width == BIT_WIDTH || width == 1 || width == 2 || width == 16;
+  }
+
+  /**
+   * {@link #compactInts} for values of {@code width} bytes, one that {@link #copiesFixed} names.
+   * The other arguments are the same, but the destination needs room for {@code count} values and
+   * no slack.
+   */
+  public static void compactFixed(
+      int width, long srcData, long srcValidity, boolean hasNulls, MemorySegment selection,
+      int len, int count, long dstData, long dstDataBytes, long dstValidity,
+      long dstValidityBytes) {
+    if (!copiesFixed(width)) {
+      throw VarkaErrors.illegalArgument("no copy of values of " + width + " bytes");
+    }
+    MemorySegment dstVal = segment(dstValidity, dstValidityBytes);
+    // The validity writes OR into this.
+    dstVal.fill((byte) 0);
+    if (len <= 0) {
+      return;
+    }
+    MemorySegment src = segment(srcData, width == BIT_WIDTH ? (len + 7) / 8L : (long) len * width);
+    MemorySegment dst = segment(dstData, dstDataBytes);
+    int pos;
+    if (width == BIT_WIDTH) {
+      // The data is a bitmap of the validity's layout, and is packed by the same pass.
+      dst.fill((byte) 0);
+      pos = compactBitmap(src, selection, dst, len);
+    } else {
+      pos = copySetBits(width, src, dst, selection, len);
+    }
+    checkCount(pos, count);
+    MemorySegment srcVal = hasNulls ? segment(srcValidity, (len + 7) / 8L) : null;
+    compactValidity(srcVal, selection, dstVal, len, count);
+  }
+
+  /** The other {@code copySetBits} for values of 1, 2 or 16 bytes, a loop for each width. */
+  private static int copySetBits(int width, MemorySegment src, MemorySegment dst,
+      MemorySegment selection, int len) {
+    int words = (int) ((len + 63L) >>> 6);
+    int pos = 0;
+    for (int w = 0; w < words; w++) {
+      int first = w << 6;
+      long sel = wordAt(selection, first, Math.min(64, len - first));
+      int end = pos + Long.bitCount(sel);
+      switch (width) {
+        case 1 -> {
+          for (; pos < end; pos++) {
+            long row = (long) first + Long.numberOfTrailingZeros(sel);
+            dst.set(ValueLayout.JAVA_BYTE, pos, src.get(ValueLayout.JAVA_BYTE, row));
+            sel &= sel - 1;
+          }
+        }
+        case 2 -> {
+          for (; pos < end; pos++) {
+            long row = (long) first + Long.numberOfTrailingZeros(sel);
+            dst.set(HALF_WORD, pos * 2L, src.get(HALF_WORD, row * 2));
+            sel &= sel - 1;
+          }
+        }
+        default -> {
+          for (; pos < end; pos++) {
+            long from = ((long) first + Long.numberOfTrailingZeros(sel)) * 16;
+            dst.set(WORD, pos * 16L, src.get(WORD, from));
+            dst.set(WORD, pos * 16L + 8, src.get(WORD, from + 8));
+            sel &= sel - 1;
+          }
+        }
+      }
+    }
+    return pos;
+  }
+
   /**
    * The validity of the {@code count} copied rows, for values of either width, into a bitmap the
    * caller has zeroed: 64 rows of the selection at a time, so that {@link Long#compress} runs at
@@ -329,6 +415,15 @@ public final class SelectionVectorOps {
       }
       return;
     }
+    compactBitmap(srcVal, selection, dstVal, len);
+  }
+
+  /**
+   * The selected bits of {@code src}, in order, at the front of {@code dst}, which the caller has
+   * zeroed. Returns how many there are.
+   */
+  private static int compactBitmap(MemorySegment src, MemorySegment selection, MemorySegment dst,
+      int len) {
     int words = (int) ((len + 63L) >>> 6);
     int pos = 0;
     for (int w = 0; w < words; w++) {
@@ -338,15 +433,16 @@ public final class SelectionVectorOps {
       if (sel == 0) {
         continue;
       }
-      long live = sel & wordAt(srcVal, first, rows);
+      long live = sel & wordAt(src, first, rows);
       int selected = Long.bitCount(sel);
       long bits = live == sel ? lowBits(selected) : Long.compress(live, sel);
       // Two halves: orBitsAt shifts its bits by up to 7, which 64 of them do not survive.
       int low = Math.min(selected, 32);
-      orBitsAt(dstVal, pos, bits, low);
-      orBitsAt(dstVal, (long) pos + low, bits >>> low, selected - low);
+      orBitsAt(dst, pos, bits, low);
+      orBitsAt(dst, (long) pos + low, bits >>> low, selected - low);
       pos += selected;
     }
+    return pos;
   }
 
   /** The slack rule of the class doc, as a precondition. */
