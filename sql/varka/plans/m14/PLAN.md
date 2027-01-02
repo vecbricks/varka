@@ -481,7 +481,7 @@ This document names a row by its letter; the letters and the numbers are:
 | A | 896 | **Where the time goes**, in whole queries on the newest Spark release and on Varka: text to six types, three types to text, two patterns each way; over cached columns and over Parquet | 0 | 800 | the milestone open |
 | B | 897 | **The load for parsers**: a third and a fourth word in `StringLoadOps`; the trial of a wide read with a shuffle; the missing run at 256 bits | 250 | 400 | part 820a |
 | C | 898 | **One odd row leaves**: the patch; derived inputs wider than an int; the error bitmap as a guard, qualified by `AND`, `OR` and a filter; the give-up; the metric; with a stand-in kernel for dates | 0 | 3,400 | B |
-| D | 899 | **Dates from text**; in the library also the change of its three texts, and the shape of a parser | 950 | 950 | C for the Varka part |
+| D | 899 | **Dates from text**; in the library also the change of its five texts, and the shape of a parser | 950 | 950 | C for the Varka part |
 | E | 900 | **Timestamps and times from text**: seconds, a fraction, `Z` | 900 | 900 | D |
 | F | 901 | **Integers**, with the library's package for numbers; **booleans**, in Varka alone | 800 | 600 | C |
 | G | 902 | **Decimals from text**, up to 18 digits | 400 | 500 | F |
