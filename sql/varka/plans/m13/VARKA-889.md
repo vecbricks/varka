@@ -136,9 +136,10 @@ tests, with the pinned `setup-node` that the UI job uses.
    steps for the decimal and six for the other; each sentence's numbers equal a count made another
    way, from the JSON; a pattern without its data fails and prints no empty sentence.
 2. **The marks are complete**, in `build` on the real tree, for all 21 rows: each node of the IR
-   has at least one part in the SQL or is on the list of `VARKA-893.md` 5.4; each `data-node` names
-   a node of its form; each form but Spark's Java has parts. *Planted:* a node's number changed in
-   one form; the AVX2 listing of `sin(x)` put under the form `avx512`. Each must be reported.
+   has at least one part in the SQL or is on the list of `VARKA-893.md` section 5, test 4; each
+   `data-node` names a node of its form; each form but Spark's Java has parts. *Planted:* a node's
+   number changed in one form; the AVX2 listing of `sin(x)` put under the form `avx512`. Each must
+   be reported.
 3. `node --test` on `play_state.js`: choosing the division of `hour(t)` marks the whole SQL, one
    line of each tree, its bytecode, its instructions; choosing a guard, which has no place of its
    own, marks weakly; two hosts at once; a wrong address falls back. Each with the expected sets

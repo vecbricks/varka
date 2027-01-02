@@ -98,7 +98,8 @@ or three sentences, and the links down come after it.
   nobody knows which benchmark case times a row. Row 680 of milestone 9 times each row by its SQL,
   so row B reads its results (`VARKA-881.md` 3.5).*
 - **A deep set of about twenty** (21, listed in `VARKA-882.md` 3.1) gets all seven, with a text by
-  hand on why the kernel looks as it does. The set is chosen so that each lowering that matters appears once: a division by a
+  hand on why the kernel looks as it does. The set is chosen so that each lowering that matters
+  appears once: a division by a
   constant, a guard, a null mask, a narrowing, a time zone's table, a choice, and so on.
 
 Pages that all look alike teach nothing. That is why the text by hand goes to a few.
@@ -296,16 +297,20 @@ one to rely on, since a compiler and a JVM have faults.
 
 - Each request runs in a machine or a sandbox **of its own that is thrown away afterwards**, with a
   JVM that was started before and has served nobody. No request can see another.
-- **No network**, in or out, but for the one answer. No credential of any kind is in it: no token of
-  GitHub, no key of the provider. The disk is read-only but for a small scratch in memory. The
-  process has no rights, starts no other process, and has a fixed count of threads.
+- **No network**, in or out, but for the one answer. No credential of any kind is in it: no token
+  of GitHub, no key of the provider. The disk is read-only but for a small scratch in memory. The
+  process has no rights and a fixed count of threads and processes together. *Corrected on 1
+  January 2027*: this said that it starts no other process. The program in the sandbox starts the
+  JVM, so that cannot be held; what is there to start, and how many, is limited (`VARKA-894.md`
+  3.4).
 - The service lives in an account that holds nothing else of the project. Whoever takes it over
   finds a public program and a public page.
-- **The answer is data**: JSON of a fixed shape. The page writes it as text and never as HTML, so an
-  expression with a tag in it is shown and not run. The page's content policy allows no other
+- **The answer is data**: JSON of a fixed shape. The page writes it as text and never as HTML, so
+  an expression with a tag in it is shown and not run. The page's content policy allows no other
   script.
-- The image is built by a public workflow from a commit, has no tool that the job does not need, and
-  is built again each week for the fixes of others.
+- The image is built by a public workflow from a commit, has no tool that the job does not need,
+  and is built again each week for the fixes of others. The base image is named by digest, so each
+  week the digest is raised too (`VARKA-894.md` 3.3).
 
 **Limits** (first values, to be set by row O's measurement):
 
@@ -315,22 +320,24 @@ one to rely on, since a compiler and a JVM have faults.
 | memory | 2 GB for the sandbox, 1 GB for the JVM's heap | the same |
 | answer | 1 MB | the part that fits, and a note |
 | at once | a fixed count of sandboxes, a short queue behind | "busy, try again in a minute" |
-| one address | 10 requests a minute, 100 a day | when it may go on |
-| a day, a month | a cap on requests a day, and one on money a month | "off until tomorrow", or "until next month" |
+| one address | one question in flight, 10 requests a minute, 100 a day | "busy", or when it may go on |
+| a day | 1,000 requests; part 894d sets it from the bytes of an answer (`VARKA-894.md` 6) | "off until tomorrow" |
+| a month | a cap on traffic, held by the machine itself | "off" |
 
 **The hot loop.** C2 compiles a kernel only after it has run warm, so the tool runs it over its own
 rows until the listing is there. This is most of the 20 seconds, and why the time limit is not two.
 
 **Abuse.** The service sends nothing to third parties and stores no text of a visitor for others to
 read, so it is of no use for sending mail, for hosting or for attacks on others. What is left is
-computing at our cost, which the time limit and the caps bound, and the front refuses an address
-that goes on. *A link to a typed expression carries the text in the address itself*, behind the `#`,
-which browsers do not send. So nothing is kept to make a link work. What is logged: time, size, how
-it ended, and a count by address that is dropped after a day; never the text beside the address. A
-page says so in three sentences.
+computing on our machine, which the time limit and the caps bound, and the front refuses an address
+that goes on. *A link to a typed expression carries the text in the address itself*, behind the
+`#`, which browsers do not send. So nothing is kept to make a link work. What is logged: time,
+size, how it ended, and a count by address that is dropped after a day; never the text beside the
+address. A page says so in three sentences.
 
-**Kept answers.** Answers are kept by the text and the commit, so a link that many people open costs
-once. A new commit empties them. They are kept without an address and are not listed anywhere.
+**Kept answers.** Answers are kept by the text and the commit, so a link that many people open
+costs once. A new commit empties them, and after an hour each goes, since an expression may use
+today's date. They are kept without an address and are not listed anywhere.
 
 **When it is down**, or switched off, or over its cap:
 
@@ -339,24 +346,27 @@ once. A new commit empties them. They are kept without an address and are not li
 - The field for a typed expression says that the service is off, and shows the command of the local
   tool. If the text is one that the book has recorded, it leads there, service or not.
 - **Two ways to be off.** By hand: one setting of the static site, a commit of one line. By itself:
-  over a cap the front refuses, and the page shows that it is off. The front counts requests and
-  their seconds. Behind it stands the provider's own limit on money, which must stop the service and
-  not send a mail about it: **a provider without such a limit is not chosen.**
+  over a cap the front refuses, and the page shows that it is off. And over its cap on traffic the
+  machine falls silent, which the page shows in the same way. **A visitor must not be able to add
+  to the bill.** *Changed on 1 January 2027*: this asked for a provider whose own limit on money
+  stops the service. A machine at a fixed price, with a cap on its outgoing traffic below what the
+  price includes, meets the same rule and is simpler. A provider that bills by use and has no such
+  limit is not chosen.
 
 Nobody is woken at night for it. It is a convenience, and the book promises nothing about it.
 
-**What it costs, and who pays.** Three things cost: sandboxes that wait ready, seconds of computing,
-and somebody's hours each month for updates and for mail from the abuse address. The first is most
-of it, since a warm JVM of 1 GB waits whether anybody comes or not. *No sum is given here*: row O
-brings the measured seconds and memory of a request, and with them the offers of two providers. The
-owner of the project pays, or says who does.
+**What it costs, and who pays.** Two things cost: the machine, at a fixed price a month, and
+somebody's hours each month for updates and for mail from the abuse address. The machine's size
+follows from the sandboxes that wait ready, since a warm JVM of 1 GB waits whether anybody comes or
+not. *No sum is given here*: row O brings the measured seconds and memory of a request, and with
+them the offers of two providers. The owner of the project pays, or says who does.
 
 **Open, for the owner. The first six before row P starts; the seventh is made from row P's own
 report, before its last part:**
 
 1. Which provider, and in whose name the account is.
-2. The cap on money a month, and who pays.
-3. Which address the service has: one from the provider, or a name of ours.
+2. The price a month of the machine, which is fixed, and who pays.
+3. Which address the service has: one from the provider, or a name of ours. It needs a certificate.
 4. Which address gets mail about abuse, and who reads it.
 5. Which CPU it runs on. AVX-512 is what the project leads with, and costs more at some providers.
 6. Who keeps it: updates, certificates, mail. Without a person it is not opened.
@@ -365,29 +375,58 @@ report, before its last part:**
 ## 3. Rows
 
 The table is one file a row under `rows/`, named by the row's number; `dev/varka_plan_rows.py table
-m13` prints it and `row <n>` prints one row. A row file says what the row is done with. This document
-names a row by its letter; the letters and the numbers are:
+m13` prints it and `row <n>` prints one row. A row file says what the row is done with. This
+document names a row by its letter. *The sizes were set from the task plans on 1 January 2027*:
+small is under 1,000 counted lines, medium under 2,000, large is more. Row H has a part that runs
+early: its questions are written down before the pages of rows E and F (G7). The letters and the
+numbers are:
 
 | row | number | what | after | size |
 | :--- | ---: | :--- | :--- | :--- |
 | A | 880 | **One example through all levels**, the `hour(t)` of `WALKTHROUGH.md`, over a `TIME`. It measures 2.3 and shows the format, with the steps of 2.5 and the visual language of 2.7. Levels 5 to 7 of it are made again after milestone 11 | milestone 9 | medium |
 | B | 881 | The generator: levels 4 and 5 from the spec files, the emit dump, the proofs and the results; step 1 of item 159 | A, L | large |
-| C | 882 | Levels 6 and 7: the emitted class, links to source lines, assembly from three hosts | B, N | large |
+| C | 882 | Levels 6 and 7: the emitted class, links to source lines, assembly from three hosts | B, N | medium |
 | D | 883 | The checks of G3: links, stale pages, a moved kernel, a figure whose class changed | B, C | medium |
-| E | 884 | The overview, a query's path and the parts, with the map and the figures of 2.7 | A, B, milestone 11 | medium |
-| F | 885 | The texts of the deep set | C, D, E | large |
-| G | 886 | A local tool: any expression in, its pages out; step 2 of item 159. It is the engine of row O too, so it takes the gates of 2.8 and gives the answer in their fixed shape | J | medium |
-| H | 887 | The readers' test and the agents' test, and the fixes | D, E, F, J, K, M | medium |
-| I | 888 | The post, and the close. It does not wait for P: if the service is not open then, the book says "off", and G9 stays with the owner's choices | H, O | small |
-| J | 889 | The interactive page of 2.5: the steps, the marks across forms, the comparison | B, C, N | large |
+| E | 884 | The overview, a query's path and the parts, with the map and the figures of 2.7 | A, B, H's first part, milestone 11 | medium |
+| F | 885 | The texts of the deep set | C, D, E, H's first part | large |
+| G | 886 | A local tool: any expression in, its pages out; step 2 of item 159. It is the engine of row O too, so it takes the gates of 2.8 and gives the answer in their fixed shape | J, N | large |
+| H | 887 | The readers' test and the agents' test, and the fixes | first part: milestone 11; the rest: D, E, F, J, K, M | medium |
+| I | 888 | The post, and the close. It does not wait for P, nor for O's last part: if the service is not open then, the book says "off", and G9 stays with the owner's choices | H, O but for its last part | small |
+| J | 889 | The interactive page of 2.5: the steps, the marks across forms, the comparison | B, C, N | medium |
 | K | 890 | Values in the browser: the interpreter of the IR and its check | B, J | large |
 | L | 891 | The spec's form: a file for each class or family, ids on rules, the check that each id is named by a test, proof or pin; the coverage rows moved into it. | A, milestone 11 | large |
 | M | 892 | The trial of G8: a new expression and a new lowering, spec first | D, L | medium |
 | N | 893 | The links of 2.3: from a node to its SQL and to the line that emits it, and Spark's forms beside Varka's | A, milestone 11 | large |
-| O | 894 | **The service of 2.8, built and attacked, and open to nobody.** The front with its queue, limits and kept answers; the sandbox image; the page's field and what it says when the service is off; a test for each limit and each wall, with an input made to break it, a function named by `IDENTIFIER` and a request that tries to switch the gates off among them; the seconds and the memory of a request; a security review by somebody who did not build it; two offers with the measured load. It runs on the builder's machine and on GitHub's runners, so it needs no account | G | large |
-| P | 895 | **The service opened.** The account, the caps, the address, the log's rules, the abuse address and the person who keeps it, as the owner chose them. **Row O's tests of the walls and limits run again on the provider**, since the sandbox, the closed network and the kill from outside are the provider's there; both caps are tried with a low value; the security review reads the provider's settings. Then a week for invited readers, then the public; the switch tried in both ways | O; the owner's choices 1 to 6 of 2.8, and for its last part the seventh | medium |
+| O | 894 | **The service of 2.8, built and attacked, and open to nobody.** The front with its queue, limits and kept answers; the sandbox image; the page's field and what it says when the service is off; a test for each limit and each wall, with an input made to break it, a function named by `IDENTIFIER` and a request that tries to switch the gates off among them; the seconds and the memory of a request; a security review by somebody who did not build it; two offers of a machine at a fixed price, with the measured load. It runs on the builder's machine and on GitHub's runners, so it needs no account | G | large |
+| P | 895 | **The service opened.** The account, the caps, the address, the log's rules, the abuse address and the person who keeps it, as the owner chose them. **Row O's tests of the walls and limits run again on the provider**, since the sandbox, the kernel, Docker and the network are the provider's there; both caps, on requests a day and on traffic a month, are tried with a low value; the security review reads the provider's settings. Then a week for invited readers, then the public; the switch tried in both ways | O; the owner's choices 1 to 6 of 2.8, and for its last part the seventh; its last parts: I | medium |
 
 <!-- varka-task-table -->
+
+### 3.1 What the task plans add up to
+
+Counted lines as `dev/varka_msg_check.py size` counts them, estimated in each plan's section 8 or 9
+on 1 January 2027; no part is over 1,000. Which row shows which goal is the table in `VARKA-888.md`
+3.1.
+
+| row | parts | lines | what blocks it, by its plan |
+| :--- | ---: | ---: | :--- |
+| A 880 | 3 | 1,930 | the close of milestone 9 |
+| B 881 | 5 | 2,950 | 880, 891d; part b: row 653, part B |
+| C 882 | 3 | 1,850 | 881c2, 893c |
+| D 883 | 2 | 1,400 | 881, 882 |
+| E 884 | 3 | 1,650 | 880, 881c2, 887a; milestone 11 |
+| F 885 | 4 | 2,150 | 882c, 883b, 884a, 887a |
+| G 886 | 3 | 2,500 | 889b, 893c |
+| H 887 | 3 | 1,350 | part a: the close of milestone 11; parts b and c: 883, 884, 885, 889, 890, 892d |
+| I 888 | 3 | 990 | 887c, 894c; part a only 883b, 884c, 885c |
+| J 889 | 3 | 1,870 | 882c, 893c |
+| K 890 | 4 | 3,100 | 881b, 882a, 889b |
+| L 891 | 10 | 6,920 | 880; milestone 11; row 653, parts B and E |
+| M 892 | 4 | 1,700 | 883a, 891e; 892a also the owner's word on G8 |
+| N 893 | 3 | 2,100 | 880; milestone 11; part c: 881a |
+| O 894 | 5 | 3,170 | 886c; parts a1 and a2 only 886b |
+| P 895 | 4 | 1,190 | 894d, the owner's choices 1 to 6 and the proxy; parts b and d: 888; part d: the seventh choice |
+| **all** | **62** | **36,820** | |
 
 ## 4. Risks
 
@@ -397,11 +436,12 @@ names a row by its letter; the letters and the numbers are:
 - **Milestones 11 and 12 change what is described.** So nothing but row A may start before
   milestone 11 closes. Row A is one page, and is made again in part after it.
 - **The service is attacked.** It runs a compiler on text from strangers. The walls of 2.8 assume
-  that every one before the last one falls. What is left to lose is one sandbox, thrown away, and
-  the month's cap. If row O's review finds a way out of the sandbox that cannot be closed, the
-  service is not opened, and the owner decides again about question 4.
-- **The service costs money for as long as it runs**, after the milestone too. The cap is hard, and
-  the switch is one line. If nobody uses it for three months, the owner is asked whether to stop it.
+  that every one before the last one falls. What is left to lose is one sandbox, thrown away. If
+  row O's review finds a way out of the sandbox that cannot be closed, the service is not opened,
+  and the owner decides again about question 4.
+- **The service costs money for as long as it runs**, after the milestone too. The price is fixed,
+  and the switch is one line. If nobody uses it for three months, the owner is asked whether to
+  stop it.
 - **Somebody has to keep it.** A server gets old faster than a book: updates, certificates, mail.
   The owner names the person before row P (2.8), and without one it is not opened.
 - **The interpreter of the IR is new code to keep.** If row K costs too much, the page shows the
@@ -445,3 +485,25 @@ left as they were written.
    change of its own.* Recommended. (b) It is decided case by case, and the spec is then a guide
    and no source of truth.
    **Answer (1 January 2027): (a).** The code is wrong, unless vanilla Spark's answer sides with it.
+
+### 5.1 Questions from the task plans, still open
+
+Asked on 1 January 2027; each plan assumes the recommended answer until the owner gives one.
+
+| question | where | needed before | recommended |
+| :--- | :--- | :--- | :--- |
+| Which drawing style has the book? | 880, 10.1 | 880c goes on | straight lines, seen on a sheet with two candidates |
+| May the book load fonts from Google? | 880, 10.2 | 880c | no, the reader's own fonts |
+| May CI install the package `markdown`? | 881, 10 | 881c1 | no, our own 60 lines |
+| May a row of the deep set stay under G2's number? | 882, 10 | 882c | yes, each with its reason |
+| May a listing be marked old, in place of a new capture at once? | 883, 10 | 883a | yes, but none in a release |
+| Which of two maps? | 884, 3.2 | 884a goes on | none yet: seen on a sheet |
+| Is the interpreter worth its keep? | 890, 10 | 890b | build it, if the set needs 35 kinds of nodes or fewer |
+| May G8 say "seen to fail" in two ways? | 892, 10.1 | 892a | yes: a rule that already holds gets a planted fault |
+| Does every later change go spec first? | 892, 10.2 | 892d closes | only one that adds or changes a promise |
+| Who are the three readers? | 887, 10.1 | a month before 887b | three people whom the owner knows from Spark |
+| Whose key pays for the questions to a model, and up to what? | 887, 10.2 | 887b | a new key for this alone, with a limit, deleted when 888b has used it |
+| Is a plain container enough? | 894, 10.1 | 894d | no: one more wall, gVisor, if the owner agrees to it |
+| Who reviews the security? | 894, 10.2 | 894d, 895a | a fresh agent, then a person |
+| The seven choices of 2.8 | 895, 10 | 895a; the last, the day, 895d | there, one by one |
+| May the machine run nginx and certbot? | 895, 10.8 | 895a | yes, both, from Ubuntu's packages |

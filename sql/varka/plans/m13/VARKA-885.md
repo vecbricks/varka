@@ -177,7 +177,8 @@ texts passed the second reader at once, and the reasons that nobody had written 
 
 ## 8. Sequencing
 
-Row 885 waits for 882c and for 884a (the words). It also waits for 883b, which brings `looked`. If
+Row 885 waits for 882c and for 884a (the words). It also waits for 883b, which brings `looked`, and
+for 887a, the questions of the agents' test, **whose file the builder of 885 does not open**. If
 883b is late, parts a to c may merge without step 4 of 3.4, and 883b then makes those files, as
 `VARKA-883.md` 3.3 says.
 

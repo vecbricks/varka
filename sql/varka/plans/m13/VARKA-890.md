@@ -67,11 +67,12 @@ its declines to the kernel.
   the reference has no answer there. The suite also requires them to equal the values of its two
   children by the reference, and the whole to equal Spark's.
 - **The form is that of an AVX-512 host** (`avx512` of `VARKA-880.md` 3.5), and the page names it.
-  The IR of the other hosts is the same but for `sin(x)`, which is recorded only.
+  Of this set only `sin(x)`, which is recorded only, is known to have another IR on other hosts;
+  the suite reads `forms.json` and fails if another row has.
 - **`declined` is the kernel's**: the row is put into every lane of a batch of 64 and the emitted
   class is run, emitted with `exactRefusalStatus=true`; the set of its status bits by name, such as
-  `["INT_OVERFLOW"]`, or `null`. So a row is known to decline or not by itself. That the default
-  kernel declines the same rows is a test (5.2).
+  `["INT_OVERFLOW"]`, or `null`. So a row is known to decline or not by itself. That the kernel
+  without this option declines the same rows is a test (5.2).
 - **`guards`** comes from `analysis.refusals` for this form: each node that can decline, with its
   reason. So the interpreter does not guess which nodes are checked.
 - **The rows**, 200 for each expression: for each column its type's edges, zero, both sides of each
@@ -209,8 +210,8 @@ Hand-kept lists: `dev/varka_regen_generated.sh` and `dev/varka_regen_inputs.py`;
    has no guard; at least one has a null in each column; both sides of each bound are there. *Else
    200 rows could all be easy ones.* Each reason in `guards` is raised by a row. `CAST(x AS INT)`
    and `round(x, 2)` have NaN, both infinities, both zeros, both ends of INT and a value past each.
-   The kernel under the default options declines the same rows as the one with
-   `exactRefusalStatus`, and its bits hold those of the exact one.
+   The kernel of the set `avx512` as a session runs it, without `exactRefusalStatus`, declines the
+   same rows as the one with it, and its bits hold those of the exact one.
 3. In the Node test: each kind in the table of 3.2 is used by a row of the set, each in
    `RECORDED_ONLY` too. An expression with a planted unknown kind gives "not known" and no value.
 4. The long run of 3.4, by the lead on GitHub, before b and before c merge. Its counts go into
