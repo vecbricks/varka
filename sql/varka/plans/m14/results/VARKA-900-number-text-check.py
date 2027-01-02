@@ -23,7 +23,7 @@ then get one or two bytes changed. A line gives the part, the texts, those accep
 differences. A difference is a value that is not Python's, a text that the plan's list has and the
 calculation refuses, or one that it takes and the list has not.
 
-    python3 number-text-check.py [texts a part, 200000]
+    python3 VARKA-900-number-text-check.py [texts a part, 200000]
 """
 
 import random
@@ -110,7 +110,7 @@ def datetime_of(text, three=False):
     f = fraction((w[2] >> 24 | (0 if three else w[3] << 40)) & M, length - 19)
     if c is None or f is None or (w[1] >> 16 & 0xFF) not in (0x20, 0x54):
         return None
-    try:  # the date is row 899's, which date-text-sweep.py checks
+    try:  # the date is row 899's, which VARKA-899-date-text-sweep.py checks
         t = text[:10]
         if not re.fullmatch(rb"\d{4}-\d\d-\d\d", t) or t[:4] == b"0000":
             return None
@@ -437,7 +437,7 @@ def run(name, count, draw, got, want):
 def main():
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 200000
     bad = run("time", n, a_time, time_of, want_time)
-    # datetime() has no year 0, which date-text-sweep.py has
+    # datetime() has no year 0, which VARKA-899-date-text-sweep.py has
     bad += run("date with time", n, a_datetime, both_forms, want_datetime)
     bad += booleans()
     bad += run("integer", n, lambda r: a_number(r, False), integer_of, want_integer)

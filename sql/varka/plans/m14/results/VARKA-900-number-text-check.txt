@@ -1,5 +1,5 @@
 # The arithmetic of the kernels of VARKA-900 to VARKA-903, checked in Python
-# Command: python3 results/number-text-check.py 400000   (1 January 2027, fixed seed, 31 s)
+# Command: python3 results/VARKA-900-number-text-check.py 400000   (1 January 2027, fixed seed, 31 s)
 # 'accepted' counts the texts on the plan's list. A difference is another value than Python's own
 # datetime, int, Decimal or exactly rounded float, a listed text refused, or an unlisted one taken.
 # One text in 50 has 256 bytes more, so that a length cut to its low byte is seen.

@@ -41,7 +41,7 @@ why not.
 6. **The library**: no decimal and no class for the pair of a number and its scale.
 7. **The arithmetic was tried in Python**, for `DECIMAL(18,18)`, `(18,0)`, `(12,2)` and `(18,9)`,
    200,000 texts each, half of them with bytes changed: 0 differences. With the bound taken out, the
-   check that a product is below `10^18` fails (`results/number-text-check.txt`).
+   check that a product is below `10^18` fails (`results/VARKA-900-number-text-check.txt`).
 
 ## 3. The design
 
