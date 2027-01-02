@@ -87,16 +87,23 @@ number `u`, below `10^18`.
 then it must be below `10^p`: `99.995` as `DECIMAL(4, 2)` is 100 and does not fit. Under `2^53` this
 is **one division of doubles, cut to a whole number**, and exact: both operands are exact, and a
 quotient that is no whole number lies at least `1 / 10^k` below the next one, which is more than
-half a step of a double there. From `2^53` on the row is odd, so `k` is at most 16. The step is left
-out of a block where no row has `f > s`.
+half a step of a double there. From `2^53` on the row is odd, so `k` is at most 16. So for these
+rows too there is a bound on `u` that the type and `f` fix, `2^53 - 5 * 10^(k-1)`, and it is 0 where
+`k` is over 16. The step is left out of a block where no row has `f > s`.
 
 **Where `f <= s`, the bound comes before the product.** The row is taken if `u < 10^(p - s + f)`.
 The power comes from a table by `f`, whose entries the type fixes. Then `u * 10^(s - f)` is below
 `10^p`, which is at most `10^18`, and cannot overflow. In a row that is not taken the product may
 wrap, and nobody reads it.
 
-**Two tables of 19 longs**, the bound and the factor, by the row's `f`. Most columns have one scale
-(`CAST(m AS STRING)` writes all `s` digits), so there are two forms:
+**Two tables of 32 longs**, by the row's `f`. The first has the bound, `10^(p - s + f)` up to `f =
+s` and the bound of the rounding behind it. The second has the factor, `10^(s - f)` and then the
+divisor `10^k`, whose half is what the rounding adds. Since zeros in front are not counted, `f` goes
+up to 23: a point and 23 digits. **The index is `f & 31`**, so a lane whose text was refused, with
+any `f`, reads inside the table too. The entries from 24 on, and those with `k` over 16, have the
+bound 0 and the factor 1: no `u` is below 0, so such a row is odd. A zero with 23 places as
+`DECIMAL(10, 2)` is one, and Spark's function gives its 0. Most columns have one scale (`CAST(m AS
+STRING)` writes all `s` digits), so there are two forms:
 
 - `GATHER`: both by a gather, or by two loads a lane where the gather does not pay;
   `CG/varka/VarkaTableLookup.java` has the rule for that, from measurements;
@@ -172,8 +179,10 @@ In the library, against `BigDecimal`:
 - **`parseDecimal`** for every type up to 18 digits: the largest number that fits, one more, one to
   six digits more after the point, at the middle and one unit on each side; `0.005`, `-0.005`,
   `0.0049999`, `99.995`, `1.50` at scale 1; 15, 16 and 17 digits that are rounded; and `'18'` as
-  `(18,18)`; 18 digits behind `0.` and `-0.`; `0000.0000`; two points at each pair of places,
-  `-1.-2`, `-1-2`, `123456/7`; a byte `0xAE`, a point with its top bit set.
+  `(18,18)`; 18 digits behind `0.` and `-0.`; each `f` from 19 to 23, with `u` of 0, 1, 15 and 16
+  digits, for a scale of 0, 2, 7, 9 and 18, *which fails if a table ends at 19 or `k` of 17 is
+  rounded*; `0000.0000`; two points at each pair of places, `-1.-2`, `-1-2`, `123456/7`; a byte
+  `0xAE`, a point with its top bit set.
 - **Planted faults**: the bound left out, `f` off by one, `k` off by one, the bound before the
   rounding, the second point taken.
 
@@ -182,7 +191,7 @@ In Varka:
 - **`DecimalTextLanesSuite`** (a; twin at 128 bits): against `Decimal.fromString` and
   `changePrecision`, for the types of section 2 and ten drawn ones, with the share of accepted rows
   that was drawn. Both forms of 3.2, and blocks
-  with one scale, two, and nineteen.
+  with one scale, two, and twenty-four; and lengths of 0, 25 and 255, whose index is cut.
 - **Rows of `VarkaNumberFromTextSuite`** (a): the three modes; `'1.005'` as `DECIMAL(10, 2)`, *which
   fails if a text that is rounded is marked or made null*; both errors of item 3 whole; the trap;
   `'1e2'`, `'1d'` which is an error here and a value as a `DOUBLE`, `'1E-8'`; `'0e39'` and
@@ -192,9 +201,9 @@ In Varka:
   back.
 - **The proof**, `decimal_text.smt2`: for each place of the point, the closed text has the same
   digits in the same order; and with `u < 10^(p-s+f)` the product is below `10^18` for all 189 pairs
-  of `p` and `s` and each `f`; and, by `fp_round.smt2`'s way, that the quotient cut to a whole
-  number is the whole quotient for each `k`. *Planted fault*: the bound with `p` in place of `p -
-  s`.
+  of `p` and `s` and each `f` up to `s`; and, by `fp_round.smt2`'s way, that the quotient cut to a
+  whole number is the whole quotient for each `k`. *Planted fault*: the bound with `p` in place of
+  `p - s`.
 
 ## 6. The measurement
 

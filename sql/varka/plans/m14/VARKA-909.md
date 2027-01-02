@@ -84,6 +84,12 @@ that accepts an odd text with the right value by luck.* A maker's change may giv
 So each changed text is put to the target's list, written in the test as a regular expression and a
 check by `java.time`, and not to the kernel.
 
+**That no guard is too wide.** A case fails if `needless declines` has grown and its shape is on no
+line of `VarkaWideGuards` (`VARKA-898.md` 3.6). The maker knows the shape, so `Shape` gives the
+names of the lines that it falls under, from how it was put together: a cast written twice to the
+right of an `AND` in a projection, for one. A shape put into another falls under the lines of both.
+The counter is read after the last row, as 898's plan says.
+
 **A failure** prints `text-fuzz seed=<s> case=<n>`, before the case too, and is made smaller: rows
 halved, shape reduced, for two minutes. `-Dvarka.text.fuzz.seed` and `.case` replay it.
 `VarkaKnownFailures.LANES` gets `text`, and the suite replays its lines, as 867a's do.
@@ -159,12 +165,12 @@ checks that all run:
 ### 3.6 The planted faults
 
 A fuzzer that finds nothing may be blind. `TextLanes.forTesting` (898a) puts a faulty parser in, for
-1 to 3: a class of the tests that calls the real one and spoils its result. For 4 to 6 there is
-`CG/varka/TextFaults.java`, new, an enum with `NONE`, `REACH_ALL`, `MARK_IN_TRY`, `LOST_DIGIT` and
-`SHORT_OFFSET`, and two methods: `static void plantForTesting(TextFaults)` and `static boolean
-planted(TextFaults)`. It is `NONE` unless a test says otherwise, and is asked once a query or once a
-batch, never in a loop over rows. Each fault must be found within 10,000 batches, in the normal run
-with a fixed seed:
+1 to 3: a class of the tests that calls the real one and spoils its result. For 4 to 7 there is
+`CG/varka/TextFaults.java`, new, an enum with `NONE`, `REACH_ALL`, `REACH_ARMS`, `MARK_IN_TRY`,
+`LOST_DIGIT` and `SHORT_OFFSET`, and two methods: `static void plantForTesting(TextFaults)` and
+`static boolean planted(TextFaults)`. It is `NONE` unless a test says otherwise, and is asked once a
+query or once a batch, never in a loop over rows. Each fault must be found within 10,000 batches, in
+the normal run with a fixed seed:
 
 1. a layout accepted that Spark refuses: the separator `/` for `-`;
 2. a value off by one for the 29 February alone;
@@ -175,7 +181,10 @@ with a fixed seed:
    and the node of a `CAST` under ANSI);
 6. in writing, the last digit of a fraction lost (`LOST_DIGIT`, asked in `VarkaTextOutput` after the
    format's lanes), and an offset one too small after an odd text (`SHORT_OFFSET`, in
-   `TextColumnWriter`).
+   `TextColumnWriter`);
+7. a guard with reach `ARMS` for every cast, so that `s <> '' AND CAST(s AS DATE) > d` goes back for
+   a text that Spark never reads (`REACH_ARMS`, in `VarkaTextCompiler`). The answer is right, and
+   only the test of needless declines sees it.
 
 ### 3.7 Dictionaries, asked again
 
@@ -209,7 +218,7 @@ No node, no kernel.
 | library: `Neighbours.java`, `NeighboursTest.java`, `.github/workflows/nightly.yml`, `dev/mutants.txt` | 3.8 | L |
 | `J/VarkaTextCases.java`, `VarkaTextFuzzSuite.java` | 3.1; 3.3 and 3.4 | a, c, d |
 | `CT/VarkaTextNeighboursSuite.java` | 3.2 | b |
-| `CG/varka/TextFaults.java`, and the place that asks it, `CG/VarkaTextCompiler.java` | 3.6, faults 4 and 5 | a |
+| `CG/varka/TextFaults.java`, and the place that asks it, `CG/VarkaTextCompiler.java` | 3.6, faults 4, 5 and 7 | a |
 | `EJ/VarkaTextOutput.java`, `CG/varka/TextColumnWriter.java` | 3.6, fault 6 | c |
 | `CT/VarkaKnownFailures.java` | the lane `text` | a |
 | `.github/workflows/varka-fuzz.yml` | the job `text-fuzz`, its line in `needs`; the large sets | a, b |
@@ -228,6 +237,9 @@ replays (`VARKA-867.md` 3.1) gets `text`; `sql/varka/.agents/tools.md` a bullet 
   wrong, before any kernel is asked.*
 - **`everyShapeIsDrawn`** (a): each shape, mode and share of odd texts comes up in 2,000 cases, and
   the share of cases that our kernel served is over a half.
+- **`theWideShapesAreNamed`** (a): for each line of `VarkaWideGuards` that a query can show, a case
+  of that shape goes back needlessly and passes, and the same case fails with its name taken from
+  the list. *Fails if the list excuses everything.*
 - **`everyKnownFailureStillFails`** (a): the replay of the lane `text`.
 - **`allOfTheSet`** (b): the count of texts a target is the one that the table of 3.2 gives. *Fails
   if a loop ends early.*
@@ -239,7 +251,7 @@ what was found and in which row it was mended, and the seven nights with their r
 
 ### 6.1 Predictions, registered before the run
 
-1. Faults 1, 2, 3 and 5 are found in under 200 batches, and 4 in under 5,000.
+1. Faults 1, 2, 3 and 5 are found in under 200 batches, and 4 and 7 in under 5,000.
 2. The fuzzer finds at least one true fault in the guards of 898c, and none in a parser whose sweep
    passed.
 3. The neighbours find a wrong accept in the first version of at least one parser with a fraction.
@@ -272,7 +284,7 @@ is taken. A row that is cut holds up neither. 909e when all rows that are taken 
 
 | part | title | lines |
 | :--- | :--- | ---: |
-| 909a | `[VARKA-909] Fuzz queries over text against Spark`, branch `varka-909a-text-fuzz`: 380 of cases, 300 of the suite, 50 of the workflow, 30 of the hook | 760 |
+| 909a | `[VARKA-909] Fuzz queries over text against Spark`, branch `varka-909a-text-fuzz`: 400 of cases, 330 of the suite, 50 of the workflow, 30 of the hook | 810 |
 | 909b | `[VARKA-909] Try every neighbour of a good text`, branch `varka-909b-neighbours` | 320 |
 | L | `[VECHRONO-<issue>] Try every neighbour of a good text` | 250 |
 | 909c | `[VARKA-909] Fuzz times, patterns and written texts`, branch `varka-909c-patterns`: 480 of cases and suite, 20 of the hook | 500 |

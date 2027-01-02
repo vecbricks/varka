@@ -524,13 +524,13 @@ row. This document names a row by its letter; the letters and the numbers are:
 | T | 906 | **Timestamps and times to text** by `CAST`: a changing width | 600 | 740 | S; E's library part |
 | U | 907 | **Writing by pattern**: `date_format`, `from_unixtime`, `to_char`; `dayname`, `monthname` | 600 | 1,150 | S, T's digits of the clock, I's pattern class |
 | V | 908 | **`to_number`** and `try_to_number` | 560 | 890 | G; I's passes; question 2 |
-| Q | 909 | **Fuzzers and proofs** (6.1, 6.2): starts with C, grows with every row | 250 | 1,850 | C |
+| Q | 909 | **Fuzzers and proofs** (6.1, 6.2): starts with C, grows with every row | 250 | 1,900 | C |
 | R | 910 | **The comparison, the post, the library's docs, and the close** | 200 | 1,460 | all that are taken |
 
 <!-- varka-task-table -->
 
-Together 8,880 lines in the library and 20,880 in Varka, 29,760 in all. By direction: reading (B to
-I and V) is 6,480 and 12,810; writing (S to U) is 1,950 and 3,840; the rest (A, Q, R) 450 and 4,230.
+Together 8,880 lines in the library and 20,930 in Varka, 29,810 in all. By direction: reading (B to
+I and V) is 6,480 and 12,810; writing (S to U) is 1,950 and 3,840; the rest (A, Q, R) 450 and 4,280.
 The sizes are those of the rows' plans. Of R's lines 900 are the post with its figures. The price of
 "the library first" is the 8,880 lines there: it is real work, though part of it, the arithmetic and
 its proof, would otherwise be written in Varka.

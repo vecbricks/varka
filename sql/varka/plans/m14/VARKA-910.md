@@ -30,7 +30,7 @@ losses too; the library's documents say what it reads and writes; and the milest
 4. **No engine publishes times for the casts of 3.2 with the CPU named**, in the twelve sources that
    the lead read. ClickHouse has times for the other direction, for writing a date, on an Intel
    i7-6700. Velox (`fd7678d9a`) and Trino (`4830c473211`) record times for reading one, with no CPU
-   stated. Lemire is no engine, and his post of 1 July 2023 has 7.9 a time stamp of 14 digits
+   stated. Lemire is no engine, and their post of 1 July 2023 has 7.9 a time stamp of 14 digits
    against 46 for `strptime`, on an "Intel Ice Lake" server, without naming the unit. All are other
    texts, machines and years. So all numbers are our own.
 5. **Rules for a comparison exist**: `m12/VARKA-868.md` 3.2, and the close in its 3.7.
@@ -125,9 +125,11 @@ was missed is said in the first half of the post.
 One line each in section 9, with the run that shows it. A "no" goes to the lead.
 
 1. *G1*: 909e's seven nights, and Spark's suites with Varka on. *G2*: 898f's rule, again with real
-   kernels in 899b to 903c. *G3, G4*: 3.1. *G5*: every section at 0, 1, 10 and 100% odd rows, three
-   widths. *G6*: the two tests that fail for a second load and a second writer. *G7*: each library
-   part merged before its port; the exceptions are in `PLAN.md` 3.5. *G8*: 3.2.
+   kernels in 899b to 903c. *G3, G4*: 3.1. *G5*: 3.1 for row A's queries, whose texts are all good;
+   for odd rows the sections of 899b to 908b at three widths, which have 0, 1, 10 and 100% for at
+   least one function of each row; for long strings 898f's section. *G6*: the two tests that fail
+   for a second load and a second writer. *G7*: each library part merged before its port; the
+   exceptions are in `PLAN.md` 3.5. *G8*: 3.2.
 2. Each plan of the milestone has an outcome, and each prediction is marked right or wrong, the
    wrong ones first.
 3. Forms that lost are gone from the code, or have a width where they win.

@@ -84,7 +84,9 @@ point. So `u`, `f` and the sign come from row 902's calculation.
   right rounding (`VARKA-366.md` 2.2). `PLAN.md` 3.4 forbids the way through a double, and means a
   double that was rounded to the nearest.
 
-The powers come from a table of 23 doubles by `f`, as in `VARKA-902.md` 3.2, with its two forms.
+The powers come from a table of 32 doubles by `f & 31`, as in `VARKA-902.md` 3.2, with its two
+forms. Only 23 are powers. A text may have `f` of 23, a point and 23 digits, and a refused one any
+`f`: both read a 1 there, and are odd by the test of `f`.
 
 **The exact arm, one row at a time**, for `u > 2^53`: row 366's steps in plain longs, with
 `Math.unsignedMultiplyHigh`. The table has two longs for each `f` from 1 to 22, rounded up. **This
