@@ -530,43 +530,60 @@ public final class VarkaEmitterIntDivideSuite {
   }
 
   @Test
-  @DisplayName("every int dividend against the corner divisors, and every divisor against the "
-      + "corner dividends (opt-in: -Dvarka.sweep=true; VARKA-30)")
-  public void sweepEveryInt() {
+  @DisplayName("div of every int dividend by the corner divisors, and of the corner dividends by "
+      + "every divisor (opt-in: -Dvarka.sweep=true; VARKA-30)")
+  public void sweepEveryQuotient() {
+    sweepEveryInt(DivKind.QUOT);
+  }
+
+  @Test
+  @DisplayName("% of every int dividend by the corner divisors, and of the corner dividends by "
+      + "every divisor (opt-in: -Dvarka.sweep=true; VARKA-30)")
+  public void sweepEveryRemainder() {
+    sweepEveryInt(DivKind.REM);
+  }
+
+  @Test
+  @DisplayName("pmod of every int dividend by the corner divisors, and of the corner dividends by "
+      + "every divisor (opt-in: -Dvarka.sweep=true; VARKA-30)")
+  public void sweepEveryPmod() {
+    sweepEveryInt(DivKind.PMOD);
+  }
+
+  /** One kind of division over 2^32 dividends and 2^32 divisors, a scheduled job of its own. */
+  private static void sweepEveryInt(DivKind kind) {
     assumeTrue("true".equals(System.getProperty("varka.sweep")),
         "the 2^32 sweeps run under -Dvarka.sweep=true");
-    for (DivKind kind : DivKind.values()) {
-      var emitted = VarkaEmitterFixtures.emit(
-          List.of(new IntDivide(kind, Overflow.NULL, A, B)), 2, 0, VarkaMatrixRuns.BASE);
-      // One kernel and one arena per chunk of 2^20 dividends, the corner column refilled.
-      int chunk = 1 << 20;
-      int chunks = (int) ((1L << 32) / chunk);
-      long bad = IntStream.range(0, chunks).parallel().mapToLong(c -> {
-        var loaded = VarkaEmitterFixtures.load(emitted);
-        try (Arena arena = Arena.ofConfined()) {
-          int base = (int) ((long) c * chunk + Integer.MIN_VALUE);
-          Output out = VarkaEmitterFixtures.makeOutput(arena, chunk, -1);
-          Col every = VarkaEmitterFixtures.makeInputData(arena, chunk, i -> false,
-              i -> base + i, false);
-          Col fixed = VarkaEmitterFixtures.makeInputData(arena, chunk, i -> false, i -> 0,
-              false);
-          long wrong = 0;
-          for (int corner : CORNERS) {
-            for (int i = 0; i < chunk; i++) {
-              fixed.data().set(ValueLayout.JAVA_INT, i * 4L, corner);
-            }
-            wrong += mismatches(loaded, kind, every, fixed, out, chunk, i -> base + i,
-                i -> corner);
-            wrong += mismatches(loaded, kind, fixed, every, out, chunk, i -> corner,
-                i -> base + i);
+    var emitted = VarkaEmitterFixtures.emit(
+        List.of(new IntDivide(kind, Overflow.NULL, A, B)), 2, 0, VarkaMatrixRuns.BASE);
+    // One kernel and one arena per chunk of 2^20 dividends, the corner column refilled.
+    int chunk = 1 << 20;
+    int chunks = (int) ((1L << 32) / chunk);
+    long bad = IntStream.range(0, chunks).parallel().mapToLong(c -> {
+      var loaded = VarkaEmitterFixtures.load(emitted);
+      try (Arena arena = Arena.ofConfined()) {
+        int base = (int) ((long) c * chunk + Integer.MIN_VALUE);
+        Output out = VarkaEmitterFixtures.makeOutput(arena, chunk, -1);
+        Col every = VarkaEmitterFixtures.makeInputData(arena, chunk, i -> false,
+            i -> base + i, false);
+        Col fixed = VarkaEmitterFixtures.makeInputData(arena, chunk, i -> false, i -> 0,
+            false);
+        long wrong = 0;
+        for (int corner : CORNERS) {
+          for (int i = 0; i < chunk; i++) {
+            fixed.data().set(ValueLayout.JAVA_INT, i * 4L, corner);
           }
-          return wrong;
-        } finally {
-          loaded.loader().release();
+          wrong += mismatches(loaded, kind, every, fixed, out, chunk, i -> base + i,
+              i -> corner);
+          wrong += mismatches(loaded, kind, fixed, every, out, chunk, i -> corner,
+              i -> base + i);
         }
-      }).sum();
-      assertEquals(0, bad, kind + ": rows that differ from Spark");
-    }
+        return wrong;
+      } finally {
+        loaded.loader().release();
+      }
+    }).sum();
+    assertEquals(0, bad, kind + ": rows that differ from Spark");
   }
 
   /** The rows of one run of a NULL kernel that differ from Spark's answer. */
