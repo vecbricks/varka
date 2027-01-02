@@ -25,7 +25,7 @@ page says what verified it and what timed it, or that nothing did.
 3. **A condition as a filter is a different kernel.** `VarkaEmitDump.main` calls `compilePartial`,
    a projection, alone. A filter goes through `VarkaExpressionCompiler.compilePredicate` (`:251`).
    `VarkaEmittedBytesSuite` already takes that way for a row whose form is `predicate` (`:229`), so
-   394 rows have pinned filters that no tool prints.
+   394 rows have pinned filters that no tool prints (430 on 2 January 2027).
 4. **Times by row exist since milestone 9.** `PLAN.md` 2.2 says that the benchmark case of a row is
    unknown. Row 680 changed that: `VarkaNeverSlowerBenchmark` times each row by its SQL, on Spark's
    row path and on Varka, and writes one line a row, `row <sql> <consumer> <form> ...`. At this
@@ -244,8 +244,8 @@ The suite's time is read beside the one of `VarkaEmittedBytesSuite`, which emits
 
 ## 7. Risks
 
-1. *1,268 pages look alike and teach nothing* (`PLAN.md` 2.2). They are a reference that is looked
-   up; the deep set teaches. The index puts the deep set first.
+1. *Over 1,500 pages look alike and teach nothing* (`PLAN.md` 2.2; 1,534 rows on 2 January 2027).
+   They are a reference that is looked up; the deep set teaches. The index puts the deep set first.
 2. *Records of the IR move with every rule of the compiler*, and two branches conflict. One file a
    row keeps that small, and a regeneration settles it. If milestones after 13 change the IR often,
    the lead may decide to keep the records out of git, and then the docs job makes them.
