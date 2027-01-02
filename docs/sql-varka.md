@@ -3994,7 +3994,8 @@ files, which are the source of truth as the code moves):
   `--add-modules jdk.incubator.vector`
   `--enable-native-access=ALL-UNNAMED`
 * The engine jar in the repo is a test-scoped dependency; at runtime supply it
-  with `--jars` (its absence only falls back to per-row execution).
+  with `--driver-class-path`, since `--jars` does not reach the loader of the
+  generated classes (its absence only falls back to per-row execution).
 * Arrow `DateDayVector` and `IntVector` buffers come from Arrow-backed
   producers; the Arrow cache serializer is the recommended source.
 
@@ -4134,8 +4135,8 @@ remembered.
 ### The cross-distribution surface benchmark
 
 These four run the public comparison against stock Apache Spark - the numbers
-in the README - and are described from a user's side in that file's
-"Reproducing it" section.
+in `sql/varka/BENCHMARKS.md` - and are described from a user's side in that
+file's "Reproducing it" section.
 
 | Tool | What it is for |
 | :--- | :--- |
