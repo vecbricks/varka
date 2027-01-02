@@ -24,11 +24,11 @@ import org.apache.spark.{Partition, SparkArithmeticException, SparkIllegalStateE
 import org.apache.spark.rdd.RDD
 import org.apache.spark.sql.{QueryTest, Row}
 import org.apache.spark.sql.catalyst.InternalRow
-import org.apache.spark.sql.catalyst.expressions.{Alias, Ascending, Attribute, AttributeReference, Cast, DateAdd, DateDiff, DateSub, LeafExpression, Literal, NamedExpression, Remainder, SortOrder}
+import org.apache.spark.sql.catalyst.expressions.{Alias, Ascending, Attribute, AttributeReference, Cast, DateAdd, DateDiff, DateSub, LeafExpression, Literal, NamedExpression, Remainder, SortOrder, UnsafeRow}
 import org.apache.spark.sql.catalyst.expressions.codegen.{CodegenContext, ExprCode}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.catalyst.plans.physical.{HashPartitioning, Partitioning, UnknownPartitioning}
-import org.apache.spark.sql.execution.metric.SQLMetrics
+import org.apache.spark.sql.execution.metric.{SQLMetric, SQLMetrics}
 import org.apache.spark.sql.execution.vectorized.OnHeapColumnVector
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.test.SharedSparkSession
@@ -400,27 +400,46 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
       sizes: Seq[Int],
       kind: Int => String = _ => "arrow",
       exprs: Seq[NamedExpression] = project(Alias(DateAdd(attrD, Literal(3)), "add")()),
-      blockBytes: Int = VarkaBlockRowWriter.BLOCK_BYTES)(
+      blockBytes: Int = VarkaBlockRowWriter.BLOCK_BYTES,
+      freedByTask: Boolean = false)(
       body: (Iterator[InternalRow], () => Long) => Unit): Unit = {
     val starts = sizes.scanLeft(0)(_ + _)
     val specs = sizes.zipWithIndex.map { case (n, i) =>
       BatchSpec(kind(i), Seq((starts(i) until starts(i) + n).map(Int.box)))
     }
+    withRowsOf(specs, Seq(attrD), exprs, blockBytes, freedByTask = freedByTask)(body)
+  }
+
+  /**
+   * [[withRows]] for batches of the columns `input`, counting the kernels' in `varkaBatches`.
+   * `freedByTask` frees them as a scan does, when the task ends, rather than after `body`.
+   */
+  private def withRowsOf(
+      specs: Seq[BatchSpec],
+      input: Seq[Attribute],
+      exprs: Seq[NamedExpression],
+      blockBytes: Int,
+      varkaBatches: SQLMetric = SQLMetrics.createMetric(sparkContext, "varkaBatches"),
+      freedByTask: Boolean = false)(
+      body: (Iterator[InternalRow], () => Long) => Unit): Unit = {
     val initial = ArrowUtils.rootAllocator.getAllocatedMemory
     val allocator = ArrowUtils.rootAllocator.newChildAllocator("varka-test", 0, Long.MaxValue)
     val context = TaskContext.empty()
     TaskContext.setTaskContext(context)
     try {
-      val inputs = specs.map(VarkaColumnarToRowExecSuite.buildBatch(_, Seq(attrD), allocator))
+      val inputs = specs.map(VarkaColumnarToRowExecSuite.buildBatch(_, input, allocator))
+      if (freedByTask) {
+        context.addTaskCompletionListener[Unit](_ => inputs.foreach(_.close()))
+      }
       val baseline = ArrowUtils.rootAllocator.getAllocatedMemory
       val factory = new VarkaColumnarToRowEvaluatorFactory(
         exprs,
-        Seq(attrD),
+        input,
         offHeapColumnVectorEnabled = false,
         classDumpDirectory = None,
         SQLMetrics.createMetric(sparkContext, "rows"),
         SQLMetrics.createMetric(sparkContext, "batches"),
-        VarkaExecMetrics.NONE,
+        VarkaExecMetrics.builder().varkaBatches(varkaBatches).build(),
         blockBytes = blockBytes)
       try {
         body(factory.createEvaluator().eval(0, inputs.iterator),
@@ -437,12 +456,14 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
     }
   }
 
-  // The three ways a kernel batch's rows are made: a block at a time, by the copy projection where
-  // there is no block writer, and by the merge of a mixed projection.
+  // The ways a kernel batch's rows are made: a block at a time, with and without a plain column,
+  // and where there is no block writer by the copy projection and by the merge.
   private val added = Alias(DateAdd(attrD, Literal(3)), "add")()
-  private val rowForms = Seq(
-    (project(added), VarkaBlockRowWriter.BLOCK_BYTES), (project(added), 0),
-    (project(added, attrD), VarkaBlockRowWriter.BLOCK_BYTES))
+  private val plain = Alias(attrD, "plain")()
+  private val rowForms = for {
+    exprs <- Seq(project(added), project(added, plain))
+    blockBytes <- Seq(VarkaBlockRowWriter.BLOCK_BYTES, 0)
+  } yield (exprs, blockBytes)
 
   test("hasNext leaves the last row of a block, and of a batch, as it was") {
     // Batches under a block, of exactly one, one row over, and of several, with an empty one and
@@ -468,8 +489,15 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
   }
 
   test("read on after its task, a kernel batch fails and a new batch takes the row path") {
-    for (sizes <- Seq(Seq(5000), Seq(2048, 3000))) {
-      withRows(sizes) { (rows, kernelMemory) =>
+    // A block of 2048 rows either way: 16 bytes a row, and 24 with the plain column. One batch is
+    // freed with the task, as a scan's is; of two, the second is still read after it.
+    for {
+      sizes <- Seq(Seq(5000), Seq(2048, 3000))
+      (exprs, blockBytes) <- Seq(
+        (project(added), 16 * 2048), (project(added, plain), 24 * 2048))
+    } {
+      val freedByTask = sizes.size == 1
+      withRows(sizes, _ => "arrow", exprs, blockBytes, freedByTask) { (rows, kernelMemory) =>
         assert(rows.next().getInt(0) === 3)
         TaskContext.get().markTaskCompleted(None)
         (1 until 2048).foreach(i => assert(rows.next().getInt(0) === i + 3))
@@ -511,6 +539,57 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
       (6000 until 9000).foreach(i => assert(rows.next().getInt(0) === i + 3))
       assert(!rows.hasNext && kernelMemory() === 0L)
     }
+  }
+
+  test("plain columns beside computed ones are written a block at a time, as the merge does") {
+    val dates = (0 until 3000).map(i => if (i % 7 == 0) null else Int.box(i))
+    val ints = (0 until 3000).map(i => if (i % 5 == 0) null else Int.box(-i))
+    val exprs = project(Alias(intAttr, "v1")(), added, plain, Alias(intAttr, "v4")())
+    // The rows' bytes, and whether the first batch was closed with its first row handed out: its
+    // 100 rows are written by then a block at a time, and the merge has most of them to read.
+    def read(blockBytes: Int): (Seq[Seq[Byte]], Boolean) = {
+      val varkaBatches = SQLMetrics.createMetric(sparkContext, "varkaBatches")
+      val out = Seq.newBuilder[Seq[Byte]]
+      var closed = false
+      val specs = Seq((0, 100), (100, 3000)).map { case (from, until) =>
+        BatchSpec("arrow", Seq(dates.slice(from, until), ints.slice(from, until)))
+      }
+      withRowsOf(specs, Seq(attrD, intAttr), exprs, blockBytes, varkaBatches) {
+        (rows, kernelMemory) =>
+          out += rows.next().asInstanceOf[UnsafeRow].getBytes.toSeq
+          closed = kernelMemory() == 0L
+          rows.foreach(row => out += row.asInstanceOf[UnsafeRow].getBytes.toSeq)
+      }
+      assert(varkaBatches.value === 2)
+      (out.result(), closed)
+    }
+    val (merged, mergeClosed) = read(0)
+    val (written, writerClosed) = read(VarkaBlockRowWriter.BLOCK_BYTES)
+    assert(merged.size === 3000)
+    assert(written === merged)
+    assert(writerClosed && !mergeClosed)
+  }
+
+  test("a plain column off Arrow sends its batch to the merge, and the next one to the writer") {
+    val days = (0 until 100).map(Int.box)
+    val ints = days.map(i => if (i % 3 == 0) null else Int.box(i * 2))
+    val varkaBatches = SQLMetrics.createMetric(sparkContext, "varkaBatches")
+    val specs = Seq("onheap", "arrow").map { kind =>
+      BatchSpec("arrow", Seq(days, ints), kinds = Seq("arrow", kind))
+    }
+    withRowsOf(specs, Seq(attrD, intAttr), project(added, Alias(intAttr, "v2")()),
+        VarkaBlockRowWriter.BLOCK_BYTES, varkaBatches) { (rows, kernelMemory) =>
+      for (batch <- 0 until 2; i <- 0 until 100) {
+        val row = rows.next()
+        assert(row.getInt(0) === i + 3)
+        assert((if (row.isNullAt(1)) null else Int.box(row.getInt(1))) === ints(i))
+        if (i == 0) {
+          assert((kernelMemory() > 0L) === (batch == 0), s"batch $batch took the other way")
+        }
+      }
+      assert(!rows.hasNext && kernelMemory() === 0L)
+    }
+    assert(varkaBatches.value === 2, "the plain column sent its batch to the fallback")
   }
 
   test("output partitioning and ordering are projected through the aliases") {
@@ -620,11 +699,13 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
  *
  * `numRows` defaults to the number of values, which is the shape every real Arrow producer
  * builds; set it lower to describe a batch whose vectors hold rows beyond the batch's own.
+ * `kinds` gives each column its own kind in place of `kind`.
  */
 private[sql] case class BatchSpec(
     kind: String,
     columns: Seq[Seq[java.lang.Integer]],
-    numRows: Option[Int] = None)
+    numRows: Option[Int] = None,
+    kinds: Seq[String] = Nil)
 
 /**
  * A columnar-only child plan that builds batches from [[BatchSpec]]s inside the task, like a
@@ -670,7 +751,7 @@ object VarkaColumnarToRowExecSuite {
       allocator: BufferAllocator): ColumnarBatch = {
     val columns = output.indices.map { c =>
       val values = spec.columns(c)
-      spec.kind match {
+      spec.kinds.lift(c).getOrElse(spec.kind) match {
         case "arrow" =>
           // A `DateDayVector` for date columns, an `IntVector` for int columns (VARKA-12's
           // forwarded and residual entries put non-date columns into these batches).
