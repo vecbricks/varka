@@ -50,7 +50,8 @@ repository and written for its developers: `MAP.md` says where things live, `WAL
   down beforehand.
 - **G6. A reader can explore, and not only read.** *Done when* the reader steps through each
   expression of the deep set (2.2) one transformation at a time, each with its explanation, and
-  feeds it values of their own (2.5), unless the owner drops row K.
+  feeds it values of their own (2.5), unless the owner drops row K. An expression whose values are
+  recorded only, as `sin(x)`, offers the recorded rows; its page says so.
 - **G7. Agents understand it too.** *Done when* an agent with the public pages alone answers at
   least 18 of 20 questions about Varka, which are written down before the pages are.
 - **G8. The spec comes first.** *Done when* two changes, a new expression and a new lowering of an
