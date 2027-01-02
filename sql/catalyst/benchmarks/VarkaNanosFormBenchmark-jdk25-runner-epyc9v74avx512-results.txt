@@ -1,0 +1,23 @@
+================================================================================================
+the cast of a nanosecond timestamp to microseconds, its kernel alone
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+nanoseconds to microseconds over 512 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------
+kernel, PARTS: by vectors                             24             25           1      11065.2           0.1       1.0X
+kernel, SCALAR: a row at a time                       61             61           1       4423.5           0.2       0.4X
+reference: a loop over two long[]                     21             21           1      13045.9           0.1       1.2X
+reference: MemorySegment.copy                         19             19           0      14026.7           0.1       1.3X
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V74 80-Core Processor
+nanoseconds to microseconds over 4096 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------
+kernel, PARTS: by vectors                              42             42           0       6417.1           0.2       1.0X
+kernel, SCALAR: a row at a time                        61             61           1       4400.0           0.2       0.7X
+reference: a loop over two long[]                      39             39           0       6872.9           0.1       1.1X
+reference: MemorySegment.copy                          40             40           0       6766.3           0.1       1.1X
+
+

@@ -1,0 +1,12 @@
+benchmark:   org.apache.spark.sql.VarkaNanosFormBenchmark
+where:       a GitHub-hosted runner, through .github/workflows/benchmark.yml
+run:         https://github.com/MaxGekk/spark/actions/runs/53213522658
+commit:      f9e3ce8229b (varka-batch9 of MaxGekk/spark)
+date:        2027-01-01T23:18:34Z
+inputs:      jdk=25 scala=2.13 num-splits=1 extra-java-options=<none>
+jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+kernel:      7.0.0-1024-azure
+cpu:         AMD EPYC 9V74 80-Core Processor
+vector:      MaxVectorSize=64 UseAVX=3 (the JVM's defaults)
+datapath:    56.4 / 112.8 / 102.6 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.00 (control), 512:256 = 0.91 (dev/varka_datapath.sh)
+pinned to:   none (the runner is not pinned)
