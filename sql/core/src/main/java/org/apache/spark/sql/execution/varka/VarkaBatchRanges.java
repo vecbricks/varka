@@ -21,9 +21,10 @@ package org.apache.spark.sql.execution.varka;
 import java.util.BitSet;
 
 import org.apache.arrow.vector.BaseFixedWidthVector;
+import org.apache.arrow.vector.ValueVector;
 
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.IntRangeOps;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMemorySanitizer;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandRange;
@@ -38,8 +39,9 @@ import org.apache.spark.sql.vectorized.ColumnarBatch;
  * operand reads is measured once, and each program's {@link VarkaOperandRange} works the operand's
  * range out from the columns'. So the batch is measured once, whatever the number of kernels that
  * could serve it. The evaluator asks {@link #measure} for the batch's need and the runner reads the
- * ranges when it writes the arguments, so both read the same ranges. A timestamp column of the
- * Arrow cache brings its range with it, and its rows are not read here ({@link VarkaColumnRange}).
+ * ranges when it writes the arguments, so both read the same ranges. A timestamp or a date
+ * column of the Arrow cache brings its range with it, and its rows are not read here ({@link
+ * VarkaColumnRange}).
  *
  * <p>The programs are those of {@link VarkaBatchArgs#layout}, in its order, which does not depend
  * on the zone form, so one object serves every kernel of an evaluator. It belongs to one task and
@@ -57,6 +59,7 @@ public final class VarkaBatchRanges {
 
   private final VarkaOperandRange[] operand;
   private final VarkaZoneData[] zone;
+  private final VarkaDerivedKind[] derived;
   /** The kernel input slots that some operand reads, ascending, and which of them hold longs. */
   private final int[] slots;
   private final boolean[] wide;
@@ -76,11 +79,15 @@ public final class VarkaBatchRanges {
   /**
    * @param operand the range program of each program's operand
    * @param zone the offsets of each program's zone
-   * @param inputs the number of the kernel's inputs
+   * @param derived each kernel input's derivation, or null for a column read as it is; an input
+   *        that some operand reads is no computed one
    */
-  public VarkaBatchRanges(VarkaOperandRange[] operand, VarkaZoneData[] zone, int inputs) {
+  public VarkaBatchRanges(
+      VarkaOperandRange[] operand, VarkaZoneData[] zone, VarkaDerivedKind[] derived) {
     this.operand = operand;
     this.zone = zone;
+    this.derived = derived;
+    int inputs = derived.length;
     var read = new BitSet(inputs);
     this.wide = new boolean[inputs];
     for (VarkaOperandRange o : operand) {
@@ -153,19 +160,19 @@ public final class VarkaBatchRanges {
   }
 
   private void measureColumn(int slot, ArrowColumnVector column, int len) {
-    var v = (BaseFixedWidthVector) column.getValueVector();
-    int nullCount = v.getNullCount();
+    ValueVector vector = column.getValueVector();
+    BaseFixedWidthVector v = VarkaInputVectors.values(vector, derived[slot]);
+    int nullCount = vector.getNullCount();
     if (VarkaMemorySanitizer.ENABLED) {
       VarkaMemorySanitizer.register("input data", slot, v.getDataBuffer());
       if (nullCount != len) {
-        VarkaMemorySanitizer.register("input validity", slot, v.getValidityBuffer());
+        VarkaMemorySanitizer.register("input validity", slot, vector.getValidityBuffer());
       }
     }
     long data = v.getDataBuffer().memoryAddress();
-    long validity = nullCount == len ? 0L : v.getValidityBuffer().memoryAddress();
-    inLive[slot] = wide[slot]
-        ? VarkaColumnRange.of(column, data, validity, nullCount, len, pair)
-        : IntRangeOps.leastAndGreatest(data, validity, nullCount, len, pair);
+    long validity = nullCount == len ? 0L : vector.getValidityBuffer().memoryAddress();
+    inLive[slot] =
+        VarkaColumnRange.of(column, wide[slot], data, validity, nullCount, len, pair);
     inNulls[slot] = nullCount != 0;
     inLeast[slot] = pair[0];
     inGreatest[slot] = pair[1];

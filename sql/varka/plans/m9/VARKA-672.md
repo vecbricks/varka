@@ -132,8 +132,8 @@ makes it 262 of 291, which the 263 meets with none of the four. The three pairs 
   reads the date through `calendarInput`, which guards it. The date of a count of microseconds is at
   most 106,751,992 days from 1970, so besides `add_months` only a shift of about two billion days
   can decline a batch.
-- **c: `TIME` to a lower precision.** `t / 10^(9 - p) * 10^(9 - p)`, the end of `ntzToTime`, in one
-  shared method. No guard, one tree for every mode. A `TIME` is never negative, so the truncating
+- **c: `TIME` to a lower precision.** `t / 10^(9 - p) * 10^(9 - p)`, the end of `timeOfLocal`, in
+  one shared method. No guard, one tree for every mode. A `TIME` is never negative, so the truncating
   quotient rounds down as Spark does.
 - **d: a year-month interval to `DECIMAL`.** The month count, or for a `YEAR` end the count divided
   by 12 toward zero, on the long lane; then the guard, the power of ten and, past 18 digits, the
@@ -175,11 +175,11 @@ None new: every part builds trees of existing nodes.
 | :--- | :--- | ---: | :--- | ---: | :--- |
 | a | `VARKA-672-ntz-day-sums` | 4 | no | 150 | - |
 | b | `VARKA-672-ntz-day-shifts` | 2 | no | 120 | a |
-| c | `VARKA-672-time-narrowing` | 1 | `VarkaTimeCompiler` | 260 | 659a, h |
+| c (row 873) | `VARKA-873-time-narrowing` | 1 | `VarkaTimeCompiler` | 260 | 659a, h |
 | d | `VARKA-672-year-month-to-decimal` | 3 | `VarkaDecimalCastCompiler`, `VarkaDecimalCompiler` | 460 | h |
 | e | `SECOND` of a `TIMESTAMP_NTZ`, by hand, since it moves a lowering that exists | 3 | one arm | 200 | 668f |
 | f | `make_ym_interval` over int columns, by hand, full strength | 0 | `VarkaIntervalCompiler` | 350 | - |
-| g | the three divisions and the reason of the null casts, by hand | 0 | `VarkaIntervalCompiler`, one decline | 350 | f |
+| g (row 873) | the three divisions and the reason of the null casts, by hand | 0 | `VarkaIntervalCompiler`, one decline | 350 | f |
 | h | baseline sections: `datediff(ntz, d)`, `add_months(ntz, 1)` and `CAST(tm AS TIME(3))` in `VarkaTimestampNtzFieldsBaselineBenchmark`, `CAST(ym AS DECIMAL(10, 2))`, over a new column, in `VarkaIntegralCastBaselineBenchmark`, with their queries suites. The first two fuse already and are listed so; the parts c and d turn the other two | 0 | no | 120 | first |
 
 Sizes are counted lines, estimated from the parts of row 668 already built and from row 332's
@@ -280,6 +280,22 @@ written. Not measured.
   decimal of the two, so nothing is taken from it.
 
 Not built: parts c and g. *31 December 2026:* row 873 owns them.
+
+Part g built on `varka-873g-interval-divisions` on 1 January 2027, on batch 6 of that day. Nothing
+was compiled or run where it was written: the first Build shows whether the raise keeps its block.
+If it does not, the lowering goes and the tests of the raise, a commit of their own, stay.
+
+- `-1` is the checked negation on both lanes, and in the `try_` form `try_negative`'s kernel. A
+  decimal under one is `dayTimeByRatio`, as 3.1 says. Where its reciprocal is an integer,
+  `dt / 0.5`, the guard is Spark's error exactly, and so the `try_` form fuses too; `dt / 0.3`, a
+  product by 10 and a division by 3, declines lanes that the row engine answers, and in its `try_`
+  form stays declined, as `dt / 1.5` does.
+- **Two lanes.** `dt / 0.5` builds the kernel of `dt * 2`, which VARKA-612 measured slower than the
+  row path there, so it declines with that reason. `dt / -1` fuses there, as `-dt` does.
+- **The five casts** decline as "a cast of DATE to INT, always null", each with its type, and the
+  census gives them to row 873.
+- `ym / k` for a decimal `k` is as before: `VarkaIntervalCompiler` takes no decimal divisor of a
+  year-month interval, whatever its size.
 
 ## 10. Questions for the owner or the lead
 

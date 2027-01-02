@@ -56,7 +56,9 @@ public final class VarkaDayTimeIntervalConformanceSuite extends VarkaTypeConform
    * guard of {@code 2^52} microseconds, past which the batch declines in every mode and the row
    * engine divides; the cast is checked over values inside the guard. A narrower target's
    * values reach its range's ends in whole seconds, a microsecond short of the next second and
-   * one past it, so that its form over the values Spark answers compares more than zeros. The
+   * one past it, so that its form over the values Spark answers compares more than zeros. A
+   * {@code DECIMAL(10, 2)}'s are its last whole seconds: its rounding declines a batch in every
+   * mode too, past {@code 2^56} microseconds. The
    * DAY end, exact over every long, is checked at the extremes in
    * {@code VarkaEmitterIntervalCastSuite}.
    */
@@ -69,6 +71,7 @@ public final class VarkaDayTimeIntervalConformanceSuite extends VarkaTypeConform
       case "int" -> secondsReaching(Integer.MIN_VALUE, Integer.MAX_VALUE, second);
       case "short" -> secondsReaching(Short.MIN_VALUE, Short.MAX_VALUE, second);
       case "byte" -> secondsReaching(Byte.MIN_VALUE, Byte.MAX_VALUE, second);
+      case "dec" -> secondsReaching(-99_999_999, 99_999_999, second);
       default -> null;
     };
   }

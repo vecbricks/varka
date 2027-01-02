@@ -33,6 +33,7 @@ import java.util.function.Function;
 import java.util.function.IntSupplier;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoader;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.IntDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.util.DateTimeUtils$;
 
@@ -469,6 +470,8 @@ public final class VarkaCompiledCheck {
           case QUIET_GUARD -> {
             warm(drawn.cycled(SNAPSHOT_ROWS), everyFifth(numInputs, SNAPSHOT_ROWS), sliceRows(),
                 allMethods());
+            // First, as an edge past a guard can send the kernel back to the interpreter.
+            overflowEdge().ifPresent(e -> e.run(this));
             edges.get().run(this);
           }
           case RECOMPILED -> recompiled();
@@ -830,24 +833,57 @@ public final class VarkaCompiledCheck {
     }
 
     /**
-     * A FAIL division's edge, where its divisor is a column: a zero divisor is two bit patterns,
-     * not the end of a range the bisection above could find, so the column is set to {@code -0.0}
-     * directly, the zero a test of the bits {@code 0} alone would miss. The answer side is the
-     * drawn row, which the caller has seen answered.
+     * A FAIL division's edge, where its divisor is a column: a zero divisor is one value inside
+     * the column's range, not the end of a range the bisection above could find, so the column is
+     * set to it directly. An integral divisor's zero is 0; a floating divisor has two, and its
+     * edge is {@code -0.0}, the one a test of the bits {@code 0} alone would miss. The answer side
+     * is the drawn row, which the caller has seen answered.
      */
     private Optional<Edges> zeroDivisorEdge(VarkaGuardSpecs.Guards guards, long[] template) {
       for (var g : guards.guards()) {
-        if (g.reason() == Analysis.Refusal.DIVIDE_BY_ZERO
-            && g.node() instanceof VarkaIntNodes.IntArith n
-            && n.right() instanceof VarkaLeafNodes.ColumnRef divisor) {
+        if (g.reason() != Analysis.Refusal.DIVIDE_BY_ZERO) {
+          continue;
+        }
+        VarkaVectorIR by = g.node() instanceof IntDivide n ? n.divisor()
+            : g.node() instanceof VarkaIntNodes.IntArith n ? n.right() : null;
+        if (by instanceof VarkaLeafNodes.ColumnRef divisor) {
           int col = divisor.ordinal();
-          long negativeZero = divisor.lane() == LaneType.DOUBLE ? Long.MIN_VALUE
-              : Integer.MIN_VALUE;
+          long zero = switch (divisor.lane()) {
+            case DOUBLE -> Long.MIN_VALUE;
+            case FLOAT -> Integer.MIN_VALUE;
+            case BYTE, SHORT, INT, LONG -> 0L;
+          };
           long[] row = template.clone();
-          row[col] = negativeZero;
-          var declined = verdict(guards, row);
-          if (!declined.answers()) {
-            return Optional.of(new Edges(guards, template, col, template[col], negativeZero));
+          row[col] = zero;
+          if (!verdict(guards, row).answers()) {
+            return Optional.of(new Edges(guards, template, col, template[col], zero));
+          }
+        }
+      }
+      return Optional.empty();
+    }
+
+    /**
+     * The other edge of a FAIL {@code BIGINT} quotient over two columns: the drawn first row with
+     * its dividend at {@code Long.MIN_VALUE}, which it must answer, and then with its divisor at
+     * -1 too, which it must decline ({@link IntDivide#checksOverflow}).
+     */
+    private Optional<Edges> overflowEdge() {
+      var guards = new VarkaGuardSpecs.Guards(c.roots(), numInputs, c.lits().length, c.options(),
+          isLong);
+      for (var g : guards.guards()) {
+        if (g.node() instanceof IntDivide n && n.checksOverflow()
+            && n.dividend() instanceof VarkaLeafNodes.ColumnRef a
+            && n.divisor() instanceof VarkaLeafNodes.ColumnRef b && a.ordinal() != b.ordinal()) {
+          long[] row = new long[numInputs];
+          for (int col = 0; col < numInputs; col++) {
+            row[col] = c.data()[col][0];
+          }
+          row[a.ordinal()] = Long.MIN_VALUE;
+          long[] past = row.clone();
+          past[b.ordinal()] = -1L;
+          if (verdict(guards, row).answers() && !verdict(guards, past).answers()) {
+            return Optional.of(new Edges(guards, row, b.ordinal(), row[b.ordinal()], -1L));
           }
         }
       }

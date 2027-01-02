@@ -158,7 +158,8 @@ entries and rows 654 and 661 add the new types.
    daylight-saving zone the kernels of the fields, of the casts and of the sum with an interval
    decline no batch.
 3. **G3:** at least nine tenths of the (entry, type) pairs over `DATE`, `TIMESTAMP_NTZ`, `TIME`
-   and the two interval types fused (203 of 278 today, so 251), and at least two thirds of the
+   and the two interval types fused (203 of 278 on 27 November 2026, where nine tenths is 251; 265
+   of 291 on 31 December 2026, where it is 262, `VARKA-672.md`), and at least two thirds of the
    microsecond temporal casts fused or declined with their reason: the 42 legal pairs of
    `m8/casts.tsv` with a temporal side, plus `TIMESTAMP_LTZ`'s pairs row 654 adds (23).
    *27 November 2026:* milestone 9's census counts the seven date functions that take a `DATE`
@@ -172,6 +173,8 @@ entries and rows 654 and 661 add the new types.
    least two thirds of the nanosecond types' cast pairs row 661 adds (20, `VARKA-660.md` 4.2)
    fused or declined with their reason. On the counts of `VARKA-660.md` 4.2 that is 52 of
    `ntz_ns`'s 69 pairs, 51 of `ltz_ns`'s 68, and 14 of the 20 cast pairs.
+   *30 December 2026:* the census as row 661 builds it admits 65 `ntz_ns` pairs and 64 `ltz_ns`
+   pairs, so three quarters are 49 and 48. `unix_nanos`, not in scope yet, adds one pair to each.
 5. The carried-over rows (30, 95 and 103; 351, 364 and 366 moved to milestone 10 on 21 December
    2026) meet their own done-when.
 6. Rows 664 to 666 meet the done-when their catalogue items state, and item 50 too if it is
@@ -194,7 +197,9 @@ entries and rows 654 and 661 add the new types.
     least twice; no section is slower than the row path at 256 or at 128 bits; and the timestamp
     surface against the newest stock Spark release is committed for the post. The nanosecond
     `TIMESTAMP_LTZ` sections meet the same bars in phase 2. The bars are the owner's (decision
-    9).
+    9). *31 December 2026:* the owner decided that the bar of twice the row path's rate holds in every
+    zone, not only under daylight saving. Of the sections timed in more than one zone it adds the
+    comparison filters under UTC and +01:00, which miss it with nulls (`VARKA-870.md` 9.1).
 11. Rows 590, 680 and 681, which decision 14 added, meet their own done-when.
 
 ### 1.3 Out of scope
@@ -543,6 +548,9 @@ files, most of its lines generated.
   the table and the equalities are kept so that a choice by query and by source (`m10/SCOPE.md`
   item 11) stays open.
   *29 December 2026:* the study runs in `vechrono`, in five parts (`VARKA-662-PARTS.md`).
+  *1 January 2027:* it is read. Spark's two parts are the default of every class at 128, 256 and 512
+  bits, by a win or a tie, and one long of none; at 128 bits five classes take a scalar body
+  (`VARKA-662-PARTS.md` 11).
 - **Floor, never round.** A cast to a lower precision floors in Spark. Trino rounds half up,
   DuckDB rounds half away from zero and Arrow truncates toward zero, so none of the three is a
   reference here.
@@ -685,7 +693,8 @@ at its close:* the sync merged (#1773), but the three declines still name VARKA-
 (`VarkaIntervalCompiler`: `ym / -1`, `dt / -1` and the day-time decimal divisor under one), and no
 test runs a residual division that raises in a mixed query. Lifting them, with that test, a
 residual `ym / 0` and the same-type ANSI cast `CAST(ym / -1 AS INTERVAL YEAR TO MONTH)`
-(`m8/VARKA-414.md` 10), is row 103's.
+(`m8/VARKA-414.md` 10), is row 103's. *1 January 2027:* row 873 lifts them, with a test
+of the raise of each, of the mixed query, of the residual `ym / 0` and of the cast.
 
 ### 2.9 What other engines do
 
@@ -775,9 +784,9 @@ rate and safety rest on (G5).
 
 Sizes are the house's small, medium and large. A row opens **Filed** and has no plan file until
 its first pull request. Whoever takes a row says so on its issue before starting, the owner
-included, so that no row is built twice. Rows 667 to 669 and 672 to 674 are fan-out rows: one
-row a family, one part a pull request, two to four sibling entries a part, each part from a
-generated plan.
+included, so that no row is built twice. Rows 667 to 669, 672 to 674 and part c of 873 are
+fan-out rows: one row a family, one part a pull request, two to four sibling entries a part, each
+part from a generated plan.
 
 The table is one file a row under `rows/`, named by the row's number; `dev/varka_plan_rows.py table` prints it and `row <n>` prints one row.
 
@@ -791,7 +800,7 @@ The table is one file a row under `rows/`, named by the row's number; `dev/varka
 | G2 every zone | 679, 678, 657, 684, 686, 693, and the tests of 668 to 671 |
 | G3 remaining features | 30, 89, 95, 103, 664 to 666, 672, 873 for the two parts 672 left, and 681 for the upstream they wait on (351, 364 and 366 moved to milestone 10 on 21 December 2026) |
 | G4 nanoseconds | 660 to 662, 673 to 675, 681 and 699 |
-| G5 delivery from task plans (cheaper models until 29 December 2026, decision 3) | 653, 696, 658, 659, 590, the fan-out rows (667 to 669 and 672 to 674), the library's functions (679), and 642 and 646 under them; 801 to 805, from the review at milestone 8's close; 807 and 808; 810 |
+| G5 delivery from task plans (cheaper models until 29 December 2026, decision 3) | 653, 696, 658, 659, 590, the fan-out rows (667 to 669, 672 to 674 and part c of 873), the library's functions (679), and 642 and 646 under them; 801 to 805, from the review at milestone 8's close; 807 and 808; 810 |
 | G6 the posts | 869 (`TIMESTAMP` with microseconds), 676 (the nanosecond timestamps, at the end) |
 | G7 speed | 655, 678, 657, 685 to 687, 689, 691, 692, 680, 712 for the Arm host's answers, 713 for the two-lane shapes' speed on Arm, 870 for the copy a filter makes of 8-byte columns, 871 and 872 for the handover of a projection's rows, 874 for what row 809 cost `date_add`, and a benchmark section in every `TIMESTAMP_LTZ` row |
 

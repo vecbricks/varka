@@ -22,10 +22,10 @@ import scala.jdk.OptionConverters._
 
 import org.apache.spark.internal.Logging
 import org.apache.spark.internal.LogKeys.{DESCRIPTION, REASON}
-import org.apache.spark.sql.catalyst.expressions.{Alias, And, Attribute, AttributeSeq, BindReferences, Expression, Literal, NamedExpression}
+import org.apache.spark.sql.catalyst.expressions.{Alias, And, Attribute, AttributeSeq, BinaryArithmetic, BinaryComparison, BindReferences, BoundReference, CaseWhen, Coalesce, ConditionalExpression, DivModLike, EquivalentExpressions, Expression, ExpressionEquals, ExprUtils, If, In, InSet, Literal, NamedExpression, Or, PandasMod, Pmod, TryEval, UnaryExpression}
 import org.apache.spark.sql.catalyst.expressions.aggregate.{AggregateExpression, Complete, Count, Partial}
-import org.apache.spark.sql.catalyst.expressions.codegen.{PartialVarkaProjection, VarkaExpressionCompiler,
-  VarkaOutputSpec}
+import org.apache.spark.sql.catalyst.expressions.codegen.{CodegenContext, CodegenFallback, PartialVarkaProjection,
+  VarkaExpressionCompiler, VarkaOutputSpec}
 import org.apache.spark.sql.catalyst.rules.Rule
 import org.apache.spark.sql.execution.adaptive.{QueryStageExec, TableCacheQueryStageExec}
 import org.apache.spark.sql.execution.aggregate.BaseAggregateExec
@@ -457,12 +457,10 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
    * EXPLAIN - stay in a row [[FilterExec]] above it, which sees only the rows the mask kernel
    * let through. Both folds keep query order.
    *
-   * None too where the split plan would raise on a row Spark's compiled filter answers
-   * (VARKA-541): where the node's per-row fallback would evaluate a raising subexpression ahead
-   * of the conjuncts Spark evaluates first (`VarkaFilterExecBase.fallbackHoistsIntoAnAnd`), or
-   * where the residual filter would not eliminate a subexpression Spark's filter eliminates
-   * ([[residualMissesElimination]]). None also where the kernel would compute apart two
-   * floating expressions Spark's filter gives one value ([[VarkaSharedOrderDecline]], VARKA-341).
+   * None too where the split, or the kernel alone, would not raise the errors of Spark's filter,
+   * which shares other common subexpressions ([[raisesAlike]], VARKA-541), and where the
+   * kernel would compute apart two floating expressions Spark's filter gives one value
+   * ([[VarkaSharedOrderDecline]], VARKA-341).
    */
   private def rewriteFilter(
       condition: Expression,
@@ -481,64 +479,199 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
       // Spark's order (see VarkaFilterExecBase), wherever the fused conjuncts' left fold is not
       // that condition: with residual conjuncts split off, or where the condition's AND tree is
       // not its own left fold. Spark's uncompiled predicate keeps an AND of the tree that is a
-      // common subexpression as one conjunct (SPARK-61197), which the fold does not have
-      // (VARKA-608). The test is structural: `semanticEquals` would equate every AND tree with
-      // its fold, since `And.canonicalized` gathers and sorts the whole spine.
+      // common subexpression as one conjunct, which the fold does not have (VARKA-608). The test
+      // is structural: `semanticEquals` would equate every AND tree with its fold, since
+      // `And.canonicalized` gathers and sorts the whole spine.
       val whole = if (residual.isDefined || fusedFold != condition) Some(condition) else None
       val varka = mkVarka(fusedFold, child, whole)
-      val hoists = varka.fallbackHoistsIntoAnAnd
-      val missesElimination = residual.exists { r =>
-        varka.compiledBySpark && residualMissesElimination(condition, child, residuals, r, varka)
-      }
       // Whether Spark's filter eliminates common subexpressions here. The node asks it of a
       // `FilterExec` of `whole.getOrElse(fusedFold)`, which is `condition` either way: `whole` is
       // None only where the fold is structurally `condition`.
       val sparkEliminates = varka.fallbackEliminatesSubexpressions
+      val above = residual.map(r =>
+        FilterExec(if (varka.compiledBySpark) r else asSeveralConjuncts(r), varka))
+      val movesError = !raisesAlike(FilterExec(condition, child), above, varka)
       val sharesOrder = VarkaSharedOrderDecline.reason((fused ++ residuals).asJava,
         (fused.map(_ => true) ++ residuals.map(_ => false)).map(b => b: java.lang.Boolean).asJava,
         sparkEliminates).toScala
-      if (hoists || missesElimination || sharesOrder.isDefined) {
-        logDebug(s"Varka leaves the filter $condition to Spark: " + (if (hoists) {
-          "its fallback would evaluate a common AND's subexpressions before its first operand"
-        } else if (missesElimination) {
-          "its residual filter would skip Spark's subexpression elimination"
+      if (movesError || sharesOrder.isDefined) {
+        logDebug(s"Varka leaves the filter $condition to Spark: " + (if (movesError) {
+          "it would evaluate a shared subexpression that can raise an error on other rows, or in " +
+            "another order, than Spark's filter does"
         } else {
           s"it ${sharesOrder.get}"
         }))
         None
       } else {
-        Some(residual.map(FilterExec(_, varka)).getOrElse(varka))
+        Some(above.getOrElse(varka))
       }
     }
   }
 
   /**
-   * Whether the residual `FilterExec` above a Varka node would skip a subexpression elimination
-   * Spark's compiled filter of the whole condition makes. That filter takes its CSE branch from
-   * the whole condition (`FilterExec.eliminatesSubexpressions`) and then evaluates every common
-   * subexpression, cheap ones included, before the first conjunct that references it; the
-   * residual filter decides from the residual conjuncts alone. In `year(d) > 2000 AND year(d) <
-   * 2030 AND (s = 'x' OR arr[5] > 0) AND b < 0 AND arr[5] < 10` under ANSI, the non-cheap
-   * `year(d)` opens Spark's branch, which reads `arr[5]` before the `OR` and raises on a
-   * two-element `arr`; the `year` conjuncts fuse, and the residual filter, sharing only the cheap
-   * `arr[5]`, short-circuits the `OR` and answers. So where Spark's branch is taken, the
-   * residual's is not, and a residual conjunct references one of the whole condition's common
-   * subexpressions, the filter is left to Spark (question 4 of `VARKA-541.md`).
+   * The residual condition of a filter Spark does not compile, whose predicate is then
+   * `GeneratePredicate`'s. Over an AND, as Spark's whole condition is, that evaluates a common
+   * subexpression just before the first conjunct that always evaluates it, and over any other
+   * condition it evaluates all of them first. So a single residual conjunct that repeats a
+   * subexpression is ANDed with TRUE: `s = 'x' OR make_date(2021, m, 1) > d OR
+   * make_date(2021, m, 1) < d0` must not evaluate `make_date` on a row whose `s` is 'x'.
    */
-  private def residualMissesElimination(
-      condition: Expression,
-      child: SparkPlan,
-      residuals: Seq[Expression],
-      residual: Expression,
-      varka: SparkPlan): Boolean = {
-    val whole = FilterExec(condition, child)
-    whole.eliminatesSubexpressions && !FilterExec(residual, varka).eliminatesSubexpressions && {
-      // Bound as the whole filter binds its common subexpressions, against its own output.
-      val shared = whole.commonSubexpressions
-      residuals.exists { conjunct =>
-        val bound = BindReferences.bindReference(conjunct, AttributeSeq(whole.output))
-        bound.exists(e => shared.exists(_.semanticEquals(e)))
+  private def asSeveralConjuncts(residual: Expression): Expression = {
+    val equivalence = new EquivalentExpressions
+    equivalence.addExprTree(residual)
+    if (residual.isInstanceOf[And] || equivalence.getCommonSubexpressions.isEmpty) {
+      residual
+    } else {
+      And(residual, Literal.TrueLiteral)
+    }
+  }
+
+  /**
+   * Whether the Varka node, with the `residual` `FilterExec` above it where conjuncts are left,
+   * raises the errors of `whole`, Spark's filter of the whole condition, and no other, as far as
+   * that depends on where each evaluates a common subexpression. A filter evaluates one that it
+   * eliminates just before the first conjunct that always evaluates it (SPARK-60774), as its first
+   * use writes it, and every later use reads that value. The kernel shares nothing that is written
+   * differently, and the two filters need not eliminate the same ones: a compiled filter
+   * eliminates any only where one is not cheap (`FilterExec.eliminatesSubexpressions`), and a
+   * fused conjunct can hold the other use. So for each subexpression that may raise and that
+   * either filter eliminates:
+   *
+   *  - Every residual use has to be written alike. Of `a + b + c > 0 AND s < CAST(a + c + b AS
+   *    STRING)` Spark's filter computes the first sum alone, and answers where only `a + c`
+   *    overflows; the residual filter holds the second sum, and would raise there. So has an AND
+   *    that Spark's filter keeps as one conjunct, whose operands the split evaluates one by one.
+   *  - Where Spark's filter evaluates it for a fused conjunct, the kernel has to compute it, as
+   *    written, on every row ([[computedOnEveryRow]]). It then declines the batch of a row on which
+   *    the subexpression raises, and the fallback answers as Spark does.
+   *  - Where Spark's filter evaluates it for a residual conjunct, the residual filter has to do so
+   *    too, or that conjunct has to evaluate it before an operand that can be NULL. In `year(d) >
+   *    2000 AND year(d) < 2030 AND c + arr[5] > 0 AND arr[5] < 10` under ANSI, the non-cheap
+   *    `year(d)` opens Spark's branch, which reads `arr[5]` before the sum and raises on a
+   *    two-element `arr`; the `year` conjuncts fuse, and the residual filter, sharing only the
+   *    cheap `arr[5]`, skips it where `c` is NULL.
+   *  - Where the residual filter alone eliminates it, the first conjunct that always evaluates it
+   *    has to evaluate it before an operand that can be NULL. Otherwise Spark's filter may skip it
+   *    on a row that the residual filter raises on, also a row that the fallback let through.
+   */
+  private def raisesAlike(
+      whole: FilterExec,
+      residual: Option[FilterExec],
+      varka: VarkaFilterExecBase): Boolean = {
+    val (conjuncts, ofWhole) = sharedSubexpressions(whole, varka)
+    val (residuals, ofResidual) =
+      residual.map(sharedSubexpressions(_, varka)).getOrElse((Nil, Nil))
+    // `canEvaluateUnconditionally` knows a column as an attribute, not as a bound reference.
+    val raising = (ofWhole ++ ofResidual).filterNot { sub =>
+      ExprUtils.canEvaluateUnconditionally(
+        sub.transform { case b: BoundReference => whole.output(b.ordinal) })
+    }
+    raising.isEmpty || {
+      val context = new CodegenContext
+      def firstOf(conjuncts: Seq[Expression], sub: Expression): Option[Expression] =
+        conjuncts.lift(context.firstReferencingExpression(conjuncts, ExpressionEquals(sub)))
+      def eliminatedIn(subs: Seq[Expression], sub: Expression): Boolean =
+        subs.exists(ExpressionEquals(_) == ExpressionEquals(sub))
+      def writtenUnlike(e: Expression, sub: Expression): Boolean =
+        e.exists(use => use != sub && ExpressionEquals(use) == ExpressionEquals(sub))
+      def evaluatesFirst(conjunct: Expression, sub: Expression): Boolean =
+        !writtenUnlike(conjunct, sub) && evaluatedFirst(conjunct, ExpressionEquals(sub))
+      // The operands of an AND that a filter keeps as one conjunct are evaluated in their order,
+      // and some of them can be fused and others not, so they are looked at one by one.
+      def operands(e: Expression): Seq[Expression] = e match {
+        case And(left, right) => operands(left) ++ operands(right)
+        case _ => Seq(e)
+      }
+      val (all, unfused) = (conjuncts.flatMap(operands), residuals.flatMap(operands))
+      val fused = all.filterNot(unfused.contains)
+      // Whether `sub` is such an AND, whose first use is the conjunct itself: sharing it changes
+      // nothing in where its operands are evaluated.
+      def sharedInPlace(conjuncts: Seq[Expression], subs: Seq[Expression], sub: Expression) =
+        !eliminatedIn(subs, sub) ||
+          firstOf(conjuncts, sub).exists(c => ExpressionEquals(c) == ExpressionEquals(sub))
+      raising.forall { sub =>
+        val alike = if (sub.isInstanceOf[And] && residual.isDefined) {
+          conjuncts ++ residuals
+        } else {
+          residuals
+        }
+        !alike.exists(writtenUnlike(_, sub)) && (
+          (sub.isInstanceOf[And] && sharedInPlace(conjuncts, ofWhole, sub) &&
+            sharedInPlace(residuals, ofResidual, sub)) ||
+          (firstOf(all, sub) match {
+            case Some(conjunct) if !eliminatedIn(ofWhole, sub) => evaluatesFirst(conjunct, sub)
+            case Some(conjunct) if unfused.contains(conjunct) =>
+              ofResidual.contains(sub) || evaluatesFirst(conjunct, sub)
+            case None if residuals.nonEmpty => false
+            case _ => fused.exists(computedOnEveryRow(_, sub))
+          }))
       }
     }
   }
+
+  /**
+   * Whether the kernel of a fused conjunct `e` computes `sub`, as it is written, on every row, and
+   * so declines the batch of a row on which it raises. A kernel computes every operand, whatever
+   * the others are, and only the arms of a choice are checked on the rows that take them alone
+   * (`VarkaEmitOptions.guardUnderArm`): an arm counts where every other one holds `sub` too.
+   */
+  private def computedOnEveryRow(e: Expression, sub: Expression): Boolean = e == sub || (e match {
+    case c: ConditionalExpression =>
+      c.alwaysEvaluatedInputs.exists(computedOnEveryRow(_, sub)) ||
+        c.branchGroups.exists(g => g.nonEmpty && g.forall(computedOnEveryRow(_, sub)))
+    case _ => e.children.exists(computedOnEveryRow(_, sub))
+  })
+
+  /**
+   * The conjuncts of `filter`, in order and bound to its output, and the common subexpressions it
+   * eliminates from them. Where Spark compiles the filter they are `FilterExec`'s, without the
+   * null tests that it evaluates apart and shares nothing with. Otherwise they are those of
+   * `CodegenContext.generateConjunctsWithSubexprCodes`, which looks at the whole AND tree, null
+   * tests included, and keeps an AND that is itself common as one conjunct; a condition that is no
+   * AND has all of its common subexpressions evaluated first.
+   */
+  private def sharedSubexpressions(
+      filter: FilterExec,
+      varka: VarkaFilterExecBase): (Seq[Expression], Seq[Expression]) = {
+    if (varka.compiledBySpark) {
+      (filter.boundOtherPreds,
+        if (filter.eliminatesSubexpressions) filter.commonSubexpressions else Nil)
+    } else {
+      val predicate = BindReferences.bindReference(filter.condition, AttributeSeq(filter.output))
+      val equivalence = new EquivalentExpressions
+      if (varka.fallbackEliminatesSubexpressions) {
+        equivalence.addExprTree(predicate)
+      }
+      val common = equivalence.getCommonSubexpressions
+      val commonEquals = common.map(ExpressionEquals(_)).toSet
+      def split(e: Expression): Seq[Expression] = e match {
+        case And(left, right) if !commonEquals.contains(ExpressionEquals(e)) =>
+          split(left) ++ split(right)
+        case _ => Seq(e)
+      }
+      val conjuncts = split(predicate)
+      (conjuncts, if (predicate.isInstanceOf[And]) {
+        new CodegenContext().conjunctSubexpressionsToEliminate(conjuncts, common)
+      } else {
+        common
+      })
+    }
+  }
+
+  /**
+   * Whether evaluating `e` evaluates `sub` before any operand whose NULL could skip it. Only the
+   * expressions listed are looked into, by the operand each evaluates first; any other answers
+   * false, which costs a filter its kernel and never an answer. A division or a remainder
+   * evaluates its divisor first, and the dividend only where the divisor is not NULL.
+   */
+  private def evaluatedFirst(e: Expression, sub: ExpressionEquals): Boolean =
+    ExpressionEquals(e) == sub || (e match {
+      case _: CodegenFallback | _: TryEval => false
+      case _: DivModLike | _: Pmod | _: PandasMod => evaluatedFirst(e.children(1), sub)
+      case in: In => in.list.nonEmpty && evaluatedFirst(in.value, sub)
+      case in: InSet => in.hset.nonEmpty && evaluatedFirst(in.child, sub)
+      case _: UnaryExpression | _: BinaryArithmetic | _: BinaryComparison | _: And | _: Or |
+          _: Coalesce | _: If | _: CaseWhen => evaluatedFirst(e.children.head, sub)
+      case _ => false
+    })
 }

@@ -37,8 +37,8 @@ import jdk.incubator.vector.VectorSpecies;
  *
  * <p>It lives here rather than beside the engine's kernels for {@link SelectionVectorOps}'s
  * reason: the engine module is a test-scope dependency, and a kernel called from Scala on the
- * batch path has to be on the compile classpath. The shape is the engine's reference shape
- * ({@code DateVectorOps}): raw addresses in, the source validity dereferenced only when
+ * batch path has to be on the compile classpath. {@link #allWithin} has the engine's reference
+ * shape ({@code DateVectorOps}): raw addresses in, the source validity dereferenced only when
  * {@code 0 < nullCount < length}, a whole-lane-group loop to {@link VectorSpecies#loopBound}
  * and a masked epilogue in its own method. Null lanes are excluded from the check because their
  * data is undefined - a null offset must not condemn a batch - which is why the validity drives
@@ -130,7 +130,8 @@ public final class IntRangeOps {
       return false;
     }
     // As in LongRangeOps, no call here gets a segment or a vector: where C2 leaves the call, each
-    // would be an object on the heap for every batch.
+    // would be an object on the heap for every batch. Its class doc says why the loops call min
+    // and max on the vector of the rows and not on the accumulator.
     if (srcNullCount > 0) {
       nulls(srcData, srcValidity, length, out);
     } else {
@@ -154,8 +155,8 @@ public final class IntRangeOps {
     long i = 0;
     for (; i < loopBound; i += SPECIES.length()) {
       IntVector v = IntVector.fromMemorySegment(SPECIES, src, srcData + i * 4L, ORDER);
-      least = least.min(v);
-      greatest = greatest.max(v);
+      least = v.min(least);
+      greatest = v.max(greatest);
     }
     // With no whole lane group the lanes hold the int identities, which any live value replaces.
     for (int j = 0; j < SPECIES.length(); j++) {
@@ -182,8 +183,8 @@ public final class IntRangeOps {
       IntVector v = IntVector.fromMemorySegment(SPECIES, src, srcData + i * 4L, ORDER);
       VectorMask<Integer> live =
           VectorMask.fromLong(SPECIES, bitsAt(validity, srcValidity, i, lanes));
-      least = least.min(noLeast.blend(v, live));
-      greatest = greatest.max(noGreatest.blend(v, live));
+      least = noLeast.blend(v, live).min(least);
+      greatest = noGreatest.blend(v, live).max(greatest);
     }
     for (int j = 0; j < lanes; j++) {
       take(least.lane(j), greatest.lane(j), out);

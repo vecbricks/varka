@@ -17,7 +17,8 @@
 
 package org.apache.spark.sql.execution
 
-import org.apache.arrow.vector.{TimeStampMicroTZVector, VectorSchemaRoot}
+import org.apache.arrow.vector.{BaseFixedWidthVector, DateDayVector, TimeStampMicroTZVector,
+  VectorSchemaRoot}
 import org.apache.arrow.vector.util.TransferPair
 
 import org.apache.spark.TaskContext
@@ -39,7 +40,7 @@ import org.apache.spark.storage.StorageLevel
 /**
  * One column of one batch the scan of the Arrow cache handed out: what the vector claims about
  * its range, and the range of its live rows read one at a time. The live fields are 0 for a
- * column that is not a timestamp.
+ * column that is neither a timestamp nor a date.
  */
 private case class ColumnRangeSeen(
     ranged: Boolean,
@@ -60,11 +61,12 @@ private object VarkaCachedRangeSuite {
     var live = 0
     var liveLeast = 0L
     var liveGreatest = 0L
-    if (column.dataType == TimestampType || column.dataType == TimestampNTZType) {
+    val days = column.dataType == DateType
+    if (days || column.dataType == TimestampType || column.dataType == TimestampNTZType) {
       var i = 0
       while (i < rows) {
         if (!column.isNullAt(i)) {
-          val value = column.getLong(i)
+          val value = if (days) column.getInt(i).toLong else column.getLong(i)
           liveLeast = if (live == 0) value else math.min(liveLeast, value)
           liveGreatest = if (live == 0) value else math.max(liveGreatest, value)
           live += 1
@@ -78,9 +80,9 @@ private object VarkaCachedRangeSuite {
 }
 
 /**
- * The range the Arrow cache's scan attaches to a timestamp column vector, and its reader. A range
- * may be wider than the rows of its vector but never narrower, so each check of the scan reads
- * the rows back and compares them with what the vector claims.
+ * The range the Arrow cache's scan attaches to a timestamp or date column vector, and its reader.
+ * A range may be wider than the rows of its vector but never narrower, so each check of the scan
+ * reads the rows back and compares them with what the vector claims.
  */
 class VarkaCachedRangeSuite extends QueryTest with SharedSparkSession with VarkaTestWatchdog {
 
@@ -110,13 +112,14 @@ class VarkaCachedRangeSuite extends QueryTest with SharedSparkSession with Varka
   }
 
   /**
-   * Timestamp batches written into the cache from columnar input. The batches are slices of one
-   * parent vector, and a null row keeps `Long.MinValue` in its storage.
+   * Batches of one column, a timestamp or a date, written into the cache from columnar input. The
+   * batches are slices of one parent vector, and a null row keeps its type's least value in its
+   * storage.
    */
   private def writtenFromColumns(
       batches: Seq[Seq[Option[Long]]],
-      conf: SQLConf): RDD[CachedBatch] = {
-    val attrs = tsColumn
+      conf: SQLConf,
+      attrs: Seq[AttributeReference] = tsColumn): RDD[CachedBatch] = {
     val zone = conf.sessionLocalTimeZone
     val input = spark.sparkContext.parallelize(Seq(0), 1).mapPartitions { _ =>
       val allocator = ArrowUtils.rootAllocator.newChildAllocator(
@@ -125,14 +128,17 @@ class VarkaCachedRangeSuite extends QueryTest with SharedSparkSession with Varka
       val root = VectorSchemaRoot.create(
         ArrowUtils.toArrowSchema(schema, zone, false, false, losslessInternalTypes = true),
         allocator)
-      val parent = root.getVector("ts").asInstanceOf[TimeStampMicroTZVector]
+      val parent = root.getVector(0).asInstanceOf[BaseFixedWidthVector]
+      def set(i: Int, value: Option[Long]): Unit = parent match {
+        case dates: DateDayVector => dates.set(i, value.map(_.toInt).getOrElse(Int.MinValue))
+        case times: TimeStampMicroTZVector => times.set(i, value.getOrElse(Long.MinValue))
+      }
       val values = batches.flatten
       parent.allocateNew(values.length)
       values.zipWithIndex.foreach {
-        case (Some(value), i) => parent.set(i, value)
-        case (None, i) =>
-          parent.set(i, Long.MinValue)
-          parent.setNull(i)
+        case (value, i) =>
+          set(i, value)
+          if (value.isEmpty) parent.setNull(i)
       }
       parent.setValueCount(values.length)
       val starts = batches.scanLeft(0)(_ + _.length)
@@ -221,7 +227,7 @@ class VarkaCachedRangeSuite extends QueryTest with SharedSparkSession with Varka
     assert((batches(2).head.least, batches(2).head.greatest) === ((-7L, -3L)))
   }
 
-  test("the range follows its column through a selection, and only timestamps have one") {
+  test("the range follows its column through a selection, and only timestamps and dates have one") {
     val attrs = Seq(attr("i", IntegerType), attr("d", DateType), attr("x", DoubleType),
       attr("ts", TimestampType), attr("l", LongType), attr("n", TimestampNTZType))
     val doubles = Seq(Double.NaN, -0.0d, 0.0d, Double.PositiveInfinity, -1.0d)
@@ -231,15 +237,38 @@ class VarkaCachedRangeSuite extends QueryTest with SharedSparkSession with Varka
     }
     val c = conf()
     val cached = writtenFromRows(attrs, rows, c)
-    val reversed = scanned(cached, attrs, c, Some(Seq(attrs(5), attrs(3))))
+    val reversed = scanned(cached, attrs, c, Some(Seq(attrs(5), attrs(3), attrs(1))))
     assert(reversed.length === 3)
     reversed.foreach(_.foreach(assertRange))
-    scanned(cached, attrs, c, Some(Seq(attrs(2), attrs(0), attrs(1), attrs(4))))
+    scanned(cached, attrs, c, Some(Seq(attrs(2), attrs(0), attrs(4))))
       .foreach(_.foreach(column => assert(column.plain, column)))
     val all = scanned(cached, attrs, c)
     all.foreach { batch =>
-      assert(batch.map(_.ranged) === Seq(false, false, false, true, false, true))
-      Seq(3, 5).foreach(i => assertRange(batch(i)))
+      assert(batch.map(_.ranged) === Seq(false, true, false, true, false, true))
+      Seq(1, 3, 5).foreach(i => assertRange(batch(i)))
+    }
+  }
+
+  test("a DATE column carries each batch's own range, from either writer") {
+    val c = conf()
+    val dates = Seq(attr("d", DateType))
+    val input = Seq(
+      Seq(Some(10L), None, Some(-30L), Some(20L)),
+      Seq(None, None),
+      // Both ends of an int, which a bound read as a long or narrowed would not give.
+      Seq(Some(Int.MaxValue.toLong), None, Some(Int.MinValue.toLong)))
+    val fromColumns = scanned(writtenFromColumns(input, c, dates), dates, c).map(_.head)
+    // The writer of rows cuts its batches by count, so each batch of the input is cached alone.
+    val fromRows = input.flatMap { batch =>
+      val rows = batch.map(day => Seq[Any](day.map(d => Int.box(d.toInt)).orNull))
+      scanned(writtenFromRows(dates, rows, c), dates, c).map(_.head)
+    }
+    for (seen <- Seq(fromColumns, fromRows)) {
+      assert(seen.map(_.plain) === Seq(false, true, false))
+      Seq(0, 2).foreach(i => assertRange(seen(i)))
+      assert((seen(0).least, seen(0).greatest) === ((-30L, 20L)))
+      assert((seen(2).least, seen(2).greatest) ===
+        ((Int.MinValue.toLong, Int.MaxValue.toLong)))
     }
   }
 
@@ -375,10 +404,11 @@ class VarkaCachedRangeSuite extends QueryTest with SharedSparkSession with Varka
       column: ArrowColumnVector,
       check: Boolean,
       length: Option[Int] = None): Read = {
-    val vector = column.getValueVector.asInstanceOf[TimeStampMicroTZVector]
+    val vector = column.getValueVector.asInstanceOf[BaseFixedWidthVector]
     val out = Array(-1L, -1L)
     val (carried, passes) = (VarkaColumnRange.fromStatistics(), VarkaColumnRange.passes())
-    val live = VarkaColumnRange.of(column, vector.getDataBuffer.memoryAddress(),
+    val live = VarkaColumnRange.of(column, !vector.isInstanceOf[DateDayVector],
+      vector.getDataBuffer.memoryAddress(),
       vector.getValidityBuffer.memoryAddress(), vector.getNullCount,
       length.getOrElse(vector.getValueCount), out, check)
     Read(live, out(0), out(1), VarkaColumnRange.fromStatistics() - carried,
@@ -394,6 +424,35 @@ class VarkaCachedRangeSuite extends QueryTest with SharedSparkSession with Varka
         assert(read(new ArrowColumnVector(vector), check) ===
           Read(true, 1L, 4L, carried = 0, passes = 1))
       }
+    }
+  }
+
+  test("a DATE column is read as ints, from its range or by the pass, and the check holds it") {
+    val allocator = ArrowUtils.rootAllocator.newChildAllocator(
+      "cached-range-suite", 0, Long.MaxValue)
+    try {
+      val vector = new DateDayVector("d", allocator)
+      try {
+        vector.allocateNew(4)
+        Seq(-3, 1, 4, 2).zipWithIndex.foreach { case (day, i) => vector.set(i, day) }
+        vector.setValueCount(4)
+        for (check <- Seq(false, true)) {
+          assert(read(new ArrowColumnVector(vector), check) ===
+            Read(true, -3L, 4L, carried = 0, passes = 1))
+          assert(read(new VarkaRangedArrowColumnVector(vector, -5L, 9L), check) ===
+            Read(true, -5L, 9L, carried = 1, passes = 0))
+        }
+        for ((least, greatest) <- Seq((-2L, 4L), (-3L, 3L))) {
+          val e = intercept[VarkaMemoryViolation] {
+            read(new VarkaRangedArrowColumnVector(vector, least, greatest), check = true)
+          }
+          assert(e.getMessage.contains("[-3, 4]"), e.getMessage)
+        }
+      } finally {
+        vector.close()
+      }
+    } finally {
+      allocator.close()
     }
   }
 

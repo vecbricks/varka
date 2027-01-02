@@ -101,12 +101,13 @@ final class DeclineSink {
   private final IntervalFault intervalFault;
   private final Set<VarkaFamily> familiesOff;
   private final boolean declinesTwoLaneChecks;
+  private final boolean decimalRemainderTwoLane;
   private final List<VarkaFamily> used = new ArrayList<>();
   private final List<Bound> bounds = new ArrayList<>();
   private final LinkedHashMap<Long, Integer> longLiterals = new LinkedHashMap<>();
   /** The ids of the time zones the entries name, each at the index its nodes hold. */
   private final List<String> zones = new ArrayList<>();
-  /** The decimal compiler's choice conditions compiled in its current call; see below. */
+  /** The conditions of the choices that the open decimal call compiled; see below. */
   private final IdentityHashMap<Expression, VarkaVectorIR.Cond> decimalConditions =
       new IdentityHashMap<>();
   private int decimalDepth;
@@ -133,9 +134,9 @@ final class DeclineSink {
    * A projection's sink under the session's admission settings: its families off, and whether a
    * checked {@code BIGINT} operation, the measured day-time interval arithmetic, the forms of
    * VARKA-710 (a day-time interval divided by a literal whose reciprocal's denominator is not a
-   * power of two, {@code make_timestamp_ntz} over a date that is not a literal), a
-   * {@code TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision (VARKA-709) and a
-   * day-time interval cast to {@code BIGINT} at a sub-day end field (VARKA-729), and the forms
+   * power of two, {@code make_timestamp_ntz} over a date that is not a literal), a timestamp of
+   * any type cast to a {@code TIME} below microsecond precision (VARKA-709) and a day-time
+   * interval cast to {@code BIGINT} at a sub-day end field (VARKA-729), and the forms
    * of VARKA-798 ({@code signum} of a {@code DOUBLE}, a range guard on a {@code DOUBLE} lane: the
    * ANSI cast of a {@code DOUBLE} to {@code INT}, a year-month interval multiplied by a
    * {@code DOUBLE}, and at emit level 3 a day-time interval divided by one) decline on a host
@@ -149,6 +150,7 @@ final class DeclineSink {
     this.intervalFault = options.intervalFault();
     this.familiesOff = Set.copyOf(admission.familiesOff());
     this.declinesTwoLaneChecks = admission.declineTwoLaneConditions();
+    this.decimalRemainderTwoLane = options.decimalRemainderTwoLane();
   }
 
   boolean rangeSets() {
@@ -178,13 +180,15 @@ final class DeclineSink {
    * Whether a checked {@code BIGINT} operation - one that raises or nulls on overflow - and the
    * checked day-time interval arithmetic measured slower there (VARKA-612) decline, with the forms
    * of VARKA-710 (a day-time interval divided by a literal whose reciprocal's denominator is not a
-   * power of two, {@code make_timestamp_ntz} over a date that is not a literal), a {@code
-   * TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision (VARKA-709) and a day-time
+   * power of two, {@code make_timestamp_ntz} over a date that is not a literal), a timestamp
+   * of any type cast to a {@code TIME} below microsecond precision (VARKA-709) and a day-time
    * interval cast to {@code BIGINT} at a sub-day end field (VARKA-729), and the forms of VARKA-798
    * ({@code signum} of a {@code DOUBLE}, the ANSI cast of a {@code DOUBLE} to {@code INT}, {@code
    * ym * x}, and {@code dt / x} and {@code dt * x} at emit level 3) and of VARKA-796 ({@code
    * floor} and {@code ceil} of a floating value to {@code BIGINT}, the ANSI cast of a {@code
-   * DOUBLE} to {@code BIGINT}, {@code time_from_seconds} of a floating value) and of row 667
+   * DOUBLE} to {@code BIGINT}) and of row 30 (a
+   * {@code BIGINT} division by a value, and by a literal whose form guards its dividend or
+   * converts it without AVX512DQ) and of row 667
    * ({@code timestamp_seconds} of a {@code BIGINT} or a floating value, {@code timestamp_millis}
    * of a {@code BIGINT}, {@code unix_seconds} and {@code unix_millis}) and of row 669 (a {@code
    * TIMESTAMP} cast to an integral type, a {@code BIGINT}, {@code DOUBLE} or {@code FLOAT} cast to
@@ -208,6 +212,15 @@ final class DeclineSink {
    */
   boolean twoLaneMasksFallBack() {
     return declinesTwoLaneChecks;
+  }
+
+  /**
+   * Whether the remainder of two 128-bit decimal columns as an output root is admitted where
+   * {@link #declinesTwoLaneChecks} holds: the emitter then writes it outside the lane-group loop
+   * ({@code VarkaEmitOptions.decimalRemainderTwoLane}, VARKA-604).
+   */
+  boolean decimalRemainderTwoLane() {
+    return decimalRemainderTwoLane;
   }
 
   /** Whether the session has switched {@code family} off. */
@@ -291,6 +304,14 @@ final class DeclineSink {
    * evaluator's check. The child-ordinal bounds stay too; they are not date columns.
    */
   VarkaVectorIR guardDayColumns(VarkaVectorIR compiled, int mark) {
+    return guardDayColumns(List.of(compiled), mark).getFirst();
+  }
+
+  /**
+   * {@link #guardDayColumns(VarkaVectorIR, int)} over the roots of one entry. Each takes the same
+   * guards, so what the roots share stays equal and is computed once.
+   */
+  List<VarkaVectorIR> guardDayColumns(List<VarkaVectorIR> roots, int mark) {
     var slots = new LinkedHashSet<Integer>();
     for (Bound b : bounds.subList(mark, bounds.size())) {
       if (b.slot()) {
@@ -298,10 +319,13 @@ final class DeclineSink {
       }
     }
     if (slots.isEmpty()) {
-      return compiled;
+      return roots;
     }
     var unguarded = new LinkedHashSet<Integer>();
-    VarkaVectorIR guarded = VarkaRangeAnalysis.guardColumns(compiled, slots, unguarded);
+    var guarded = new ArrayList<VarkaVectorIR>(roots.size());
+    for (VarkaVectorIR root : roots) {
+      guarded.add(VarkaRangeAnalysis.guardColumns(root, slots, unguarded));
+    }
     bounds.subList(mark, bounds.size())
         .removeIf(b -> b.slot() && !unguarded.contains(b.key()));
     return guarded;
@@ -389,7 +413,8 @@ final class DeclineSink {
 
   /**
    * Enters a call of the decimal compiler from outside it ({@code VarkaDecimalCompiler}'s
-   * comparison operands or null test); each is left by {@link #exitDecimal}. While one is open
+   * comparison operands or null test), or a read of a nanosecond timestamp's two words
+   * ({@code VarkaNanosCompiler.parts}); each is left by {@link #exitDecimal}. While one is open
    * the compiler keeps each choice condition it compiles ({@link #decimalCondition}), so that a
    * condition read for a value and again for its validity is compiled once; the conditions are
    * dropped when the outermost call is left, before any table is rolled back to an entry's marks.
@@ -411,9 +436,14 @@ final class DeclineSink {
     return decimalConditions.get(predicate);
   }
 
-  /** Keeps {@code cond}, compiled from {@code predicate}, for the open decimal call. */
+  /**
+   * Keeps {@code cond}, compiled from {@code predicate}, for the open decimal call. Nothing is kept
+   * where none is open, as nothing would drop it, nor under a probe, whose slots are rolled back.
+   */
   void decimalCondition(Expression predicate, VarkaVectorIR.Cond cond) {
-    decimalConditions.put(predicate, cond);
+    if (decimalDepth > 0 && !decimalProbe) {
+      decimalConditions.put(predicate, cond);
+    }
   }
 
   /** Whether the decimal compiler is compiling a value only for its declines. */

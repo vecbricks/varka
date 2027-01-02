@@ -53,22 +53,41 @@ class VarkaSelectionVectorOpsSuite extends SparkFunSuite with VarkaTestWatchdog 
   private def isSet(seg: MemorySegment, i: Int): Boolean =
     (seg.get(ValueLayout.JAVA_BYTE, i / 8L) >>> (i % 8) & 1) != 0
 
+  /** The source validity; with `staleTail` the bits past `len` in its last byte are set. */
+  private def validity(
+      arena: Arena, len: Int, isNull: Int => Boolean, staleTail: Boolean): MemorySegment = {
+    if (staleTail) bitmap(arena, (len + 7) / 8 * 8, i => i >= len || !isNull(i))
+    else bitmap(arena, len, i => !isNull(i))
+  }
+
+  /** The selection; with `staleTail` it has whole words and every bit past `len` is set. */
+  private def selectionOf(
+      arena: Arena, len: Int, selected: Int => Boolean, staleTail: Boolean): MemorySegment = {
+    if (staleTail) bitmap(arena, (len + 63) / 64 * 64, i => i >= len || selected(i))
+    else bitmap(arena, len, selected)
+  }
+
   /**
    * Runs the kernel over one configuration and checks every output row against the scalar
    * reference: selected rows land at the front in order, each carrying its source validity;
    * validity bits at and above `count` stay clear (the kernel zeroes before ORing - the
    * destination is pre-filled with 0xFF here to prove it); rows written into the slack past
-   * `count` are anyone's, so they are not asserted on.
+   * `count` are anyone's, so they are not asserted on. With `staleTail` the bits past `len` are
+   * set, as [[checkLongs]] says.
    */
-  private def check(len: Int, selected: Int => Boolean, nulls: Option[Int => Boolean]): Unit = {
+  private def check(
+      len: Int,
+      selected: Int => Boolean,
+      nulls: Option[Int => Boolean],
+      staleTail: Boolean = false): Unit = {
     val arena = Arena.ofConfined()
     try {
       val src = arena.allocate(math.max(len, 1) * 4L, 8)
       for (i <- 0 until len) {
         src.set(ValueLayout.JAVA_INT, i * 4L, i * 7 + 3)
       }
-      val srcValid = nulls.map(n => bitmap(arena, len, i => !n(i)))
-      val selection = bitmap(arena, len, selected)
+      val srcValid = nulls.map(n => validity(arena, len, n, staleTail))
+      val selection = selectionOf(arena, len, selected, staleTail)
       val count = (0 until len).count(selected)
       val dstBytes = (count + lanes) * 4L
       val dst = arena.allocate(dstBytes, 8)
@@ -94,7 +113,7 @@ class VarkaSelectionVectorOpsSuite extends SparkFunSuite with VarkaTestWatchdog 
         pos += 1
       }
       assert(pos === count)
-      for (j <- count until math.min(dstValidBytes * 8, count + 64L).toInt) {
+      for (j <- count until (dstValidBytes * 8).toInt) {
         assert(!isSet(dstValid, j), s"validity bit $j at/above count=$count must be clear")
       }
     } finally {
@@ -179,15 +198,8 @@ class VarkaSelectionVectorOpsSuite extends SparkFunSuite with VarkaTestWatchdog 
       for (i <- 0 until len) {
         src.set(ValueLayout.JAVA_LONG, i * 8L, longAt(i))
       }
-      val byteEnd = (len + 7) / 8 * 8
-      val wordEnd = (len + 63) / 64 * 64
-      val srcValid = nulls.map { n =>
-        if (staleTail) bitmap(arena, byteEnd, i => i >= len || !n(i))
-        else bitmap(arena, len, i => !n(i))
-      }
-      val selection =
-        if (staleTail) bitmap(arena, wordEnd, i => i >= len || selected(i))
-        else bitmap(arena, len, selected)
+      val srcValid = nulls.map(n => validity(arena, len, n, staleTail))
+      val selection = selectionOf(arena, len, selected, staleTail)
       val rows = (0 until len).filter(selected)
       val count = rows.size
       val dstBytes = (count + SelectionVectorOps.longLanes()) * 8L
@@ -203,7 +215,7 @@ class VarkaSelectionVectorOpsSuite extends SparkFunSuite with VarkaTestWatchdog 
         dst.address(), dstBytes, dstValid.address(), dstValidBytes, compress)
 
       val values = (0 until count).map(pos => dst.get(ValueLayout.JAVA_LONG, pos * 8L))
-      val validity = (0L until dstValidBytes).map(b => dstValid.get(ValueLayout.JAVA_BYTE, b))
+      val validBytes = (0L until dstValidBytes).map(b => dstValid.get(ValueLayout.JAVA_BYTE, b))
       rows.zipWithIndex.foreach { case (i, pos) =>
         val valid = nulls.forall(n => !n(i))
         assert(isSet(dstValid, pos) === valid, s"validity at output row $pos (input row $i)")
@@ -214,7 +226,7 @@ class VarkaSelectionVectorOpsSuite extends SparkFunSuite with VarkaTestWatchdog 
       for (j <- count until (dstValidBytes * 8).toInt) {
         assert(!isSet(dstValid, j), s"validity bit $j at/above count=$count must be clear")
       }
-      (values, validity)
+      (values, validBytes)
     } finally {
       arena.close()
     }
@@ -249,6 +261,30 @@ class VarkaSelectionVectorOpsSuite extends SparkFunSuite with VarkaTestWatchdog 
         }
         assert(answers.distinct.size === 1,
           s"the forms differ: len=$len selection=$sName nulls=$nName staleTail=$staleTail")
+      }
+    }
+  }
+
+  test("a null row is kept or dropped word by word, in both widths and both forms") {
+    // The validity is packed 64 rows at a time, and a word whose kept rows are all live takes a
+    // shorter way than one that keeps a null. So: words that drop every null they hold, as a
+    // comparison's filter does; words that keep some; and the two in turn, at every offset of the
+    // output that a random selection gives.
+    val random = new Random(8702)
+    val picks = Array.fill(1000)(random.nextBoolean())
+    val holes = Array.fill(1000)(random.nextInt(10) == 0)
+    val dropped: Int => Boolean = i => picks(i) && !holes(i)
+    val mixed: Int => Boolean = i => picks(i) && (i / 64 % 2 == 1 || !holes(i))
+    for (len <- (0 to 130) ++ Seq(191, 192, 193, 1000);
+        (sName, sel) <- Seq[(String, Int => Boolean)](
+          "nulls dropped" -> dropped, "nulls kept" -> (i => picks(i)), "in turn" -> mixed,
+          "only nulls" -> (i => holes(i)), "all" -> (_ => true));
+        staleTail <- Seq(false, true)) {
+      withClue(s"len=$len selection=$sName staleTail=$staleTail: ") {
+        check(len, sel, Some(i => holes(i)), staleTail)
+        for ((_, compress) <- forms) {
+          checkLongs(len, sel, Some(i => holes(i)), compress, staleTail)
+        }
       }
     }
   }

@@ -1124,6 +1124,25 @@ flake, which released a few kernels in a hundred warm-ups as compiled and still 
   multiples. A magnitude alone cannot tell compiled-with-residue from a loop still interpreted,
   whose one long call boxes tens of kilobytes, which is why the rule that allowed 32 times the
   settled bytes was withdrawn.
+* **Call the method on the loaded vector and pass the carried one.** In `least = least.min(v)`
+  C2 has no class for `least` but the profile's, so past the limit the call stays virtual and
+  `least` is an object in every step; `least = v.min(least)` needs no profile. The range loops of
+  `LongRangeOps` and the min and max of a stored date's guard had the first form. Counted in JVM
+  starts on GitHub's runners (31 December 2026), after a library's vector code had run and with
+  the default limit, `Nulls.WORDS` allocated in 8 of 300 at 256 bits with the template warm-up
+  off, and in 4 of 150 with it on but run after that code. With the operands the other way round
+  it was none, in either. The runs:
+  [off](https://github.com/vecbricks/vechrono/actions/runs/52952332283),
+  [on, but after](https://github.com/vecbricks/vechrono/actions/runs/52968590233).
+* **The template warm-up prevents this where it runs first**: none of 200 starts at 256 bits and
+  of 150 at 128, in [this run](https://github.com/vecbricks/vechrono/actions/runs/52960097226).
+  It cannot take back the traps of vector code that ran before it, such as a library's.
+* **To see such a loop, turn the warm-up off.** At 256 bits and the default limit, the generated
+  `year(d)` then allocated in 143 of 150 starts, and in none with the other order, in
+  [this run](https://github.com/vecbricks/vechrono/actions/runs/52975489562).
+  `weekofyear(d)` allocated in all 150 with both, so it has a cause of its own there, not found.
+  A loop that fails rarely fails more often under a lower `-XX:PerMethodTrapLimit`. Run both
+  forms on one runner with the same seeds: the counts differ between CPUs.
 ## A template warm-up run after the templates' first compile deoptimises them, and a wide kernel sums one decompile past C2's cutoff
 
 Found by milestone 7's close, which regenerated `VarkaColdStartBenchmark` and read RELEASED on
@@ -1445,3 +1464,17 @@ follows the AVX2 instruction set, or one compiled form on one runner CPU, does n
 is a C2 form until shown otherwise: record the lane fingerprint and the compile batch (JFR) beside
 the mismatch, and verify a fix only on a bin whose `CPU:` line names the CPU that failed. A laptop
 pass, even under `-XX:UseAVX=2`, verifies nothing about a runner-only form.
+
+## An update of the JDK can turn an intrinsic off, and only a time shows it
+
+JDK 25.0.5.1 runs `Long.compress` and `Long.expand` as plain Java; 25.0.5 compiled each to one
+instruction (`UPSTREAM.md` 11). Every test passed, no allocation appeared, and the match rule in
+`x86.ad` still names the instruction. A filter's copy that called `compress` once a lane group cost
+about 10 ns a row more with nulls than without (`m9/VARKA-870.md` 9.1).
+
+**How to apply:** when a cost has no reason in the code, read the `jdk:` line of the results' provenance
+file and look the call up in `C2Compiler::is_intrinsic_supported`
+(`src/hotspot/share/opto/c2compiler.cpp`) *at that build's tag*, not at the GA tag. Match rules say what
+C2 could emit, and that function says whether it is asked. In a loop over lane groups prefer work on
+a 64-row word, where a lost intrinsic
+costs 8 to 32 times less than once a group.

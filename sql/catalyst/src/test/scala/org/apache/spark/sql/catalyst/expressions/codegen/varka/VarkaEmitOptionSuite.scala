@@ -145,6 +145,13 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(VarkaEmitOptions.DEFAULTS.stripCalls)
     assert(!VarkaEmitOptions.DEFAULTS.canonical().contains("laneCalls"))
     assert(VarkaEmitOptions.DEFAULTS.withStripCalls(false).canonical().endsWith("|laneCalls)"))
+    // The form of a long division (VARKA-699): drawn in general, as the general long draws hold
+    // divisions, and the default renders nothing.
+    assert(reasonOf("longDivide") === Reason.MACHINE)
+    assert(VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named("longDivide")))
+    assert(!VarkaEmitOptions.DEFAULTS.canonical().contains("longDivide"))
+    // A checked int multiply's tree (VARKA-95): the compiler's choice, silent at the default.
+    assert(!VarkaEmitOptions.DEFAULTS.canonical().contains("checkedIntMultiply"))
     assert(table.filter(_.reason == Reason.KNOB).map(_.name) ===
       Seq(
         "groupBudget",
@@ -177,6 +184,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "wideConversionForm" -> classOf[VarkaConversionNodes.ConvertLane],
         "roundToOddByShifts" -> classOf[VarkaConversionNodes.ConvertLane],
         "narrowConversionForm" -> classOf[VarkaConversionNodes.ConvertLane],
+        "decimalRemainderTwoLane" -> classOf[VarkaDivisionNodes.PairRemainder],
         "decimalLoad" -> classOf[VarkaLeafNodes.DecimalColumn],
         "decimalCheckShuffleFree" -> classOf[VarkaLeafNodes.DecimalColumn],
         "decimalIntLane" -> classOf[VarkaLeafNodes.DecimalColumn],
@@ -198,17 +206,20 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "decimalWideMulLow" -> classOf[VarkaDecimalNodes.WideMul],
         "decimalSignWord" -> classOf[VarkaDecimalNodes.WideMul],
         "tableLookup" -> classOf[VarkaMathNodes.TableLookup],
+        "checkedIntMultiply" -> classOf[VarkaIntNodes.IntArith],
         "mathPortSin" -> classOf[VarkaMathNodes.MathUnary],
         "mathPortCos" -> classOf[VarkaMathNodes.MathUnary],
         "zoneForm" -> classOf[VarkaVectorIR.Zoned],
         "zoneStep" -> classOf[VarkaVectorIR.Zoned],
-        "zoneIndex" -> classOf[VarkaVectorIR.Zoned]))
+        "zoneIndex" -> classOf[VarkaVectorIR.Zoned],
+        "zoneStepMask" -> classOf[VarkaVectorIR.Zoned]))
     for (name <- Seq(
       "decimalAbsLanewise",
       "decimalStore",
       "wideConversionForm",
       "roundToOddByShifts",
       "narrowConversionForm",
+      "decimalRemainderTwoLane",
       "decimalLoad",
       "decimalCheckShuffleFree",
       "decimalIntLane",
@@ -232,13 +243,15 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       "decimalWideMulLow",
       "decimalSignWord",
       "tableLookup",
+      "checkedIntMultiply",
       "zoneForm",
       "zoneStep",
-      "zoneIndex")) {
+      "zoneIndex",
+      "zoneStepMask")) {
       assert(reasonOf(name) === Reason.MACHINE, name)
       assert(!VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named(name)), name)
     }
-    // The matrix runs the three options of the zone nodes, which a field of a TIMESTAMP compiles to
+    // The matrix runs every option of the zone nodes, which a field of a TIMESTAMP compiles to
     // in a time zone whose offset changes (VARKA-657).
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("zone")) ===
       Seq(
@@ -247,7 +260,14 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "zoneForm=STEPS_8",
         "zoneForm=TABLE",
         "zoneStep=MASKED_ADD",
-        "zoneIndex=SPILL"))
+        "zoneIndex=SPILL",
+        "zoneStepMask=false"))
+    // The other tree of a checked int multiply (VARKA-95).
+    assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("checkedInt")) ===
+      Seq("checkedIntMultiply=LONG_TREE"))
+    // And the form of a long division (VARKA-699).
+    assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("longDivide")) ===
+      Seq("longDivide=HALF_FIRST"))
     // The matrix runs an option of a node the compiler builds end to end (VARKA-157 157b): the
     // decimal store's, whose node every decimal output's root is, and the decimal load's forms,
     // which every kernel over a 64-bit decimal column reads (VARKA-347).

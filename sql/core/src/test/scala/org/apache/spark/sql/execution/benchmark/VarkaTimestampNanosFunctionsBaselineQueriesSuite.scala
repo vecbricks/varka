@@ -28,7 +28,7 @@ class VarkaTimestampNanosFunctionsBaselineQueriesSuite extends VarkaTimestampBas
   override protected def newBenchmark: VarkaTimestampBaselineBase =
     new VarkaTimestampNanosFunctionsBaselineBenchmark
 
-  override protected def sectionCount: Int = 42
+  override protected def sectionCount: Int = 44
 
   override protected def nanos: Boolean = true
 

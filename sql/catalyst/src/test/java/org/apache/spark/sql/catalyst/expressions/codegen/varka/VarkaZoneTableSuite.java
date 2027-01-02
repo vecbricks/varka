@@ -549,6 +549,31 @@ public final class VarkaZoneTableSuite {
   }
 
   @Test
+  @DisplayName("nodes that read one table have one place: a zone's local times, and its instants")
+  void nodesOfOneTableShareIt() {
+    var other = new ToLocal(OTHER, 0);
+    var local = new ToLocal(COL, 0);
+    var elsewhere = new ToLocal(COL, 1);
+    var earlier = new ToInstant(OTHER, 0, Resolve.EARLIER);
+    var gapEnd = new ToInstant(COL, 0, Resolve.GAP_END);
+    var kept = new ToInstantKept(COL, OTHER, 0);
+    List<VarkaVectorIR> roots = List.of(other, earlier, elsewhere, local, gapEnd, kept);
+    var layout = VarkaBatchArgs.layout(roots, 1, TABLE);
+    assertEquals(List.of(new VarkaBatchArgs.Program(other, 1, LONGS),
+        new VarkaBatchArgs.Program(earlier, 1 + LONGS, LONGS),
+        new VarkaBatchArgs.Program(elsewhere, 1 + 2 * LONGS, LONGS),
+        new VarkaBatchArgs.Program(local, 1, LONGS),
+        new VarkaBatchArgs.Program(gapEnd, 1 + LONGS, LONGS),
+        new VarkaBatchArgs.Program(kept, 1 + LONGS, LONGS)), layout);
+    // The last program is not the one that ends last.
+    assertEquals(1 + 3 * LONGS, VarkaBatchArgs.argsLength(new long[0], 1, layout).length);
+    // Steps depend on the range of a node's operand, so each node has its own.
+    var steps = VarkaBatchArgs.layout(List.of(other, local), 1,
+        VarkaMatrixRuns.BASE.withZoneForm(ZoneForm.STEPS_2));
+    assertEquals(List.of(1, 6), steps.stream().map(VarkaBatchArgs.Program::first).toList());
+  }
+
+  @Test
   @DisplayName("a narrowed local time beside an int sum: the table follows both literal tables")
   void kernelOfTwoLanes() {
     List<VarkaVectorIR> roots = List.of(new NarrowLane(new ToLocal(COL, 0)),
@@ -566,7 +591,8 @@ public final class VarkaZoneTableSuite {
   }
 
   @Test
-  @DisplayName("a local time of a sum and of the greatest of two columns takes the value's bucket")
+  @DisplayName("a local time of a sum and of the greatest of two columns takes the value's bucket, "
+      + "both in one table")
   void computedOperands() {
     long by = 3 * WIDTH + 5;
     List<VarkaVectorIR> roots = List.of(
@@ -574,8 +600,8 @@ public final class VarkaZoneTableSuite {
         new ToLocal(new Greatest(COL, OTHER), 0));
     long[] args =
         VarkaBatchArgs.argsLength(new long[] {by}, 1, VarkaBatchArgs.layout(roots, 1, TABLE));
+    assertEquals(1 + LONGS, args.length);
     packChanges(args, 1);
-    packChanges(args, 1 + LONGS);
     for (IntPredicate isNull : NULLS) {
       long[] col = rows(1001, i -> beside(i) - by);
       // On either side of the first column by turns, and beside a change where it is the greater.
@@ -597,6 +623,21 @@ public final class VarkaZoneTableSuite {
     var program = new VarkaBatchArgs.Program(node, 0, LONGS);
     assertThrows(IllegalArgumentException.class,
         () -> VarkaBatchArgs.neutral(program, new long[LONGS]));
+  }
+
+  @Test
+  @DisplayName("the view that fills a node of instants gives its zone's table, and says so where "
+      + "the zone has none")
+  void theViewOfInstantsGivesTheTable() {
+    var node = new ToLocal(COL, 0);
+    var zone = VarkaChronoZone.of("America/Los_Angeles");
+    var want = new long[LONGS + 1];
+    assertTrue(zone.toLocalTable(want, 1));
+    var got = new long[LONGS + 1];
+    assertTrue(VarkaBatchArgs.dataOf(node, zone).toLocalTable(got, 1));
+    assertArrayEquals(want, got);
+    var none = VarkaBatchArgs.dataOf(node, zone(rules(946_684_800L, 946_688_400L)));
+    assertFalse(none.toLocalTable(got, 1));
   }
 
   /** The rows of a batch of the allocation test: an object a vector is over what is allowed. */
@@ -621,7 +662,11 @@ public final class VarkaZoneTableSuite {
       IntToLongFunction... columns) {
     assumeTrue(VarkaAllocationSampler.supported(), "no per-thread allocation counter");
     var host = VarkaHostIsa.host();
-    assumeFalse(VarkaKernelPlan.twoLaneMasksFallBack(host),
+    // The lanes of the kernel, which lanesOverride may set below the host's. A session has no
+    // such kernel: its lanes are the host's, and its ladder takes no table where they are two.
+    int emitted = Lane.emitLanes(options, Lane.LONG);
+    assumeFalse(VarkaKernelPlan.twoLaneMasksFallBack(host)
+        || (emitted != 0 && VarkaKernelPlan.twoLaneMasksFallBack(host, emitted)),
         "C2 compiles no gather of two lanes on x86");
     assumeFalse(VarkaHostIsa.AARCH64.equals(host.arch()) && host.readable()
         && !VarkaHostIsa.hasFeature(host.features(), "sve"), "C2 compiles no gather without SVE");
@@ -741,8 +786,11 @@ public final class VarkaZoneTableSuite {
   void oneMapAColumn() {
     var sum = new ToLocal(new IntArith(IntOp.ADD, Overflow.WRAP, OTHER, LITERAL), 0);
     List<VarkaVectorIR> twoZones = List.of(new ToLocal(COL, 0), new ToLocal(COL, 1));
-    List<VarkaVectorIR> twoColumns = List.of(new ToLocal(OTHER, 0), new ToLocal(COL, 0));
-    List<VarkaVectorIR> mixed = List.of(sum, new ToLocal(COL, 0));
+    // Two columns in one zone read one table, from one loop and from two.
+    List<VarkaVectorIR> oneTable = List.of(new ToLocal(OTHER, 0), new ToLocal(COL, 0));
+    // Each in two zones, so that a body which reads the other's table shows.
+    List<VarkaVectorIR> twoColumns = List.of(new ToLocal(OTHER, 0), new ToLocal(COL, 1));
+    List<VarkaVectorIR> mixed = List.of(sum, new ToLocal(COL, 1));
     assertEquals(1, mapsWritten(twoZones, 1));
     assertEquals(2, mapsWritten(twoColumns, 2));
     assertEquals(1, mapsWritten(mixed, 2));
@@ -770,6 +818,11 @@ public final class VarkaZoneTableSuite {
         assertRows(i -> VarkaZoneTable.toLocal(args, 1, shifted[i]), got.get(0), isNull, "other");
         assertRows(
             i -> VarkaZoneTable.toLocal(args, 1 + LONGS, col[i]), got.get(1), isNull, "column");
+        got = run(options, oneTable, 1, new int[1], args, isNull, col, shifted);
+        assertRows(i -> VarkaZoneTable.toLocal(args, 1, shifted[i]), got.get(0), isNull,
+            "other, one table");
+        assertRows(i -> VarkaZoneTable.toLocal(args, 1, col[i]), got.get(1), isNull,
+            "column, one table");
         got = run(options, mixed, 1, new int[1], args, isNull, col, other);
         assertRows(i -> VarkaZoneTable.toLocal(args, 1, shifted[i]), got.get(0), isNull, "a sum");
         assertRows(i -> VarkaZoneTable.toLocal(args, 1 + LONGS, col[i]), got.get(1), isNull,

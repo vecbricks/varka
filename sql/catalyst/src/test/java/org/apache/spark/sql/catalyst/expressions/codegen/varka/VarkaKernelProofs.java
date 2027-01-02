@@ -21,10 +21,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.stream.Stream;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaBatchArgs.Program;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChoiceNodes.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCondNodes.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDateNodes.AddDays;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneForm;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.ZoneStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.LiteralSlot;
@@ -34,23 +37,42 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorRules.Shape;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaZoneNodes.ToLocal;
 
 /**
  * The kernels to prove from their bytecode (VARKA-684 part 4). The trees are
- * the ones the compiler builds for the expression in the comment, under the default configs.
+ * the ones the compiler builds for the expression in the comment, under the default configs. A
+ * zone's kernel names the form of its steps, since the default is not one form.
  */
 final class VarkaKernelProofs {
 
   private VarkaKernelProofs() {
   }
 
-  /** A kernel at one width: its trees, and how many columns and literals they read. */
-  record Kernel(String name, Shape shape, int columns, int literals, List<VarkaVectorIR> outputs) {
+  /**
+   * A kernel at one width: its trees, how many columns and literals they read, and the options it
+   * is emitted under, but for the lanes, which are the shape's.
+   */
+  record Kernel(String name, Shape shape, int columns, int literals, List<VarkaVectorIR> outputs,
+      VarkaEmitOptions options) {
+
+    Kernel(String name, Shape shape, int columns, int literals, List<VarkaVectorIR> outputs) {
+      this(name, shape, columns, literals, outputs, VarkaEmitOptions.DEFAULTS);
+    }
+
+    /** Where in the longs each zone node's arguments are, which are written for each batch. */
+    List<Program> programs() {
+      return VarkaBatchArgs.layout(outputs, literals, options);
+    }
+
+    /** The longs the kernel is given: a place for each literal, then the batch's arguments. */
+    int longs() {
+      return VarkaBatchArgs.argsLength(new long[literals], literals, programs()).length;
+    }
 
     byte[] emit() {
       return VarkaLoopEmitter.emit("org.apache.spark.sql.varka.execution.VarkaProved", outputs,
-          columns, literals, null, null,
-          VarkaEmitOptions.DEFAULTS.withLanesOverride(shape.lanes()));
+          columns, literals, null, null, options.withLanesOverride(shape.lanes()));
     }
 
     /** The file {@code dev/varka_prove.sh} proves the class {@code bytes} by. */
@@ -62,9 +84,12 @@ final class VarkaKernelProofs {
     }
   }
 
-  static final List<Kernel> KERNELS = Stream.of(128, 256, 512).flatMap(bits -> Stream.of(
-      add(bits, LaneType.LONG), add(bits, LaneType.INT),
-      greater(bits, LaneType.LONG), greater(bits, LaneType.INT), dateAdd(bits))).toList();
+  static final List<Kernel> KERNELS = Stream.concat(
+      Stream.of(128, 256, 512).flatMap(bits -> Stream.of(
+          add(bits, LaneType.LONG), add(bits, LaneType.INT),
+          greater(bits, LaneType.LONG), greater(bits, LaneType.INT), dateAdd(bits))),
+      Stream.of(128, 256, 512).flatMap(bits -> VarkaZoneKernels.FORMS.stream()
+          .map(form -> toLocal(bits, form)))).toList();
 
   private static Kernel kernel(String name, int bits, LaneType lane, int columns, int literals,
       VarkaVectorIR output) {
@@ -92,5 +117,18 @@ final class VarkaKernelProofs {
         new GuardedRange(new ColumnRef(0), VarkaChrono.CONTRACT_MIN_DAYS,
             VarkaChrono.CONTRACT_MAX_DAYS),
         new LiteralSlot(0)));
+  }
+
+  /**
+   * {@code CAST(ts AS TIMESTAMP_NTZ)} in a zone, for batches of as many changes as {@code form} has
+   * steps. A step is a blend under a mask, whatever the host's own default is.
+   */
+  private static Kernel toLocal(int bits, ZoneForm form) {
+    LaneType lane = LaneType.LONG;
+    return new Kernel("to_local_" + form.name().toLowerCase(Locale.ROOT) + "_" + bits,
+        new Shape(lane.bits(), bits / lane.bits()), 1, 0,
+        List.of(new ToLocal(new ColumnRef(0, lane), 0)),
+        VarkaEmitOptions.DEFAULTS.withZoneForm(form).withZoneStep(ZoneStep.BLEND)
+            .withZoneStepMask(true));
   }
 }

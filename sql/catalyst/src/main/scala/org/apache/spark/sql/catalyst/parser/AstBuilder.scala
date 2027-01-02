@@ -38,6 +38,7 @@ import org.apache.spark.sql.catalyst.analysis.FunctionRegistry.FUNC_ALIAS
 import org.apache.spark.sql.catalyst.catalog.{BucketSpec, CatalogStorageFormat, ClusterBySpec}
 import org.apache.spark.sql.catalyst.expressions._
 import org.apache.spark.sql.catalyst.expressions.aggregate.{AnyValue, First, Last}
+import org.apache.spark.sql.catalyst.expressions.objects.AssertNestedNotNull
 import org.apache.spark.sql.catalyst.expressions.variant.{ObjectExtraction, VariantPathParser}
 import org.apache.spark.sql.catalyst.parser.SqlBaseParser._
 import org.apache.spark.sql.catalyst.plans._
@@ -4275,16 +4276,26 @@ class AstBuilder extends DataTypeAstBuilder
    * Create a [[Cast]] expression.
    */
   override def visitCast(ctx: CastContext): Expression = withOrigin(ctx) {
-    val rawDataType = typedVisit[DataType](ctx.dataType())
+    val rawDataType = typedVisit[DataType](ctx.castTarget.dataType)
     val dataType = CharVarcharUtils.replaceCharVarcharWithStringForCast(rawDataType)
+    val modifier = if (ctx.castTarget.ADD != null) {
+      Some(CastModifier.ADD_FIELDS)
+    } else {
+      Option.when(ctx.castTarget.RENAME != null)(CastModifier.RENAME_FIELDS)
+    }
+    if (modifier.isDefined && !dataType.isInstanceOf[SqlObjectType]) {
+      throw QueryParsingErrors.castModifierWithoutObjectError(
+        modifier.get.toString, rawDataType, ctx)
+    }
     ctx.name.getType match {
       case SqlBaseParser.CAST =>
-        val cast = Cast(expression(ctx.expression), dataType)
+        val cast = Cast(expression(ctx.expression), dataType, modifier = modifier)
         cast.setTagValue(Cast.USER_SPECIFIED_CAST, ())
         cast
 
       case SqlBaseParser.TRY_CAST =>
-        val cast = Cast(expression(ctx.expression), dataType, evalMode = EvalMode.TRY)
+        val cast = Cast(
+          expression(ctx.expression), dataType, evalMode = EvalMode.TRY, modifier = modifier)
         cast.setTagValue(Cast.USER_SPECIFIED_CAST, ())
         cast
     }
@@ -4306,6 +4317,18 @@ class AstBuilder extends DataTypeAstBuilder
    */
   override def visitStruct(ctx: StructContext): Expression = withOrigin(ctx) {
     CreateStruct.create(ctx.argument.asScala.map(expression).toSeq)
+  }
+
+  override def visitObjectConstructor(ctx: ObjectConstructorContext): Expression = withOrigin(ctx) {
+    val constructor = ctx.objectConstructorExpression
+    val values = constructor.values.asScala.map(expression).toSeq
+    if (values.exists(_.isInstanceOf[Star])) {
+      operationNotAllowed("Star is not allowed in OBJECT constructors", ctx)
+    }
+    val names = constructor.names.asScala.map(getIdentifierText).toSeq
+    val args = names.zip(values).flatMap { case (name, value) => Seq(Literal(name), value) }
+    // Resolve the built-in under the active session rather than validating during parsing.
+    UnresolvedFunction(Seq("system", "builtin", "object"), args, isDistinct = false)
   }
 
   /**
@@ -8441,9 +8464,13 @@ class AstBuilder extends DataTypeAstBuilder
     } else {
       val default = visitVariableDefaultExpression(ctx.variableDefaultExpression())
       dataTypeOpt.map { dt =>
-        val cast = Cast(default.child, dt)
-        cast.setTagValue(Cast.BY_VARIABLE_ASSIGNMENT, ())
-        default.copy(child = cast)
+        val value = AssertNestedNotNull.assign(dt, path = Nil) { nullableType =>
+          val cast = Cast(default.child, nullableType)
+          // The analyzer adds the case sensitivity, see `Cast.recordCaseSensitivity`.
+          cast.setTagValue(Cast.BY_VARIABLE_ASSIGNMENT, ())
+          cast
+        }
+        default.copy(child = value)
       }.getOrElse(default)
     }
     CreateVariable(
@@ -8455,7 +8482,8 @@ class AstBuilder extends DataTypeAstBuilder
           withOrigin(identifierReference) { UnresolvedIdentifier(parts) })
       }.toSeq,
       defaultExpression,
-      ctx.REPLACE() != null
+      ctx.REPLACE() != null,
+      isTypeInferred = dataTypeOpt.isEmpty
     )
   }
 

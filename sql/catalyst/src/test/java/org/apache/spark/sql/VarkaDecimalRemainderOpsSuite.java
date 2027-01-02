@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -39,6 +40,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalRemainderOps;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMemorySanitizer;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
 
 /**
@@ -62,6 +64,9 @@ public final class VarkaDecimalRemainderOpsSuite {
 
   /** One row, one block, many blocks, and lengths whose last block is short. */
   private static final int[] LENGTHS = {1, 3, 63, 64, 65, 4096, 4096 + 37};
+
+  /** Lengths whose validity ends inside a 64-bit word, and some where it ends with one. */
+  private static final int[] COLUMN_LENGTHS = {1, 7, 8, 9, 57, 63, 64, 65, 72, 4096 + 37};
 
   @Test
   @DisplayName("x % y and pmod agree with BigInteger at every length, short last block included")
@@ -123,6 +128,104 @@ public final class VarkaDecimalRemainderOpsSuite {
         .map(m -> m.findAttribute(Attributes.code()).orElseThrow().codeLength())
         .findFirst().orElseThrow();
     assertTrue(length > 4 * 325, "loop64 is " + length + " bytes of bytecode");
+  }
+
+  @Test
+  @DisplayName("a kernel's output column agrees with BigInteger under nulls, and writes its whole "
+      + "validity")
+  void columnAgreesWithBigInteger() {
+    for (int n : COLUMN_LENGTHS) {
+      checkColumn(n);
+    }
+  }
+
+  @Test
+  @DisplayName("a kernel's output column maps no byte past the last row's validity")
+  void columnMapsItsValidityAlone() {
+    // The extra bits would be masked, so only the sanitizer's check of each mapping sees them.
+    assumeTrue(VarkaMemorySanitizer.ENABLED, "run with -Dvarka.sanitizeMemory=true");
+    for (int n : COLUMN_LENGTHS) {
+      long checked = VarkaMemorySanitizer.checked();
+      checkColumn(n);
+      assertTrue(VarkaMemorySanitizer.checked() > checked, "the sanitizer checked no mapping");
+    }
+  }
+
+  /**
+   * Runs {@link VarkaDecimalRemainderOps#column} over {@code n} rows in a sanitizer window whose
+   * buffers have their least sizes, {@code (n + 7) / 8} bytes for a validity: under
+   * {@code -Dvarka.sanitizeMemory=true} a wider mapping fails. Every seventh dividend from row 3
+   * and every fifth divisor from row 4 is null, and the bits past the last row are set.
+   */
+  private static void checkColumn(int n) {
+    var r = new Random(6040 + n);
+    int bitmap = (n + 7) / 8;
+    try (Arena arena = Arena.ofConfined()) {
+      MemorySegment x = arena.allocate(n * 16L, 64);
+      MemorySegment y = arena.allocate(n * 16L, 64);
+      MemorySegment out = arena.allocate(n * 16L, 64);
+      MemorySegment xValid = arena.allocate(bitmap, 8);
+      MemorySegment yValid = arena.allocate(bitmap, 8);
+      MemorySegment outValid = arena.allocate(bitmap, 8);
+      xValid.fill((byte) -1);
+      yValid.fill((byte) -1);
+      int xNulls = 0;
+      int yNulls = 0;
+      var expected = new BigInteger[n];
+      for (int i = 0; i < n; i++) {
+        BigInteger[] pair = VarkaDecimalRemainderSpikeBenchmark.row(i, r);
+        setSlot(x, i, pair[0]);
+        setSlot(y, i, pair[1]);
+        boolean xNull = i % 7 == 3;
+        boolean yNull = i % 5 == 4;
+        if (xNull) {
+          clearBit(xValid, i);
+          xNulls++;
+        }
+        if (yNull) {
+          clearBit(yValid, i);
+          yNulls++;
+        }
+        expected[i] = xNull || yNull || pair[1].signum() == 0 ? null
+            : answer(pair[0], pair[1], false);
+      }
+      // A count that is neither 0 nor n has the bitmap read, whatever it holds.
+      int[] nullCounts = n == 1 ? new int[] {0, 0}
+          : new int[] {Math.max(xNulls, 1), Math.max(yNulls, 1)};
+      // Stale contents, as in a reused buffer: a byte the kernel leaves unwritten shows.
+      out.fill(UNWRITTEN);
+      outValid.fill((byte) -1);
+      VarkaMemorySanitizer.begin();
+      try {
+        VarkaMemorySanitizer.register("input data", 0, x.address(), n * 16L);
+        VarkaMemorySanitizer.register("input data", 1, y.address(), n * 16L);
+        VarkaMemorySanitizer.register("input validity", 0, xValid.address(), bitmap);
+        VarkaMemorySanitizer.register("input validity", 1, yValid.address(), bitmap);
+        VarkaMemorySanitizer.register("output data", 0, out.address(), n * 16L);
+        VarkaMemorySanitizer.register("output validity", 0, outValid.address(), bitmap);
+        assertEquals(0, VarkaDecimalRemainderOps.column(
+            new long[] {x.address(), y.address()},
+            new long[] {xValid.address(), yValid.address()}, nullCounts, 0, 1,
+            new long[] {out.address()}, new long[] {outValid.address()}, 0, n, false, true,
+            false), n + " rows: the status");
+      } finally {
+        VarkaMemorySanitizer.end();
+      }
+      for (int i = 0; i < bitmap * 8; i++) {
+        boolean valid = (outValid.get(ValueLayout.JAVA_BYTE, i / 8) >> (i % 8) & 1) != 0;
+        assertEquals(i < n && expected[i] != null, valid, n + " rows: the validity of row " + i);
+        if (valid) {
+          assertEquals(expected[i], VarkaDecimalRemainderSpikeBenchmark.slot(out, i),
+              n + " rows: row " + i);
+        }
+      }
+    }
+  }
+
+  private static void clearBit(MemorySegment bitmap, int row) {
+    long at = row / 8;
+    int old = bitmap.get(ValueLayout.JAVA_BYTE, at);
+    bitmap.set(ValueLayout.JAVA_BYTE, at, (byte) (old & ~(1 << (row % 8))));
   }
 
   /**

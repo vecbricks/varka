@@ -98,7 +98,7 @@ mkdir -p "$out"
   echo "commit:  $(git rev-parse --short=11 HEAD)$dirty"
   echo "date:    $(date -u +%Y-%m-%dT%H:%M:%S+00:00)"
   echo "jdk:     $(java -version 2>&1 | head -1)"
-  echo "cpu:     $(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //')"
+  echo "cpu:     $(dev/varka_datapath.sh --cpu)"
   echo "load:    $(cut -d' ' -f1-3 /proc/loadavg) at start"
   echo "args:    after=$after forks=$forks seconds=$seconds widths=${widths:-host}" \
     "prewarm=$prewarm seed=$seed fork_base=$fork_base jvms=$jvms cpus=$cpus cpu_base=$cpu_base" \

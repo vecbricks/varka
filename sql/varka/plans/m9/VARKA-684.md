@@ -903,7 +903,7 @@ a sibling of a merged kernel, and `m9/PLAN.md` 2.7's generated plan has no templ
 2. **The oracle shares a bug with the zone data.** Both read `ZoneRules`. The oracle is
    `getOffset` on every instant, the call Spark's row engine makes. Tests 10 and 11 use no
    oracle, and the property suite counts changes on its own.
-3. **The sweep's time.** Prediction 1. If the Build's time is over 10 s, the dense test's
+3. **The sweep's time.** *Taken on 31 December 2026, section 11.* Prediction 1. If the Build's time is over 10 s, the dense test's
    one-second step reads `-Dvarka.sweep` and takes a row in `sql/varka/ci/sweeps.tsv` for the
    weekly sweeps, and the Build keeps a 60 s step and the edges. The lead decides it.
 4. **Zone data differs between JDK builds.** The suite pins no count, no date and no id but
@@ -1044,7 +1044,7 @@ above. Nothing was compiled or run.
   and here the table is broken, since a kernel is generated and production must hold no switch. So
   its `unclampedIndex` has no twin: the clamp is in the kernel. `zone_bucket.smt2` shows that the
   clamp is needed, and null rows over any value test it.
-- **The property suite** draws the table as one form in four, over ranges from two days long to longer
+- **The property suite** draws the table as one form in four, over ranges from 38 hours long to longer
   than its years, three in four of them inside. It has a JVM of its own, since every zone keeps two
   tables.
 - **The IR draw** takes the table two times in seven, draws `zoneIndex`, and converts `column +
@@ -1060,3 +1060,18 @@ above. Nothing was compiled or run.
   runs the table's kernels only under the option matrix's `zoneForm=TABLE`. The sweep of every
   change stays with the steps; `VarkaZoneTableSuite` and `VarkaZoneLocalTableSuite` do that for the
   table.
+
+**The sweep's time budget** (31 December 2026, branch `varka-690g-sweep`). Prediction 1 failed: four
+Builds took between 10 and 17 s, most of it in the one-second windows of test 2, so risk 3's remedy
+is taken.
+
+- **In every Build** test 2 reads the edges of each change and one row a minute of the two hours
+  either side (`Points.MINUTES`), about one row in 58 of what it read. The other tests are as they
+  were. The budget stays the family plan's, under 10 s for `ToLocal`, scored from the Build's JUnit
+  report. Nothing fails a Build that is slower.
+- **Every second** is read under `-Dvarka.sweep=true`, by the job `sweep` of
+  `.github/workflows/varka-sweeps.yml`, on Saturdays at 02:00 UTC and on dispatch, on an x86 and an
+  Arm runner. Its row in `sql/varka/ci/sweeps.tsv` runs the whole class. The job's limit is 350
+  minutes and a test's 300. A one-second run is owed there, by a dispatch with the suite's name.
+- What a Build no longer reads are the seconds between two minutes, where no zone changes: its
+  edges still hold the change itself and the microsecond either side of it.

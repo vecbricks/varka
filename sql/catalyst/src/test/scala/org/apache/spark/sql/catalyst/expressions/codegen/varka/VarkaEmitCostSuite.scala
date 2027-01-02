@@ -104,7 +104,7 @@ class VarkaEmitCostSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       "BoolNullSafeEq", "CondValue", "BoolOutput", "DecimalColumn", "DecimalWord", "DecimalPair",
       "NullValue", "WidenDecimal", "InterleaveDecimal", "MathUnary", "MathBinary", "MathFinish",
       "Fma",
-      "FloatRemainder", "TableLookup", "RoundToIntegral",
+      "FloatRemainder", "TableLookup", "RoundToIntegral", "IntDivide", "PairRemainder",
       "RoundToScale", "CanonicalFloat", "ConvertLane",
       "CrossLane", "CanonicalBits", "HashStep", "ReinterpretLane", "Compare/ULT",
       "Compare/ULE", "Compare/UGT", "Compare/UGE", "WordConst", "WideMul",

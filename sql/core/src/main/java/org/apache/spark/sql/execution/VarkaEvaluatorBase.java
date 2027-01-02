@@ -21,6 +21,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
@@ -38,6 +39,7 @@ import org.apache.arrow.vector.BaseFixedWidthVector;
 import org.apache.arrow.vector.BitVector;
 import org.apache.arrow.vector.ValueVector;
 import org.apache.arrow.vector.VarCharVector;
+import org.apache.arrow.vector.complex.StructVector;
 
 import org.apache.spark.TaskContext;
 import org.apache.spark.internal.SparkLogger;
@@ -82,6 +84,7 @@ import org.apache.spark.sql.execution.varka.VarkaBatchLedger;
 import org.apache.spark.sql.execution.varka.VarkaBatchRanges;
 import org.apache.spark.sql.execution.varka.VarkaClassDump;
 import org.apache.spark.sql.execution.varka.VarkaFallbackAccounting;
+import org.apache.spark.sql.execution.varka.VarkaInputVectors;
 import org.apache.spark.sql.execution.varka.VarkaKernelFailure;
 import org.apache.spark.sql.execution.varka.VarkaKernelRunner;
 import org.apache.spark.sql.execution.varka.VarkaKernelScratch;
@@ -126,10 +129,13 @@ public abstract class VarkaEvaluatorBase {
 
   private static final SparkLogger LOG = SparkLoggerFactory.getLogger(VarkaEvaluatorBase.class);
 
-  /** Allocates one destination vector: the type, its output position, rows, and the allocator. */
+  /**
+   * Allocates the destination vector of one column: its type, its output position, the rows, and
+   * the allocator. A nanosecond timestamp's is a struct, the destinations of two outputs.
+   */
   @FunctionalInterface
   public interface VectorAllocator {
-    BaseFixedWidthVector allocate(
+    ValueVector allocate(
         DataType dataType, int ordinal, int rows, BufferAllocator allocator);
   }
 
@@ -245,7 +251,8 @@ public abstract class VarkaEvaluatorBase {
   private boolean planResolved;
   private CompiledVarkaProjection plan;
   private int[] inputOrdinals;
-  private boolean[] derivedInput;
+  /** How each kernel input is derived from its column, or null for one read as it is. */
+  private VarkaDerivedKind[] derived;
   /** Each kernel input's decimal scale, or -1 for an input that is not a decimal. */
   private int[] decimalScale;
   private DataType[] outputTypes;
@@ -397,11 +404,11 @@ public abstract class VarkaEvaluatorBase {
         plan = fused.get();
         List<Integer> ordinals = plan.inputOrdinals();
         inputOrdinals = new int[ordinals.size()];
-        derivedInput = new boolean[ordinals.size()];
+        derived = new VarkaDerivedKind[ordinals.size()];
         decimalScale = new int[ordinals.size()];
         for (int i = 0; i < inputOrdinals.length; i++) {
           inputOrdinals[i] = ordinals.get(i);
-          derivedInput[i] = plan.derivedAt(i).isPresent();
+          derived[i] = plan.derivedAt(i).map(VarkaDerivedInput::kind).orElse(null);
           // The scale the batch's decimal field must carry (VARKA-347), from the child's own
           // attribute, which is the column the kernel input reads.
           decimalScale[i] = childOutput.apply(inputOrdinals[i]).dataType() instanceof DecimalType d
@@ -419,7 +426,8 @@ public abstract class VarkaEvaluatorBase {
               .map(form -> new Kernel(emitOptions.withZoneForm(form)))
               .toArray(Kernel[]::new);
           current = kernels[0];
-          widest = VarkaZoneLadder.widest(sessionEmit.declineTwoLaneConditions());
+          widest = VarkaZoneLadder.widest(
+              sessionEmit.declineTwoLaneConditions() && emitOptions.zoneStepMask());
         }
       }
       planResolved = true;
@@ -599,11 +607,6 @@ public abstract class VarkaEvaluatorBase {
     VarkaExecMetrics.inc(lookup.hit() ? metrics.cacheHits() : metrics.cacheMisses());
     VarkaShapeEntry entry = lookup.entry();
     VarkaClassDump.dump(classDumpDirectory, entry.sourceFile(), entry.classBytes());
-    int n = inputOrdinals.length;
-    var derived = new VarkaDerivedKind[n];
-    for (int i = 0; i < n; i++) {
-      derived[i] = compiled.derivedAt(i).map(VarkaDerivedInput::kind).orElse(null);
-    }
     List<VarkaInputBound> declared = compiled.inputBounds();
     var bounds = new VarkaKernelRunner.Bound[declared.size()];
     for (int i = 0; i < bounds.length; i++) {
@@ -614,7 +617,7 @@ public abstract class VarkaEvaluatorBase {
         longs(compiled.longLiterals()), compiled.numLiterals(), layout);
     if (ranges == null && !layout.isEmpty()) {
       // The programs' order does not follow the form, so the ranges serve every kernel.
-      ranges = new VarkaBatchRanges(operandsOf(compiled, layout), zones, n);
+      ranges = new VarkaBatchRanges(operandsOf(compiled, layout), zones, derived);
     }
     ZoneForm form = VarkaZoneLadder.emitted(kernel.options);
     kernel.steps = kernel.table ? -1 : form.steps();
@@ -639,9 +642,10 @@ public abstract class VarkaEvaluatorBase {
       operands[i] = VarkaOperandRange.compile(layout.get(i).node().operand(), literals);
       for (int k = 0; k < operands[i].columns(); k++) {
         int slot = operands[i].column(k);
-        // A range pass reads a column of the batch, and a derived input is none.
-        if (compiled.derivedAt(slot).isPresent()) {
-          throw VarkaErrors.illegalState("a zone node's operand reads the derived input " + slot);
+        // The range pass runs before the runner computes its inputs, so it reads a vector of the
+        // batch and none of those.
+        if (compiled.derivedAt(slot).filter(d -> d.kind().computed).isPresent()) {
+          throw VarkaErrors.illegalState("a zone node's operand reads the computed input " + slot);
         }
       }
     }
@@ -664,13 +668,23 @@ public abstract class VarkaEvaluatorBase {
     return zones;
   }
 
-  /** Writes each program's table into {@code longArgs}; false where some zone has none. */
+  /**
+   * Writes the programs' tables into {@code longArgs}, one that several programs read once; false
+   * where some zone has none.
+   */
   private static boolean writeTables(List<VarkaBatchArgs.Program> layout, VarkaZoneData[] zones,
       long[] longArgs) {
+    // Tables lie one after another, so a program that starts before this reads an earlier one's.
+    int written = 0;
     for (int i = 0; i < zones.length; i++) {
-      if (!zones[i].toLocalTable(longArgs, layout.get(i).first())) {
+      VarkaBatchArgs.Program program = layout.get(i);
+      if (program.first() < written) {
+        continue;
+      }
+      if (!zones[i].toLocalTable(longArgs, program.first())) {
         return false;
       }
+      written = program.first() + program.count();
     }
     return true;
   }
@@ -945,10 +959,21 @@ public abstract class VarkaEvaluatorBase {
       // vector's value count is still len, so nothing downstream sees them.
       int rows = VarkaMemorySanitizer.ENABLED ? len + VarkaMemorySanitizer.CANARY_ROWS : len;
       for (int o = 0; o < outputTypes.length; o++) {
-        BaseFixedWidthVector vector = allocate.allocate(outputTypes[o], o, rows, allocator);
-        fixed[o] = vector;
-        columns[o] = new VarkaOwnedArrowColumnVector(vector);
-        owned.add(columns[o]);
+        if (fixed[o] == null) {
+          ValueVector made = allocate.allocate(outputTypes[o], o, rows, allocator);
+          columns[o] = new VarkaOwnedArrowColumnVector(made);
+          owned.add(columns[o]);
+          if (made instanceof StructVector) {
+            // A nanosecond timestamp is this output and the next, the two vectors of one struct,
+            // which stands at both places and is owned once.
+            fixed[o] = VarkaInputVectors.values(made, VarkaDerivedKind.NANOS_MICROS);
+            fixed[o + 1] = VarkaInputVectors.values(made, VarkaDerivedKind.NANOS_WITHIN_MICRO);
+            columns[o + 1] = columns[o];
+          } else {
+            fixed[o] = (BaseFixedWidthVector) made;
+          }
+        }
+        BaseFixedWidthVector vector = fixed[o];
         kernel.dstData[o] = vector.getDataBuffer().memoryAddress();
         kernel.dstWidth[o] = VarkaTypes.outputWidth(outputTypes[o]);
         kernel.dstFloating[o] = VarkaKernelRunner.floatingOutput(vector);
@@ -963,8 +988,15 @@ public abstract class VarkaEvaluatorBase {
         }
       }
       kernel.invoke(len);
-      for (BaseFixedWidthVector vector : fixed) {
-        vector.setValueCount(len);
+      for (int o = 0; o < fixed.length; o++) {
+        fixed[o].setValueCount(len);
+        if (VarkaTypes.isNanos(outputTypes[o])) {
+          // Every reader takes the nulls from the struct's bitmap, which the kernel has not seen.
+          var struct = (StructVector) ((ArrowColumnVector) columns[o]).getValueVector();
+          struct.getValidityBuffer().setBytes(
+              0, fixed[o].getValidityBuffer(), 0, (len + 7) / 8);
+          struct.setValueCount(len);
+        }
       }
       return columns;
     } catch (VarkaKernelFailure e) {
@@ -1036,7 +1068,13 @@ public abstract class VarkaEvaluatorBase {
    */
   public final java.util.Iterator<InternalRow> inputRows(ColumnarBatch input) {
     @Nullable VarkaRowView view = rowView;
-    return view == null ? input.rowIterator() : view.rows(input);
+    if (view == null) {
+      return input.rowIterator();
+    }
+    // The end of the task releases the node's view, so a batch that comes later gets its own.
+    VarkaRowView rows = ledger.hasEnded()
+        ? Objects.requireNonNull(VarkaRowView.of(childOutput)) : view;
+    return rows.rows(input);
   }
 
   /**
@@ -1056,8 +1094,26 @@ public abstract class VarkaEvaluatorBase {
    * <p>Each batch's rows count under the path that answered it, and the time in that path is
    * added where it can be measured ({@link VarkaExecMetrics.Paths}): the kernel path's time only
    * for a batch it served, since a declined or failed attempt's output is thrown away.
+   *
+   * <p>The thread that reads a node's rows can outlive the task, so all of this is work the end of
+   * the task waits for ({@link VarkaBatchLedger#enter}). A batch that comes after it takes the
+   * fallback alone, uncounted, as Spark's own operators read on: no kernel runs, and no memory is
+   * taken that only the task would free. What a path returns to be read later, a row iterator, is
+   * read outside this.
    */
   public <T> T serveBatch(
+      ColumnarBatch input, VarkaBatchPath<T> kernelPath, VarkaBatchPath<T> fallbackPath) {
+    if (!ledger.enter()) {
+      return fallbackPath.run();
+    }
+    try {
+      return serveOpen(input, kernelPath, fallbackPath);
+    } finally {
+      ledger.exit();
+    }
+  }
+
+  private <T> T serveOpen(
       ColumnarBatch input, VarkaBatchPath<T> kernelPath, VarkaBatchPath<T> fallbackPath) {
     declinedBeforeKernel = 0;
     if (!canRun(input)) {
@@ -1328,27 +1384,32 @@ public abstract class VarkaEvaluatorBase {
 
   /**
    * Whether any kernel input can hold a null, so that a batch can reach the kernel's masked
-   * driver: a column the child declares nullable, or a derived input, whose derivation may produce
+   * driver: a column the child declares nullable, or a computed input, whose derivation may produce
    * one. The warm-up compiles the masked driver only then.
    */
   private boolean anyNullableInput() {
     plan();
     for (int i = 0; i < inputOrdinals.length; i++) {
-      if (derivedInput[i] || childOutput.apply(inputOrdinals[i]).nullable()) {
+      if (computed(i) || childOutput.apply(inputOrdinals[i]).nullable()) {
         return true;
       }
     }
     return false;
   }
 
-  /** Each kernel input's bytes per row: its Arrow vector's width, four for a derived input. */
+  /** Whether kernel input {@code i} is computed for each batch, not a vector of the batch. */
+  private boolean computed(int i) {
+    return derived[i] != null && derived[i].computed;
+  }
+
+  /** Each kernel input's bytes per row: its Arrow vector's width, four for a computed input. */
   private int[] inputWidths(ColumnarBatch input) {
     var widths = new int[inputOrdinals.length];
     for (int i = 0; i < widths.length; i++) {
-      widths[i] = derivedInput[i]
+      widths[i] = computed(i)
           ? 4
-          : VarkaKernelRunner.warmupWidth((BaseFixedWidthVector)
-              ((ArrowColumnVector) input.column(inputOrdinals[i])).getValueVector());
+          : VarkaKernelRunner.warmupWidth(VarkaInputVectors.values(
+              ((ArrowColumnVector) input.column(inputOrdinals[i])).getValueVector(), derived[i]));
     }
     return widths;
   }
@@ -1377,10 +1438,12 @@ public abstract class VarkaEvaluatorBase {
    * Whether the kernel can run over this batch: every referenced column must be an Arrow vector
    * of a class a lane reads ({@link VarkaLaneArrow}, the one table of them) holding exactly the
    * batch's rows, no more - or a boolean column's {@code BitVector}, or, for an input the
-   * evaluator derives, an Arrow {@code VarCharVector} of the same row count, the one string vector
+   * evaluator computes, an Arrow {@code VarCharVector} of the same row count, the one string vector
    * the Arrow cache produces and the derived leaf reads; the large and view string vectors refuse
-   * the batch like any other column type. A decimal column's field must also say 128 bits and the
-   * column's scale ({@link VarkaLaneArrow#decimalFieldMatches}).
+   * the batch like any other column type. A nanosecond timestamp's words come from the struct the
+   * cache writes for it ({@link VarkaInputVectors#isNanosStruct}). A decimal column's
+   * field must also say 128 bits and the column's scale
+   * ({@link VarkaLaneArrow#decimalFieldMatches}).
    *
    * <p>The row count matters because the kernel takes a null count for the rows it is given, while
    * a vector's null count covers all {@code valueCount} of its rows. A vector longer than the
@@ -1400,12 +1463,16 @@ public abstract class VarkaEvaluatorBase {
         return false;
       }
       ValueVector vector = column.getValueVector();
+      VarkaDerivedKind kind = derived[i];
       boolean ok = switch (vector) {
-        // The two vectors that belong to no lane: a derived input's string, and a boolean
-        // column's data bitmap, in the layout of a validity bitmap (BoolColumn).
-        case VarCharVector v -> derivedInput[i] && v.getValueCount() == rows;
-        case BitVector v -> !derivedInput[i] && v.getValueCount() == rows;
-        default -> !derivedInput[i] && VarkaLaneArrow.reads(vector)
+        // The vectors that belong to no lane: a computed input's string, a boolean column's data
+        // bitmap, in the layout of a validity bitmap (BoolColumn), and a nanosecond timestamp's
+        // struct.
+        case VarCharVector v -> computed(i) && v.getValueCount() == rows;
+        case BitVector v -> kind == null && v.getValueCount() == rows;
+        case StructVector v ->
+            kind != null && !kind.computed && VarkaInputVectors.isNanosStruct(v, rows);
+        default -> kind == null && VarkaLaneArrow.reads(vector)
             && VarkaLaneArrow.decimalFieldMatches(vector, decimalScale[i])
             && vector.getValueCount() == rows;
       };
@@ -1477,6 +1544,16 @@ public abstract class VarkaEvaluatorBase {
     for (AutoCloseable resource : resources) {
       closeQuietly(resource, what);
     }
+  }
+
+  /** See {@link VarkaBatchLedger#hasEnded}. */
+  public final boolean taskEnded() {
+    return ledger.hasEnded();
+  }
+
+  /** See {@link VarkaBatchLedger#whileOpen}. */
+  public final boolean whileOpen(Runnable body) {
+    return ledger.whileOpen(body);
   }
 
   /** Registers the single task-completion listener; see {@link VarkaBatchLedger#ensureCleanup}. */

@@ -43,6 +43,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaRoundingCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionLowering.MulHiMagic;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaValueRange.Range;
 import org.apache.spark.sql.catalyst.util.DateTimeConstants;
+import org.apache.spark.sql.types.Decimal;
 
 /**
  * The rendered files under {@code sql/varka/proofs/} (VARKA-240, VARKA-241): the proofs whose
@@ -88,6 +89,9 @@ final class VarkaProofFiles {
     files.put("java_check.smt2", javaCheck());
     files.put("int_mulhi_divide.smt2", intMulHiDivide());
     files.put("long_divide.smt2", longDivide());
+    files.put("long_literal_divide.smt2", VarkaLiteralDivideProofFile.render());
+    files.put("long_column_divide.smt2", VarkaColumnDivideProofFile.render());
+    files.put("pair_remainder.smt2", VarkaPairRemainderProofFile.render());
     files.put("round_divide.smt2", roundDivide());
     files.put("chrono_divide.smt2", chronoDivide());
     files.put("floor_mod7.smt2", floorMod7());
@@ -110,12 +114,16 @@ final class VarkaProofFiles {
     files.put("narrow_deferred.smt2", narrowDeferred());
     files.put("ym_divide.smt2", ymDivide());
     files.put("dt_arith.smt2", dtArith());
+    files.put("dt_quotient.smt2", dtQuotient());
+    files.put("int_checked_multiply.smt2", intCheckedMultiply());
+    files.put("decimal_interval.smt2", decimalInterval());
     files.put("decimal_slot.smt2", decimalSlot());
     files.put("decimal64.smt2", decimal64());
     files.put("decimal_scale.smt2", decimalScale());
     files.put("casts.smt2", casts());
     files.put("decimal_casts.smt2", VarkaDecimalCastProofFile.render());
     files.put("decimal_divide.smt2", VarkaDecimalCastProofFile.renderDivide());
+    files.put("decimal_bound.smt2", VarkaDecimalBoundProofFile.render());
     files.put("round_to_odd.smt2", roundToOdd());
     files.put("fp_half_up.smt2", fpHalfUp());
     files.put("decimal128.smt2", decimal128());
@@ -297,7 +305,15 @@ final class VarkaProofFiles {
       // 30 days' division of the day, and a seven-hour width's under its window.
       15 * DateTimeConstants.MICROS_PER_MINUTE,
       30L,
-      7 * DateTimeConstants.MICROS_PER_HOUR);
+      7 * DateTimeConstants.MICROS_PER_HOUR,
+      // A BIGINT by a literal (VARKA-30, part 30b1): the coverage rows' divisors. The "any width"
+      // statements prove the positive ones a query may name, and a negative one mirrors them.
+      7L,
+      -7L,
+      // A decimal remainder by a literal (VARKA-577), as an integer at the common scale: the
+      // coverage rows' 7.5 against a scale of 2 and 7.125.
+      750L,
+      7_125L);
 
   /**
    * The divisors of the integral rounding's pre-shift over a {@code BIGINT}
@@ -349,14 +365,22 @@ final class VarkaProofFiles {
    */
   private static final List<Long> DECIMAL_SHIFT_DIVISORS = List.of(25L, 78_125L, 1_953_125L);
 
+  /**
+   * The divisors of {@link #LONG_DIVISORS} that only a query's literal divides by (VARKA-30 and
+   * VARKA-577): their dividend stays below {@code 2^52}, and the rule's first failure past
+   * {@code 2^53} does not hold for 7 and 7125, whose division is still exact there.
+   */
+  private static final List<Long> LITERAL_DIVISORS = List.of(7L, -7L, 7_125L);
+
   private static final long P52 = 1L << 52;
   private static final long P53 = 1L << 53;
 
   /**
-   * {@code long_divide.smt2}: for every divisor in {@link #LONG_DIVISORS}, both forms
+   * {@code long_divide.smt2}: for every divisor in {@link #LONG_DIVISORS}, both corrected forms
    * {@code VarkaDivisionLowering.emitConstDivide} takes at the long lane are Java's {@code v / d}
    * for every dividend under {@code ConstDivide.EXACT_DIVIDEND_BOUND}; the conversion form is
-   * exact to one below the first multiple of {@code d} past 2^53 and wrong there.
+   * exact to one below the first multiple of {@code d} past 2^53 and wrong there. The form that
+   * takes the half first is proven for every divisor it is emitted for ({@link #halfFirst}).
    *
    * <p>Every rounding is the prelude's {@code jdouble.rne} in a named binade, so each check is
    * linear: one check per binade the quotient can fall in, and a check that those binades cover
@@ -373,7 +397,7 @@ final class VarkaProofFiles {
     var out = new StringBuilder(LICENSE);
     out.append("""
         ; The long lane's constant division (VarkaDivisionNodes.ConstDivide) is exact under its
-        ; dividend bound, ConstDivide.EXACT_DIVIDEND_BOUND = 2^52, in both of the forms
+        ; dividend bound, ConstDivide.EXACT_DIVIDEND_BOUND = 2^52, in each of the forms
         ; VarkaDivisionLowering.emitConstDivide emits (VARKA-241). Per lane:
         ;
         ;   the conversion form, emitDoubleDivide:
@@ -389,6 +413,9 @@ final class VarkaProofFiles {
         ;     double fl = r1 > q ? r1 - 1 : r1;                       compare, masked SUB
         ;     long y = doubleToRawLongBits(fl + 2^52) & (2^52 - 1);   add, reinterpretAsLongs, and
         ;     long r = (v < 0) != (d < 0) ? -y : y;                   masked NEG
+        ;
+        ;   and under VarkaEmitOptions.longDivide = HALF_FIRST, emitHalfFirstDivide, stated and
+        ;   proven for every divisor at the end of this file ("half first").
         ;
         ; Every rounding is jdouble.rne in a named binade, so each check is linear: one check per
         ; binade a quotient can fall in, and one that the binades listed cover every quotient the
@@ -407,7 +434,7 @@ final class VarkaProofFiles {
       // rule renders - both solvers say so - and its caller states a bound near 2^50, as the
       // week's does.
       if (d != NTZ_DAY_ODD && d != WEEK_ODD && !DAY_SPLIT_DIVISORS.contains(d)
-          && !DECIMAL_SHIFT_DIVISORS.contains(d)) {
+          && !DECIMAL_SHIFT_DIVISORS.contains(d) && !LITERAL_DIVISORS.contains(d)) {
         conversionBound(out, d, m);
       }
       magicExact(out, d, m);
@@ -416,12 +443,116 @@ final class VarkaProofFiles {
     truncDivDay(out);
     wholeUnits(out, "the whole days of ts + dt and of timestampdiff", NTZ_DAY_ODD << 13);
     wholeUnits(out, "timestampdiff(WEEK, ...)", WEEK_ODD << 13);
+    truncatedTo(out, "HOUR", DateTimeConstants.MICROS_PER_HOUR);
+    truncatedTo(out, "MINUTE", DateTimeConstants.MICROS_PER_MINUTE);
     floorDivUnit(out, "unix_millis(ts)", DateTimeConstants.MICROS_PER_MILLIS);
     floorDivUnit(out, "unix_seconds(ts) and CAST(ts AS BIGINT)",
         DateTimeConstants.MICROS_PER_SECOND);
     timeBucket(out);
     anyWidth(out);
+    halfFirst(out);
     return out.toString();
+  }
+
+  /**
+   * {@code VarkaDivisionLowering.emitHalfFirstDivide} for every divisor it is emitted for, the
+   * divisor left free (VARKA-699): each step of the lane's arithmetic, and two planted faults the
+   * solver must find a model of.
+   */
+  private static void halfFirst(StringBuilder out) {
+    long middle = P52 + P52 / 2;
+    long bits = VarkaConversionLowering.MAGIC_BITS;
+    out.append("""
+
+        ; Half first: the form with no mask and no conversion, emitHalfFirstDivide (VARKA-699), for
+        ; every divisor with 2 <= D = |d| < 2^52. Per lane:
+        ;
+        ;     long s = v >> 63;                                       ASHR
+        ;     long u = (v ^ s) - s;                                   XOR, sub: |v|
+        ;     double x = longBitsToDouble(u | 0x4330000000000000L);   or, reinterpretAsDoubles
+        ;     double q = ((x - 2^52) - (D - 1) / 2) / D;              sub, sub, div
+        ;     double t = q + 1.5 * 2^52;                              add
+        ;     long k = doubleToRawLongBits(t) - bits(1.5 * 2^52);     reinterpretAsLongs, sub
+        ;     long r = d > 0 ? (k ^ s) - s : s - (k ^ s);             XOR, sub
+        ;
+        ; Write u = k D + r with 0 <= r < D, and n = 2 u - (D - 1). The magic form's lemma above
+        ; gives x - 2^52 = u, and the dividend of the divide is n / 2.
+        """);
+    check(out, "half first: n is an integer under 2^53 in magnitude, so n / 2 is a double, and k "
+        + "is under 2^51", "unsat", List.of(
+        "(declare-const u Int) (declare-const D Int) (declare-const k Int) (declare-const kD Int)",
+        "(assert (and (<= 0 u) (< u " + P52 + ") (<= 2 D) (< D " + P52 + ")))",
+        "; kD is the product k * D, of which D >= 2 is all that is used.",
+        "(assert (and (<= 0 k) (<= (* 2 k) kD) (<= kD u)))",
+        "(assert (not (and (< (abs (- (* 2 u) (- D 1))) " + P53 + ") (< k " + P52 / 2 + "))))"));
+    out.append("""
+
+        ; The quotient q is the double nearest n / 2D. By the first lemma of "any width", with
+        ; a = |n| and d = 2D, |q - n / 2D| <= (|n| / 2D) / (2^53 - 1): a negative n mirrors the
+        ; positive one, and for n = 0 q is 0. Let q be Q / sd, Q signed. Multiplied
+        ; by 2D sd the claim |q - k| < 1/2 is |T - 2C| < W over the products T = 2D Q, C = k D sd,
+        ; R = r sd and W = D sd, so it is linear, and it holds for every divisor and binade at
+        ; once. It needs D < 2^52: a small dividend of a larger divisor leaves n near -D.
+        """);
+    check(out, "half first: the rounded quotient is less than a half from k", "unsat", List.of(
+        "(declare-const T Int) (declare-const C Int) (declare-const R Int) (declare-const W Int)",
+        "(declare-const sd Int) (assert (and (< 0 sd) (<= 0 C)))",
+        "(assert (and (<= (* 2 sd) W) (<= W (* " + (P52 - 1) + " sd))))",
+        "(assert (and (<= 0 R) (<= R (- W sd)) (<= (+ C R) (* " + (P52 - 1) + " sd))))",
+        "(define-fun n () Int (+ (- (* 2 (+ C R)) W) sd))",
+        "(assert (<= (* (abs (- T n)) " + (P53 - 1) + ") (abs n)))",
+        "(assert (not (< (abs (- T (* 2 C))) W)))"));
+    check(out, "half first: with the half left out the rounded quotient can be a half or more "
+        + "from k", "sat", List.of(
+        "(declare-const T Int) (declare-const C Int) (declare-const R Int) (declare-const W Int)",
+        "(declare-const sd Int) (assert (and (< 0 sd) (<= 0 C)))",
+        "(assert (and (<= (* 2 sd) W) (<= W (* " + (P52 - 1) + " sd))))",
+        "(assert (and (<= 0 R) (<= R (- W sd)) (<= (+ C R) (* " + (P52 - 1) + " sd))))",
+        "(define-fun n () Int (* 2 (+ C R)))",
+        "(assert (<= (* (abs (- T n)) " + (P53 - 1) + ") (abs n)))",
+        "(assert (not (< (abs (- T (* 2 C))) W)))"));
+    check(out, "half first: for a dividend up to 2^53 the divide's rounding can use up the "
+        + "distance", "sat", List.of(
+        "(declare-const T Int) (declare-const C Int) (declare-const R Int) (declare-const W Int)",
+        "(declare-const sd Int) (assert (and (< 0 sd) (<= 0 C)))",
+        "(assert (and (<= (* 2 sd) W) (<= W (* " + (P52 - 1) + " sd))))",
+        "(assert (and (<= 0 R) (<= R (- W sd)) (<= (+ C R) (* " + P53 + " sd))))",
+        "(define-fun n () Int (+ (- (* 2 (+ C R)) W) sd))",
+        "(assert (<= (* (abs (- T n)) " + (P53 - 1) + ") (abs n)))",
+        "(assert (not (< (abs (- T (* 2 C))) W)))"));
+    out.append("""
+
+        ; The sum q + 1.5 * 2^52 lies in [2^52, 2^53), where a double is an integer. Its rounding is
+        ; M = 1.5 * 2^52 + k + j; ksd and jsd stand for the products k sd and j sd.
+        """);
+    check(out, "half first: a quotient Q / sd less than a half from k rounds to 1.5 * 2^52 + k",
+        "unsat", List.of(
+        "(declare-const Q Int) (declare-const sd Int) (declare-const k Int) (declare-const M Int)",
+        "(declare-const ksd Int) (declare-const j Int) (declare-const jsd Int)",
+        "(assert (and (< 0 sd) (<= 0 k) (< k " + P52 / 2 + ") (<= 0 ksd)))",
+        "(assert (<= ksd (* " + (P52 / 2 - 1) + " sd)))",
+        "(assert (< (abs (- (* 2 Q) (* 2 ksd))) sd))",
+        "; The sum is a / sd.",
+        "(define-fun a () Int (+ (* " + middle + " sd) Q))",
+        "(assert (= M (+ " + middle + " k j)))",
+        "(assert (and (=> (<= 1 j) (<= sd jsd)) (=> (<= j (- 1)) (<= jsd (- sd)))))",
+        "; jdouble.rne at sn = sd = 1 with M sd written as its product, as weak as at an even M.",
+        "(define-fun Msd () Int (+ (* " + middle + " sd) ksd jsd))",
+        "(assert (and (<= (- (* 4 Msd) (* 2 sd)) (* 4 a)) (<= (* 4 a) (+ (* 4 Msd) (* 2 sd)))))",
+        "(assert (not (and (= j 0) (<= (* " + P52 + " sd) a) (< a (* " + P53 + " sd)))))"));
+    check(out, "half first: the bits of 1.5 * 2^52 + k less those of 1.5 * 2^52 are k", "unsat",
+        List.of("(declare-const k Int) (assert (and (<= 0 k) (< k " + P52 / 2 + ")))",
+        "(assert (not (and (= (jdouble.bits " + middle + " 0) " + bits + ")",
+        "  (= (jlong.sub (jdouble.bits (+ " + middle + " k) 0) " + bits + ") k))))"));
+    check(out, "half first: the sign word gives |v|, and puts the sign of v / d on k, for either "
+        + "sign of d", "unsat", List.of(
+        "(declare-const v Int) (declare-const k Int) (declare-const negative Bool)",
+        "(assert (and (< (abs v) " + P52 + ") (<= 0 k) (<= k (abs v))))",
+        "(define-fun s () Int (jlong.shr v 63))",
+        "(define-fun xor.s ((x Int)) Int (ite (= s 0) x (jlong.not x)))",
+        "(define-fun r () Int (ite negative (jlong.sub s (xor.s k)) (jlong.sub (xor.s k) s)))",
+        "(assert (not (and (or (= s 0) (= s (- 1))) (= (jlong.sub (xor.s v) s) (abs v))",
+        "  (= r (ite (= (< v 0) negative) k (- k))))))"));
   }
 
   /**
@@ -695,6 +826,45 @@ final class VarkaProofFiles {
         "(assert (not (= (jlong.div (jlong.shr x " + k + ") " + m + ") (jlong.div x "
             + unit + "))))");
     check(out, "without the small bias they are not x / " + unit, "sat", wrong);
+  }
+
+  /**
+   * The cast of a day-time interval to an HOUR or a MINUTE end, {@code x - x % unit} by Java's
+   * remainder, as {@code VarkaTimeCompiler.truncatedTo} builds it: the whole days {@code q},
+   * whose quotient the section before states, then the whole units {@code p} of the rest. A DAY
+   * end is the first product alone. The identity is stated on the quotients, since a day is
+   * {@code k} units, and the wrapping operations apart from it: the two in one check are past
+   * cvc5, which the linters' job runs on this file.
+   */
+  private static void truncatedTo(StringBuilder out, String field, long unit) {
+    long day = DateTimeConstants.MICROS_PER_DAY;
+    long k = day / unit;
+    out.append("\n; CAST(dt AS INTERVAL ").append(field).append("): x - x % ").append(unit)
+        .append(" = q * ").append(day).append(" + p * ").append(unit).append(", q = x / ")
+        .append(day).append(", p = (x - q * ").append(day).append(") / ").append(unit)
+        .append(";\n; a day is ").append(k).append(" units, so it is q * ").append(k)
+        .append(" + p = x / ").append(unit).append(" where nothing wraps\n");
+    var steps = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+        "(define-fun q () Int (jlong.div x " + day + "))",
+        "(define-fun r () Int (- x (* q " + day + ")))",
+        "(define-fun p () Int (jlong.div r " + unit + "))");
+    var bounded = new ArrayList<>(steps);
+    bounded.add("(assert (not (and (jlong.in (* q " + day + ")) (< (abs r) " + day + "))))");
+    check(out, field + ": the days are a long and the rest is under a day, the bound the "
+        + "compiler states", "unsat", bounded);
+    var identity = new ArrayList<>(steps);
+    identity.add("(assert (not (= (+ (* q " + k + ") p) (jlong.div x " + unit + "))))");
+    check(out, field + ": the units of the days and of the rest are x / " + unit
+        + " for every long x", "unsat", identity);
+    var inRange = new ArrayList<>(steps);
+    inRange.add("(assert (not (and (jlong.in (* p " + unit + ")) (jlong.in (+ (* q " + day
+        + ") (* p " + unit + "))))))");
+    check(out, field + ": neither the product of the rest nor the sum wraps", "unsat", inRange);
+    var floored = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+        "(assert (not (= (- x (jlong.floorMod x " + unit + ")) (- x (jlong.rem x " + unit
+            + ")))))");
+    check(out, field + ": rounding down is not the cast, which rounds toward zero", "sat",
+        floored);
   }
 
   /**
@@ -2920,8 +3090,15 @@ final class VarkaProofFiles {
         ; so at - 1 - x is a long while greatest - least is one (STEP_NO_MASK_MAX_SPAN). A step to
         ; spare, at = Long.MAX_VALUE and delta = 0, adds 0 for every long.
         ;
-        ; The last four checks are the faults VarkaZonePlantedFaultSuite plants in a batch's
-        ; arguments: each is the faulty lowering it stands for, and differs from the step.
+        ; Five checks are of the faults VarkaZonePlantedFaultSuite plants in a batch's
+        ; arguments: a threshold a microsecond later is > for >=, a negated delta is the delta
+        ; subtracted, a step with either moved threshold differs from the step, and the sum with
+        ; a negated delta differs from the sum.
+        ;
+        ; The last checks are of the steps of a local time with no mask (VARKA-689). A threshold is
+        ; there an end of a window of a change, at most 36 hours long, which may start before the
+        ; batch or end after it, so a batch is held to VarkaBatchArgs.LOCAL_MAX_SPAN. The end of the
+        ; last gap reached and the choice of a kept offset are sums of differences under sign words.
         """);
     out.append(RENDERED);
     out.append("\n(define-fun signs ((at Int) (x Int)) Int\n"
@@ -2999,12 +3176,78 @@ final class VarkaProofFiles {
     check(out, "with the threshold one microsecond earlier the step differs one microsecond before "
         + "the change", "sat", List.of(longs, "(assert (= x (- at 1)))",
         "(assert (not (= (masked (- at 1) delta x) (masked at delta x))))"));
+    check(out, "the step of a negated delta is the step subtracted, for a delta within 36 hours",
+        "unsat", List.of(longs, "(assert (and (<= (- " + 2 * most + ") delta) (<= delta "
+            + 2 * most + ")))",
+            "(assert (not (= (masked at (- delta) x) (jlong.neg (masked at delta x)))))"));
     check(out, "with the delta's sign flipped the sum differs where the step fires", "sat",
         List.of(longs, "(assert (and (inside x) (<= (- " + 2 * most + ") delta) (<= delta "
             + 2 * most + ")))", "(assert (>= x at))",
             "(assert (not (= (jlong.add x (jlong.neg (masked at delta x)))\n"
             + "  (jlong.add x (masked at delta x)))))"));
+    check(out, "~x + at, what VarkaZoneLowering.emitSign emits (VARKA-689), is the "
+        + "wrapped at - 1 - x for every pair of longs", "unsat", List.of(longs,
+        "(assert (not (= (jlong.add (jlong.not x) at) (jlong.sub (jlong.sub at 1) x))))"));
+    check(out, "for least <= greatest the wrapped greatest - least, which VarkaBatchArgs.dataOf "
+        + "tests, is negative exactly where the span is over STEP_NO_MASK_MAX_SPAN", "unsat",
+        List.of("(declare-const least Int) (declare-const greatest Int)",
+            "(assert (and (jlong.in least) (jlong.in greatest) (<= least greatest)))",
+            "(assert (not (= (< (jlong.sub greatest least) 0) (> (- greatest least) " + span
+                + "))))"));
+    check(out, "a step to spare with a delta of 1 in place of 0 changes some long", "sat",
+        List.of("(declare-const x Int)", "(assert (jlong.in x))",
+            "(assert (not (= (unmasked " + VarkaBatchArgs.NEVER + " 1 x) 0)))"));
+    localSteps(out, longs, differs);
     return out.toString();
+  }
+
+  /** The checks of {@link #zoneStep} on the steps of a local time with no mask. */
+  private static void localSteps(StringBuilder out, String longs, String differs) {
+    long window = 2 * VarkaBatchArgs.MAX_OFFSET_MICROS;
+    long span = VarkaBatchArgs.LOCAL_MAX_SPAN;
+    String batch = "(declare-const least Int) (declare-const greatest Int)\n"
+        + "(assert (and (jlong.in least) (jlong.in greatest)))\n"
+        + "(assert (and (<= least x) (<= x greatest)))\n"
+        + "(assert (and (< (- least " + window + ") at) (<= at (+ greatest " + window + "))))";
+    check(out, "local times whose span is at most LOCAL_MAX_SPAN, and an end of a window that they "
+        + "touch: the step with no mask is the compare and select", "unsat",
+        List.of(longs, batch, "(assert (<= (- greatest least) " + span + "))", differs));
+    check(out, "a span one past LOCAL_MAX_SPAN: it still is", "unsat",
+        List.of(longs, batch, "(assert (= (- greatest least) " + (span + 1) + "))", differs));
+    check(out, "a span two past LOCAL_MAX_SPAN: it is not", "sat",
+        List.of(longs, batch, "(assert (= (- greatest least) " + (span + 2) + "))", differs));
+    String ends = "(declare-const e0 Int) (declare-const e1 Int)\n"
+        + "(declare-const s0 Int) (declare-const s1 Int)\n"
+        + "(assert (and (jlong.in e0) (jlong.in e1)))\n"
+        + "(assert (and (or (= s0 0) (= s0 (- 1))) (or (= s1 0) (= s1 (- 1)))))\n"
+        + "(define-fun end0 () Int\n"
+        + "  (jlong.add jlong.MIN (jlong.and.sign s0 (jlong.sub e0 jlong.MIN))))\n"
+        + "(define-fun end1 () Int (jlong.add end0 (jlong.and.sign s1 (jlong.sub e1 e0))))";
+    String last = "(assert (not (= end1 (ite (= s1 (- 1)) e1 (ite (= s0 (- 1)) e0 jlong.MIN)))))";
+    check(out, "the wrapped differences between two ends, each under the sign word of its step, "
+        + "add up to the last end reached, where no step is reached before the one before it",
+        "unsat", List.of(ends, "(assert (>= s1 s0))", last));
+    check(out, "and not where the second step is reached alone", "sat",
+        List.of(ends, "(assert (< s1 s0))", last));
+    check(out, "from any end the wrapped difference to the next one gives the next one, so that "
+        + "holds for any number of steps", "unsat",
+        List.of("(declare-const e0 Int) (declare-const e1 Int)",
+            "(assert (and (jlong.in e0) (jlong.in e1)))",
+            "(assert (not (= (jlong.add e0 (jlong.sub e1 e0)) e1)))"));
+    check(out, "a local time of -2 or less has the sign word -1 at the threshold of a step to "
+        + "spare, so the difference between ends has to be 0 there", "unsat",
+        List.of("(declare-const x Int)", "(assert (and (jlong.in x) (<= x (- 2))))",
+            "(assert (not (= (signs " + VarkaBatchArgs.NEVER + " x) (- 1))))"));
+    check(out, "the sign of a or -a is negative exactly where a, the exclusive or of the two "
+        + "offsets compared, is not 0", "unsat", List.of("(declare-const a Int)",
+            "(assert (jlong.in a))",
+            "(assert (not (= (or (< a 0) (< (jlong.neg a) 0)) (not (= a 0)))))"));
+    check(out, "one offset plus the wrapped difference to the other under a sign word is the other "
+        + "where the word is -1, and the one where it is 0", "unsat",
+        List.of("(declare-const past Int) (declare-const later Int) (declare-const s Int)",
+            "(assert (and (jlong.in past) (jlong.in later) (or (= s 0) (= s (- 1)))))",
+            "(assert (not (= (jlong.add later (jlong.and.sign s (jlong.sub past later)))\n"
+                + "  (ite (= s (- 1)) past later))))"));
   }
 
   /**
@@ -3204,6 +3447,11 @@ final class VarkaProofFiles {
         + "never the spare one", "unsat", List.of(window,
         "(assert (not (and (<= (bucket lo) (bucket (- hi 1)))\n"
             + "  (<= (bucket (- hi 1)) (+ (bucket lo) 1)) (< (bucket (- hi 1)) " + last + "))))"));
+    check(out, "a window that starts before the table and ends inside it meets the first bucket "
+        + "alone, and a local time of a later bucket is past it", "unsat", List.of(live,
+        "(declare-const lo Int)\n(declare-const hi Int)\n(assert (and (< lo " + origin + ") (< "
+            + origin + " hi) (<= (- hi lo) " + widest + ")))",
+        "(assert (not (and (= (bucket (- hi 1)) 0) (=> (> (bucket x) 0) (>= x hi)))))"));
     check(out, "a local time inside a window can be in the bucket before that of the window's end, "
         + "so both hold the change", "sat", List.of(live, window,
         "(assert (and (<= lo x) (< x hi) (< (bucket x) (bucket (- hi 1)))))"));
@@ -3386,8 +3634,11 @@ final class VarkaProofFiles {
         ; R2 is x: epoch nanoseconds. R3 is (s, f): epoch seconds and the nanoseconds of the
         ; second. R4 is (d, t): epoch days, an int, and the nanoseconds of the day. Each conversion
         ; below is written with Java's wrapping long operators and is the exact value under its
-        ; range condition; one step outside the condition it is not. The order of the first words
-        ; and then the second is the order of the values. No kernel converts yet (row 699).
+        ; range condition; one step outside the condition it is not. The quotient and the rest
+        ; of a second word are the exception: written with exact operators, they are Java's only
+        ; because f and t are never negative and are far inside a long. The order of the first
+        ; words and then the second is the order of the values. No kernel converts yet (row
+        ; 699).
         """);
     out.append(rendered("ALL"));
     out.append("(define-fun DAYNS () Int ").append(DateTimeConstants.NANOS_PER_DAY).append(")\n");
@@ -3418,8 +3669,8 @@ final class VarkaProofFiles {
     long perMicro = DateTimeConstants.NANOS_PER_MICROS;
     var back = new Words(R1_TO_R2.lo() * perMicro, R1_TO_R2.hi() * perMicro + perMicro - 1);
     String declined = "(assert (not " + R1_TO_R2.holds("m21") + "))";
-    check(out, "E21 then E12: x comes back for x from " + back.lo() + " to " + back.hi(), "unsat",
-        List.of("(assert " + back.holds("x") + ")", declined));
+    check(out, "E21 then E12: the first word is in E12's range for x from " + back.lo() + " to "
+        + back.hi(), "unsat", List.of("(assert " + back.holds("x") + ")", declined));
     check(out, "E21 then E12: at " + (back.hi() + 1) + " the first word is past E12's range",
         "sat", List.of("(assert (= x " + lit(back.hi() + 1) + "))", declined));
     check(out, "E21 then E12: at " + (back.lo() - 1) + " the first word is under E12's range",
@@ -3467,6 +3718,8 @@ final class VarkaProofFiles {
         + R3_TO_R4.holds("s") + " (jint.in d34)))");
     check(out, "E34: one second over the range the day is no int", "sat",
         List.of("(assert (= s " + lit(R3_TO_R4.hi() + 1) + "))", "(assert (not (jint.in d34)))"));
+    check(out, "E34: one second under the range the day is no int", "sat",
+        List.of("(assert (= s " + lit(R3_TO_R4.lo() - 1) + "))", "(assert (not (jint.in d34)))"));
     exactAlways(out, "E43", "R4 to R3", """
         (define-fun q43 () Int (div t 1000000000))
         (define-fun s43 () Int (jlong.add (jlong.mul d 86400) q43))
@@ -3913,6 +4166,55 @@ final class VarkaProofFiles {
   // -----------------------------------------------------------------------------------------
 
   /**
+   * {@code int_checked_multiply.smt2}: the overflow test of each form of a checked int multiply
+   * ({@code VarkaEmitOptions.CheckedIntMultiply}, VARKA-95 2.2) is exact, and its value is the
+   * product.
+   */
+  static String intCheckedMultiply() {
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; The checked int multiply (VARKA-95 2.2). Math.multiplyExact raises where the product of
+        ; two ints is no int. Both forms read the product at 64 bits, where the first check shows
+        ; it is exact; the rest are over any p in the products' range. Per lane,
+        ;
+        ;   HALVES      hi = L2I(p >>> 32), lo = x * y on the int lane, overflow: hi != lo >> 31
+        ;   LONG_TREE   the guard MIN <= p <= MAX on the long lane, then L2I(p)
+        """);
+    // ALL rather than QF_NIA: every claim but the first is linear in p.
+    out.append(rendered("ALL"));
+    out.append("""
+
+        (declare-const x Int)
+        (declare-const y Int)
+        (declare-const p Int)
+        (define-fun mul.lo () Int (jint.wrap p))
+        (define-fun mul.hi () Int (l2i (jlong.ushr p 32)))
+        """);
+    check(out, "the product of two ints is within 2^62, so a long holds it", "unsat",
+        List.of("(assert (and (jint.in x) (jint.in y)))",
+            "(assert (not (and (<= (- 4611686018427387904) (* x y))"
+                + " (<= (* x y) 4611686018427387904))))"));
+    out.append("""
+
+        (push 1)
+        (assert (and (<= (- 4611686018427387904) p) (<= p 4611686018427387904)))
+        """);
+    check(out, "HALVES: the high word differs from the low word's sign exactly where p is no int",
+        "unsat", List.of("(assert (= (= mul.hi (jint.shr mul.lo 31)) (not (jint.in p))))"));
+    check(out, "HALVES: with a logical shift of the low word a product that fits is refused",
+        "sat", List.of("(assert (jint.in p))",
+            "(assert (not (= mul.hi (jint.ushr mul.lo 31))))"));
+    check(out, "HALVES: the high word against zero refuses a product that fits", "sat",
+        List.of("(assert (jint.in p))", "(assert (not (= mul.hi 0)))"));
+    check(out, "both forms give p where it is an int", "unsat",
+        List.of("(assert (jint.in p))", "(assert (not (and (= mul.lo p) (= (l2i p) p))))"));
+    check(out, "with no guard the narrowed product is wrong", "sat",
+        List.of("(assert (not (= (l2i p) p)))"));
+    out.append("(pop 1)\n");
+    return out.toString();
+  }
+
+  /**
    * The literal factors {@code dt_arith.smt2} proves the day-time product's guard for: those the
    * coverage rows and the tests use, and an illustrative spread beside them - both signs, small
    * values well inside the lane, and the int's and the long's ends.
@@ -3921,31 +4223,42 @@ final class VarkaProofFiles {
       (long) Integer.MIN_VALUE, (long) Integer.MAX_VALUE, Long.MIN_VALUE, Long.MAX_VALUE);
 
   /**
+   * The literal factors of {@code ym * k} it proves the month count's guard for, the int lane's
+   * twin: the coverage row's and the tests', {@code BIGINT} ones past the int among them, one of
+   * them with the low bits of 3.
+   */
+  static final List<Long> YM_FACTORS = List.of(2L, -2L, 3L, -1L, (long) Integer.MIN_VALUE,
+      (long) Integer.MAX_VALUE, 1L << 31, (1L << 32) + 3, Long.MIN_VALUE);
+
+  /**
    * {@code dt_arith.smt2}: the range guard {@code VarkaIntervalCompiler.dayTimeMultiply} puts
    * ahead of the wrapping multiply in {@code dt * k} is exact - it admits a long {@code x}
    * exactly when {@code x * k} is a long, which is where {@code Math.multiplyExact} does not
-   * raise - and under it the wrapping product is the true one (VARKA-103 2.2, 3.1). The bounds
-   * are {@code VarkaIntervalCompiler}'s own, pinned to {@code Math.multiplyExact} at both ends
-   * and one past each while rendering.
+   * raise - and under it the wrapping product is the true one (VARKA-103 2.2, 3.1); and the same
+   * of {@code ym * k}'s guard at the int lane, where the wrapping product multiplies by the
+   * factor's low 32 bits. The bounds are {@code VarkaIntervalCompiler}'s own, pinned to
+   * {@code Math.multiplyExact} at both ends and one past each while rendering.
    */
   static String dtArith() {
     var out = new StringBuilder(LICENSE);
     out.append("""
-        ; The day-time interval product by an integral literal (VARKA-103 2.2). Spark computes
-        ; dt * k as Math.multiplyExact(micros, k) in every mode, and VarkaIntervalCompiler emits,
-        ; per lane,
+        ; The interval products by an integral literal (VARKA-103 2.2). Spark computes dt * k as
+        ; Math.multiplyExact(micros, k) and ym * k as Math.multiplyExact(months, k), or for a
+        ; bigint k toIntExact(multiplyExact(months, k)), in every mode, and VarkaIntervalCompiler
+        ; emits, per lane,
         ;
         ;   GuardedRange(x, lo, hi)        the batch declines where a lane leaves [lo, hi]
-        ;   x * k                          wrapping multiply
+        ;   x * k                          wrapping multiply, by (int) k at the int lane
         ;
         ; with [lo, hi] = [ceil(MIN / k), floor(MAX / k)] for k > 0, the two swapped for k < 0,
-        ; clamped to the lane (dayTimeProductBounds). For each factor in
-        ; VarkaProofFiles.DT_FACTORS the solver shows that the guard admits x exactly when the
-        ; true product is in the lane, and that under the guard the wrapping product is the true
-        ; one; and, beside them, that a bound moved one further out admits a product past the
-        ; lane, and that the symmetric bound +-(MAX / |k|) refuses one inside it - rendered only
-        ; for k = 2, -2, Integer.MIN_VALUE and Long.MIN_VALUE, the factors whose product that
-        ; reaches the lane's least value exactly lies outside the symmetric bound. Last, the
+        ; clamped to the lane (dayTimeProductBounds, yearMonthProductBounds). For each factor in
+        ; VarkaProofFiles.DT_FACTORS at the long lane and YM_FACTORS at the int lane the solver
+        ; shows that the guard admits x exactly when the true product is in the lane, and that
+        ; under the guard the wrapping product is the true one; and, beside them, that a bound
+        ; moved one further out admits a product past the lane, and that the symmetric bound
+        ; +-(MAX / |k|) refuses one inside it - rendered only for k = 2, -2, Integer.MIN_VALUE,
+        ; 2^31 at the int lane and Long.MIN_VALUE at the long lane, the factors whose product
+        ; that reaches the lane's least value exactly lies outside the symmetric bound. Last, the
         ; quotients by a divisor of a day and the decimal literal forms (VARKA-103 2.4), below.
         """);
     // ALL rather than QF_NIA: every claim is linear, multiplies and divides by constants, and
@@ -3962,8 +4275,197 @@ final class VarkaProofFiles {
       pinProduct(k, b[0], b[1]);
       productGuard(out, "jlong", Long.MIN_VALUE, Long.MAX_VALUE, k, lit(k), b);
     }
+    out.append("(pop 1)\n\n; ym * k at the int lane\n(push 1)\n(assert (jint.in x))\n");
+    for (long k : YM_FACTORS) {
+      long[] b = VarkaIntervalCompiler.yearMonthProductBounds(k);
+      pinYearMonthProduct(k, b[0], b[1]);
+      productGuard(out, "jint", Integer.MIN_VALUE, Integer.MAX_VALUE, k, lit((int) k), b);
+    }
     out.append("(pop 1)\n");
     dtDivide(out);
+    makeDt(out);
+    return out.toString();
+  }
+
+  /**
+   * {@code make_dt_interval}'s products (VARKA-103 2.6): the days' under the guard its lowering
+   * puts on them, and the hours' and the minutes', which fit a long for every int, so that each
+   * wrapping product is the one {@code Math.multiplyExact} returns. Then the sum: the guard and
+   * the three checked adds decline exactly where Spark's exact methods raise, in its order, and
+   * the value is Spark's elsewhere; with the days added last a row is answered that Spark raises
+   * on ({@code IntervalFault.DAYS_ADDED_LAST}).
+   */
+  private static void makeDt(StringBuilder out) {
+    long day = DateTimeConstants.MICROS_PER_DAY;
+    long most = Long.MAX_VALUE / day;
+    pinProduct(day, -most, most);
+    out.append("""
+
+        ; make_dt_interval (VARKA-103 2.6): the days in microseconds under their guard, and the
+        ; hours and the minutes in microseconds, which no int takes past the long.
+        (push 1)
+        (assert (jint.in x))
+        """);
+    productGuard(out, "jlong", Long.MIN_VALUE, Long.MAX_VALUE, day, lit(day),
+        new long[] {-most, most});
+    for (long unit : List.of(DateTimeConstants.MICROS_PER_HOUR,
+        DateTimeConstants.MICROS_PER_MINUTE)) {
+      check(out, "jlong k = " + unit + ": for every int the wrapping product is the true one",
+          "unsat",
+          List.of("(assert (not (= (jlong.mul x " + lit(unit) + ") (* x " + lit(unit) + "))))"));
+    }
+    out.append("""
+
+        ; The sum over days x, hours, mins and the unscaled seconds secs. make.exact is an add that
+        ; does not overflow; make.sN are the kernel's wrapping partial sums, make.tN the true ones.
+        (declare-const hours Int)
+        (declare-const mins Int)
+        (declare-const secs Int)
+        (assert (and (jint.in hours) (jint.in mins)))
+        (assert (and (<= (- 999999999999999999) secs) (<= secs 999999999999999999)))
+        (define-fun make.exact ((a Int) (b Int)) Bool (= (jlong.add a b) (+ a b)))
+        (define-fun make.d () Int (jlong.mul x 86400000000))
+        (define-fun make.h () Int (jlong.mul hours 3600000000))
+        (define-fun make.m () Int (jlong.mul mins 60000000))
+        (define-fun make.guard () Bool (and (<= (- 106751991) x) (<= x 106751991)))
+        (define-fun make.s1 () Int (jlong.add secs make.d))
+        (define-fun make.s2 () Int (jlong.add make.s1 make.h))
+        (define-fun make.answers () Bool (and make.guard (make.exact secs make.d)
+          (make.exact make.s1 make.h) (make.exact make.s2 make.m)))
+        (define-fun make.t1 () Int (+ secs (* x 86400000000)))
+        (define-fun make.t2 () Int (+ make.t1 (* hours 3600000000)))
+        (define-fun make.t3 () Int (+ make.t2 (* mins 60000000)))
+        (define-fun make.spark () Bool (and (jlong.in (* x 86400000000)) (jlong.in make.t1)
+          (jlong.in make.t2) (jlong.in make.t3)))
+        """);
+    check(out, "make_dt_interval answers exactly where Spark does not raise", "unsat",
+        List.of("(assert (not (= make.answers make.spark)))"));
+    check(out, "make_dt_interval is Spark's sum where it answers", "unsat",
+        List.of("(assert make.answers)",
+            "(assert (not (= (jlong.add make.s2 make.m) make.t3)))"));
+    check(out, "make_dt_interval with the days added last answers where Spark raises", "sat",
+        List.of("(assert (and make.guard (make.exact secs make.h)))",
+            "(assert (make.exact (+ secs make.h) make.m))",
+            "(assert (make.exact (+ secs make.h make.m) make.d))",
+            "(assert (not make.spark))"));
+    out.append("(pop 1)\n");
+  }
+
+  /**
+   * The {@code {n, d}} of {@code dt_quotient.smt2}, {@code n / d} in lowest terms with {@code d}
+   * no divisor of a day: the coverage row's and the tests', and the least numerator and
+   * denominators near the ends of what fuses.
+   */
+  static final List<long[]> DT_GUARDED = List.of(new long[] {1, 7}, new long[] {1, 14},
+      new long[] {1, 365}, new long[] {10, 13}, new long[] {4, 1461},
+      new long[] {1, 1_000_000_007L}, new long[] {52_124, 7}, new long[] {1, 1L << 50 | 1});
+
+  /**
+   * {@code dt_quotient.smt2}: {@code dt} over a literal that does not divide a day
+   * ({@code VarkaIntervalCompiler.halfUpGuarded}) and over a column ({@code halfUpQuotient}), both
+   * Guava's {@code HALF_UP} (VARKA-103 2.4, 2.5).
+   */
+  static String dtQuotient() {
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; The day-time interval's quotients that round half away from zero (VARKA-103 2.4, 2.5).
+        ;
+        ; By n / d in lowest terms, d no divisor of a day: under the guard |x| <= most,
+        ;
+        ;   m = n * x + h where x >= 0, n * x - h elsewhere     h = d >> 1
+        ;   q = m / d truncated                                 ConstDivide, exact for |m| < 2^52
+        ;
+        ; By a column y, q = x / y and r = x - q * y as Java computes them, and q moves one from
+        ; zero where |r| - (|y| - |r|) >= 0 in wrapping arithmetic. JLS 15.17.3 gives |r| < |y|.
+        ;
+        ; By a decimal column u / 10^s, the form of a column y = u over 10^s * x, under the guard
+        ; that keeps 10^s * x a long. Spark cuts the quotient at 39 digits before it rounds.
+        """);
+    // ALL rather than QF_NIA, as in dt_arith.smt2: every claim is linear.
+    out.append(rendered("ALL"));
+    out.append("""
+
+        (declare-const x Int)
+        (declare-const y Int)
+        (declare-const r Int)
+        (define-fun abs2 ((v Int)) Int (ite (>= v 0) v (- v)))
+        """);
+    for (long[] f : DT_GUARDED) {
+      long n = f[0];
+      long d = f[1];
+      long most = VarkaIntervalCompiler.halfUpLimit(BigInteger.valueOf(n), BigInteger.valueOf(d));
+      String by = n + "/" + d;
+      out.append("\n(push 1)\n(assert (and (<= " + lit(-most) + " x) (<= x " + most + ")))\n");
+      out.append("(define-fun m () Int (ite (>= x 0) (+ (* " + n + " x) " + (d >> 1) + ") (- (* "
+          + n + " x) " + (d >> 1) + ")))\n");
+      // HALF_UP of a magnitude: the floor of itself plus a half.
+      out.append("(define-fun up () Int (div (+ (* 2 (abs2 (* " + n + " x))) " + d + ") "
+          + (2 * d) + "))\n");
+      check(out, "x * " + by + ": the moved product is inside the division's bound", "unsat",
+          List.of("(assert (not (< (abs2 m) 4503599627370496)))"));
+      check(out, "x * " + by + ": the truncated quotient is HALF_UP", "unsat",
+          List.of("(assert (not (= (trunc.div m " + d + ") (ite (>= x 0) up (- up)))))"));
+      check(out, "x * " + by + ": half added to a negative x too is wrong", "sat",
+          List.of("(assert (not (= (trunc.div (+ (* " + n + " x) " + (d >> 1) + ") " + d
+              + ") (ite (>= x 0) up (- up)))))"));
+      out.append("(pop 1)\n");
+    }
+    out.append("""
+
+        (push 1)
+        (assert (and (jlong.in y) (not (= y 0)) (jlong.in r) (< (abs2 r) (abs2 y))))
+        (define-fun jabs ((v Int)) Int (ite (>= v 0) v (jlong.neg v)))
+        (define-fun past () Int (jlong.sub (jabs r) (jlong.sub (jabs y) (jabs r))))
+        """);
+    check(out, "x / y: the wrapping test is |r| >= |y| / 2, for the least y too", "unsat",
+        List.of("(assert (not (= (>= past 0) (>= (* 2 (abs2 r)) (abs2 y)))))"));
+    check(out, "x / y: an exact quotient does not move", "unsat",
+        List.of("(assert (and (= r 0) (>= past 0)))"));
+    check(out, "x / y: the doubled remainder against |y| wraps", "sat",
+        List.of("(assert (not (= (>= (jlong.mul 2 (jabs r)) (jabs y)) "
+            + "(>= (* 2 (abs2 r)) (abs2 y)))))"));
+    // The planted fault IntervalFault.HALF_BY_WRAPPING_SUM.
+    String half = "(>= (jlong.sub (jabs r) (jlong.shr (jlong.add (jabs y) 1) 1)) 0)";
+    check(out, "x / y: the remainder against (|y| + 1) >> 1 is wrong at the greatest y", "sat",
+        List.of("(assert (= y 9223372036854775807))",
+            "(assert (not (= " + half + " (>= (* 2 (abs2 r)) (abs2 y)))))"));
+    check(out, "x / y: and right at every y whose magnitude is less", "unsat",
+        List.of("(assert (< (abs2 y) 9223372036854775807))",
+            "(assert (not (= " + half + " (>= (* 2 (abs2 r)) (abs2 y)))))"));
+    out.append("(pop 1)\n");
+    for (int scale = 0; scale <= VarkaIntervalCompiler.MOST_DIVISOR_SCALE; scale++) {
+      long most = VarkaIntervalCompiler.decimalDivisorLimit(scale);
+      BigInteger power = BigInteger.TEN.pow(scale);
+      String by = "x / a decimal of scale " + scale;
+      check(out, by + ": the dividend is a long inside the bound", "unsat",
+          List.of("(assert (and (<= " + lit(-most) + " x) (<= x " + most + ")))",
+              "(assert (not (jlong.in (* " + power + " x))))"));
+      check(out, by + ": one past the bound it is none", "sat",
+          List.of("(assert (= x " + BigInteger.valueOf(most).add(BigInteger.ONE) + "))",
+              "(assert (not (jlong.in (* " + power + " x))))"));
+    }
+    String halfUnit = BigInteger.TEN.pow(39).shiftRight(1).toString();
+    String one = BigInteger.TEN.pow(39).toString();
+    out.append("""
+
+        ; w is a quotient's magnitude times 10^39 and t its whole part, where Spark cuts it; n is
+        ; the long that t's digits round to.
+        (push 1)
+        (declare-const w Real)
+        (declare-const t Int)
+        (declare-const n Int)
+        (assert (and (<= 0.0 w) (<= (to_real t) w) (< w (to_real (+ t 1)))))
+        """);
+    String rounded = "(<= (* %s n) (+ t %s)) (< (+ t %s) (* %s (+ n 1)))".formatted(
+        one, halfUnit, halfUnit, one);
+    String exact = "(<= (to_real (* %s n)) (+ w %s.0)) (< (+ w %s.0) (to_real (* %s (+ n 1))))"
+        .formatted(one, halfUnit, halfUnit, one);
+    check(out, "cut at 39 digits, then rounded HALF_UP, is HALF_UP of the quotient", "unsat",
+        List.of("(assert (and " + rounded + "))", "(assert (not (and " + exact + ")))"));
+    check(out, "rounded up at 39 digits first, it is not", "sat",
+        List.of("(assert (and " + rounded.replace("(+ t ", "(+ t 1 ") + "))",
+            "(assert (not (and " + exact + ")))"));
+    out.append("(pop 1)\n");
     return out.toString();
   }
 
@@ -4077,6 +4579,96 @@ final class VarkaProofFiles {
   }
 
   /**
+   * The casts {@code decimal_interval.smt2} proves, {@code {unit, p, s}}: the unit in months where
+   * it is 1 or 12 and in microseconds elsewhere, from {@code DECIMAL(p, s)}. Each unit has its
+   * product, its one division and its day split at the greatest scale; each split is of a type with
+   * halves, which its refuted bias needs.
+   */
+  static final List<long[]> DECIMAL_UNITS = List.of(new long[] {86_400_000_000L, 9, 2},
+      new long[] {86_400_000_000L, 18, 2}, new long[] {86_400_000_000L, 10, 10},
+      new long[] {86_400_000_000L, 18, 14}, new long[] {86_400_000_000L, 18, 16},
+      new long[] {3_600_000_000L, 18, 8}, new long[] {3_600_000_000L, 12, 11},
+      new long[] {3_600_000_000L, 18, 16}, new long[] {60_000_000L, 18, 2},
+      new long[] {60_000_000L, 14, 9}, new long[] {60_000_000L, 18, 15},
+      new long[] {1_000_000L, 18, 2}, new long[] {1_000_000L, 18, 6},
+      new long[] {1_000_000L, 15, 9}, new long[] {1_000_000L, 18, 14}, new long[] {12, 18, 0},
+      new long[] {12, 9, 4}, new long[] {12, 18, 5}, new long[] {12, 18, 8},
+      new long[] {1, 18, 0}, new long[] {1, 9, 4}, new long[] {1, 18, 5}, new long[] {1, 18, 8});
+
+  /**
+   * {@code decimal_interval.smt2}: the casts of a decimal to an interval,
+   * {@code VarkaDecimalCastCompiler.toInterval} (VARKA-103 2.7).
+   */
+  static String decimalInterval() {
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; The casts of a DECIMAL(p, s) to an interval (VARKA-103 2.7). Spark's answer is HALF_UP of
+        ; v * unit / 10^s, v the unscaled value, and it raises past the int for months and past
+        ; the long for microseconds. With a / b the unit over 10^s less the zeros they share, the
+        ; kernel guards v to the values Spark does not raise on, and then computes
+        ;
+        ;   b = 1:                             v * a
+        ;   |v| * a + b / 2 < 2^52:            ConstDivide(v * a +- b / 2, b)
+        ;   b <= 10^8, a divisor of a day D:   the day split, wrapping, with the product inside it:
+        ;     qF = floorDiv(v, D), rF = v - qF * D
+        ;     y  = rF * a + (v >> 63) + b / 2           in [0, 2^52)
+        ;     q  = qF * (D / b * a) + y / b
+        """);
+    out.append(rendered("ALL"));
+    out.append("""
+
+        (declare-const v Int)
+        (define-fun half.up ((n Int) (d Int)) Int
+          (let ((m (div (+ (* 2 (abs n)) d) (* 2 d)))) (ite (>= n 0) m (- m))))
+        """);
+    long day = DateTimeConstants.MICROS_PER_DAY;
+    for (long[] c : DECIMAL_UNITS) {
+      boolean months = c[0] <= 12;
+      var ratio = VarkaIntervalCompiler.UnitRatio.of(c[0], months, (int) c[1], (int) c[2]);
+      long a = ratio.a();
+      long b = ratio.b();
+      long h = b >> 1;
+      String what = "DECIMAL(" + c[1] + ", " + c[2] + ") by " + c[0] + ": ";
+      String spec = "(half.up (* v " + c[0] + ") " + Decimal.POW_10()[(int) c[2]] + ")";
+      String guard = "(and (<= " + lit(ratio.least()) + " v) (<= v " + ratio.greatest() + "))";
+      out.append("\n(push 1)\n(assert (<= (abs v) " + (Decimal.POW_10()[(int) c[1]] - 1)
+          + "))\n");
+      check(out, what + "the guard admits v exactly where the interval is in the target", "unsat",
+          List.of("(assert (not (= " + guard + " (and (<= " + lit(months ? Integer.MIN_VALUE
+              : Long.MIN_VALUE) + " " + spec + ") (<= " + spec + " "
+              + (months ? Integer.MAX_VALUE : Long.MAX_VALUE) + ")))))"));
+      out.append("(assert " + guard + ")\n");
+      if (b == 1) {
+        check(out, what + "the product is Spark's", "unsat",
+            List.of("(assert (not (= (* v " + a + ") " + spec + ")))"));
+      } else if (ratio.oneDivision()) {
+        String moved = "(ite (< v 0) (- (* v " + a + ") " + h + ") (+ (* v " + a + ") " + h + "))";
+        check(out, what + "the moved product is inside the division's bound", "unsat",
+            List.of("(assert (not (< (abs " + moved + ") 4503599627370496)))"));
+        check(out, what + "one division is HALF_UP", "unsat",
+            List.of("(assert (not (= (trunc.div " + moved + " " + b + ") " + spec + ")))"));
+        check(out, what + "without the half it is not", "sat",
+            List.of("(assert (not (= (trunc.div (* v " + a + ") " + b + ") " + spec + ")))"));
+      } else {
+        out.append("(define-fun qF () Int (jlong.floorDiv v " + day + "))\n");
+        out.append("(define-fun y ((bias Int)) Int (jlong.add (jlong.mul (jlong.sub v "
+            + "(jlong.mul qF " + day + ")) " + a + ") bias))\n");
+        out.append("(define-fun q ((bias Int)) Int (jlong.add (jlong.mul qF " + day / b * a
+            + ") (jlong.div (y bias) " + b + ")))\n");
+        String bias = "(jlong.add (jlong.shr v 63) " + h + ")";
+        check(out, what + "the day split's dividend is in [0, 2^52)", "unsat", List.of(
+            "(assert (not (and (<= 0 (y " + bias + ")) (< (y " + bias + ") 4503599627370496))))"));
+        check(out, what + "the day split is HALF_UP", "unsat",
+            List.of("(assert (not (= (q " + bias + ") " + spec + ")))"));
+        check(out, what + "with half of b for a negative v too it is not", "sat",
+            List.of("(assert (not (= (q " + h + ") " + spec + ")))"));
+      }
+      out.append("(pop 1)\n");
+    }
+    return out.toString();
+  }
+
+  /**
    * The definitions of {@code halfUpDivLong}'s steps over the long term {@code y}, divisor
    * magnitude {@code m} and bias {@code h} (less one for a negative {@code y} and an even
    * {@code m}), negated unless {@code positive}.
@@ -4142,7 +4734,11 @@ final class VarkaProofFiles {
           "sat", List.of("(assert (and (<= " + lit(lo) + " x) (<= x " + lit(hi + 1) + ")))",
               "(assert (not " + in + "))"));
     }
-    if (k == 2 || k == -2 || k == Integer.MIN_VALUE || k == Long.MIN_VALUE) {
+    // Long.MIN_VALUE only at the long lane: at the int lane its product stays in the lane only
+    // at x = 0, which the symmetric bound +-0 admits.
+    if (k == 2 || k == -2 || k == Integer.MIN_VALUE
+        || (k == 1L << 31 && least == Integer.MIN_VALUE)
+        || (k == Long.MIN_VALUE && least == Long.MIN_VALUE)) {
       long m = greatest / Math.abs(k);
       check(out, lane + " k = " + k + ": the symmetric bound +-" + m + " refuses a product "
           + "inside the lane", "sat",
@@ -4160,6 +4756,27 @@ final class VarkaProofFiles {
     }
     if (hi < Long.MAX_VALUE) {
       requireRaises(hi + 1, k, lo, hi);
+    }
+  }
+
+  /** {@link #pinProduct} for the month count: Spark's int product, or its long one narrowed. */
+  private static void pinYearMonthProduct(long k, long lo, long hi) {
+    for (long x : new long[] {lo - 1, lo, hi, hi + 1}) {
+      boolean inside = lo <= x && x <= hi;
+      if (x < Integer.MIN_VALUE || x > Integer.MAX_VALUE) {
+        continue;
+      }
+      boolean raises;
+      try {
+        Math.toIntExact(Math.multiplyExact(x, k));
+        raises = false;
+      } catch (ArithmeticException e) {
+        raises = true;
+      }
+      if (raises == inside) {
+        throw new IllegalStateException("ym * " + k + " at " + x + (raises ? " raises inside"
+            : " does not raise outside") + " the guard [" + lo + ", " + hi + "]");
+      }
     }
   }
 

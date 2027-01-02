@@ -52,6 +52,7 @@ public final class VarkaNodePropsSuite {
   private static final List<Function<Random, List<VarkaVectorIR>>> GRAMMARS = List.of(
       r -> VarkaIrGrammar.drawShape(r).roots(),
       r -> VarkaIrGrammar.drawNullingShape(r).roots(),
+      r -> VarkaIrGrammar.drawCheckedProductShape(r).roots(),
       r -> VarkaIrGrammar.drawNarrowShape(r).roots(),
       r -> VarkaIrGrammar.drawWideShape(r).roots(),
       r -> List.of(VarkaIrGrammar.drawCastShape(r)),

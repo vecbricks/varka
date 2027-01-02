@@ -1,0 +1,162 @@
+================================================================================================
+filter, column against column
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+filter, column against column over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------
+int32 lane, baseline (Janino)                                            82            104          16         24.3          41.2       1.0X
+int32 lane, varka (SIMD)                                                 26             34           5         76.2          13.1       3.1X
+int64 lane, baseline (Janino)                                            71             75           3         28.3          35.4       1.2X
+int64 lane, varka (SIMD)                                                 27             33           5         72.7          13.7       3.0X
+
+
+================================================================================================
+filter, column against literal
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+filter, column against literal over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------
+int32 lane, baseline (Janino)                                             37             41           4         53.7          18.6       1.0X
+int32 lane, varka (SIMD)                                                  13             16           4        151.6           6.6       2.8X
+int64 lane, baseline (Janino)                                             33             35           4         61.5          16.3       1.1X
+int64 lane, varka (SIMD)                                                  14             17           3        139.2           7.2       2.6X
+
+
+================================================================================================
+filter, two conjuncts and a null check
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+filter, two conjuncts and a null check over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+int32 lane, baseline (Janino)                                                     61             64           2         32.5          30.7       1.0X
+int32 lane, varka (SIMD)                                                          15             18           3        129.6           7.7       4.0X
+int64 lane, baseline (Janino)                                                     63             65           2         31.7          31.6       1.0X
+int64 lane, varka (SIMD)                                                          20             23           4         98.5          10.2       3.0X
+
+
+================================================================================================
+projection, greatest
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+projection, greatest over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------
+int32 lane, baseline (Janino)                                   80             82           3         25.1          39.8       1.0X
+int32 lane, varka (SIMD)                                        10             13           3        192.3           5.2       7.6X
+int64 lane, baseline (Janino)                                   88             91           2         22.7          44.0       0.9X
+int64 lane, varka (SIMD)                                        11             13           3        185.9           5.4       7.4X
+
+
+================================================================================================
+projection, CASE WHEN over a comparison
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+projection, CASE WHEN over a comparison over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------
+int32 lane, baseline (Janino)                                                      84             87           3         23.7          42.2       1.0X
+int32 lane, varka (SIMD)                                                           10             11           3        210.1           4.8       8.9X
+int64 lane, baseline (Janino)                                                      85             88           1         23.5          42.6       1.0X
+int64 lane, varka (SIMD)                                                           11             15           5        184.1           5.4       7.8X
+
+
+================================================================================================
+filter, TIME comparison
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+filter, TIME comparison over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                  69             71           1         29.0          34.4       1.0X
+varka (SIMD)                                                       27             29           4         75.4          13.3       2.6X
+
+
+================================================================================================
+projection, greatest over TIME
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+projection, greatest over TIME over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                         80             82           2         24.9          40.2       1.0X
+varka (SIMD)                                                              10             12           3        196.9           5.1       7.9X
+
+
+================================================================================================
+filter, day-time interval comparison
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+filter, day-time interval comparison over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                               70             73           2         28.5          35.1       1.0X
+varka (SIMD)                                                                    26             29           4         77.0          13.0       2.7X
+
+
+================================================================================================
+projection, least over day-time intervals
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+projection, least over day-time intervals over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                    72             74           1         27.7          36.2       1.0X
+varka (SIMD)                                                                         10             11           3        199.1           5.0       7.2X
+
+
+================================================================================================
+filter, column against column, 20000000 rows
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+filter, column against column, 20000000 rows over 20000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+int32 lane, baseline (Janino)                                                           647            657          10         30.9          32.4       1.0X
+int32 lane, varka (SIMD)                                                                 77             81           3        260.0           3.8       8.4X
+int64 lane, baseline (Janino)                                                           693            696           3         28.8          34.7       0.9X
+int64 lane, varka (SIMD)                                                                135            138           3        148.4           6.7       4.8X
+
+
+================================================================================================
+filter, column against literal, 20000000 rows
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+filter, column against literal, 20000000 rows over 20000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+int32 lane, baseline (Janino)                                                            263            266           3         76.1          13.1       1.0X
+int32 lane, varka (SIMD)                                                                  34             37           4        591.9           1.7       7.8X
+int64 lane, baseline (Janino)                                                            281            286          12         71.2          14.0       0.9X
+int64 lane, varka (SIMD)                                                                  59             61           2        337.8           3.0       4.4X
+
+
+================================================================================================
+filter: where the lane's cost is, 20000000 rows
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1021-aws
+Intel(R) Xeon(R) 6975P-C
+compare and output crossed over 20000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------
+compare int32, output int32, varka (SIMD)                              35             38           4        575.6           1.7       1.0X
+compare int64, output int64, varka (SIMD)                              59             61           3        339.4           2.9       0.6X
+compare int64, output int32, varka (SIMD)                              84             86           1        237.0           4.2       0.4X
+compare int32, output int64, varka (SIMD)                              88             89           1        228.4           4.4       0.4X
+compare int64, output none (count), varka (SIMD)                       22             25           3        897.8           1.1       1.6X
+compare int32, output none (count), varka (SIMD)                       17             22           7       1212.1           0.8       2.1X
+
+
