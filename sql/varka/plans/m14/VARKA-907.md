@@ -12,8 +12,8 @@ this plan; section 2 has what was checked in Python.*
 ## 1. Where this came from
 
 Row U of `PLAN.md`: 3.7 there, and G4. It joins the class of patterns of row 904 with the writer of
-row 905. Question 1 of `PLAN.md` is open with the owner; this plan assumes its answer (a), that
-`MMM`, `E`, `dayname` and `monthname` are kernels.
+row 905. The owner decided on 2 January 2027 that `MMM` and `E` are written by a kernel (`PLAN.md`
+8.3), and `dayname` and `monthname` use the same tables.
 
 **Done when** `date_format`, `from_unixtime`, and `to_char` and `to_varchar` of a date or a time,
 with a literal pattern of fixed fields, run in one kernel, and `dayname` and `monthname` with them,
@@ -147,8 +147,8 @@ bytes. By item 8 of section 2 the query works without it: the text is written, a
 again. What the short way would save is one store and one load a row. What it needs is a new kind of
 key in rows 818 and 820, a column that is words already, and neither has a place for it. So 907c
 times both halves in one query, and section 9 says what share they are. If it is a tenth or more, a
-row is filed for it after milestone 10's keys are built. It is a question to the owner, and this
-plan assumes this answer.
+row is filed for it after milestone 10's keys are built. The owner decided this order on 2 January
+2027: measure first, and build only if the numbers support it.
 
 ### 3.7 Registered op counts
 
@@ -274,7 +274,6 @@ after 904a, 905b, 906a (its `ClockText.java`) and L1; 907b after 907a; 907c last
 
 **Check again before you start:**
 
-- the owner's answer to question 1 of `PLAN.md`: with (b) there is no 907b, and L1 has no names;
 - `VARKA-905.md` and `VARKA-906.md`, section 9: the way to store, and whether this row is to be
   built;
 - `VARKA-904.md` section 9: what `TextPattern` looks like, and the exact rule for `S` beside digits;

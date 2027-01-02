@@ -186,14 +186,14 @@ the normal run with a fixed seed:
    a text that Spark never reads (`REACH_ARMS`, in `VarkaTextCompiler`). The answer is right, and
    only the test of needless declines sees it.
 
-### 3.7 Dictionaries, asked again
+### 3.7 Dictionaries: a row of its own, later
 
-`PLAN.md` 3.4 left this to the plan of this row. Row 858 brings vectors of codes with a dictionary.
-A cast over one could parse each distinct text once. *Not built here*: the vector class is row 858's
-and is not there yet, and what fills a typed column from codes would be a new path through
-`TextColumn`, with its own rule for odd and marked rows: a bad text in the dictionary that no row
-uses must not raise. That is a row's work, of about 600 lines. It is a question to the owner, and
-this plan assumes that the row is filed when 858 has merged, outside this milestone.
+The owner decided on 2 January 2027 that this gets a row of its own after row 858, outside this
+milestone (`PLAN.md` 8.3). Row 858 brings vectors of codes with a dictionary. A cast over one could
+parse each distinct text once. *Not built here*: the vector class is row 858's and is not there yet,
+and what fills a typed column from codes would be a new path through `TextColumn`, with its own rule
+for odd and marked rows: a bad text in the dictionary that no row uses must not raise. That is a
+row's work, of about 600 lines. The row is filed when 858 has merged.
 
 ### 3.8 In the library
 

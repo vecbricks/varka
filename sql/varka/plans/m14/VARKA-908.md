@@ -12,9 +12,9 @@ this plan; section 2 has what was checked in Python.*
 
 ## 1. Where this came from
 
-Row V of `PLAN.md`; its 3.4 has the idea that a format is read from the right, and its 8.3 question
-2. **The owner has not answered that question.** This plan assumes (a): every format but `PR`, as
-   the last parser and the first to be cut. With (b) this row is closed with one line in section 9.
+Row V of `PLAN.md`; its 3.4 has the idea that a format is read from the right. **The owner decided
+on 2 January 2027** (`PLAN.md` 8.3) that it is built last, and is the first to be cut if time runs
+short. It takes every format but `PR`. If it is cut, the row is closed with one line in section 9.
 
 **Done when** `to_number` and `try_to_number` run in a kernel with Spark's answers and errors for a
 literal format without `PR` that has at most 18 digits, at least one of them before the point, at
@@ -265,12 +265,12 @@ bar of 908a for G3.
 
 ## 8. Sequencing
 
-Only if the owner's answer is (a) and time is left. 908a needs 896's surface alone. L after 901's L2
-and 902's L; 908b after 902a, 904a (its passes) and L.
+Last of the milestone's kernels, and only if time is left. 908a needs 896's surface alone. L after
+901's L2 and 902's L; 908b after 902a, 904a (its passes) and L.
 
 **Check again before you start:**
 
-- the owner's answer to question 2 of `PLAN.md`;
+- whether time is left: this row is the first to be cut;
 - `VARKA-904.md` section 9: whether the passes over 64 rows were kept;
 - `VARKA-902.md` section 9: the target `DECIMAL` and its fields in `VarkaTextCast`;
 - `ToNumberParser.parse`, by reading it again beside the list of item 5.
