@@ -1,0 +1,203 @@
+VARKA-911 admission checks, 1 January 2027, laptop (Python 3.14.4, no JVM).
+Method: the script below, run as written with the seeds 1 to 4 and 120000 draws each; its output
+follows it. Spark's rule is transcribed from DateTimeUtils.timeFromSeconds (SPARK-61087); nothing
+here ran Spark. Python's repr stands for Java's Double.toString: both give the shortest decimal
+that reads back as the double, and the nearest of those, except that Java writes at least two
+digits, so Double.MIN_VALUE is 4.9E-324 there and 5e-324 here. VARKA-911.md 2 says why no answer
+depends on that.
+
+---- script ----
+#!/usr/bin/env python3
+"""VARKA-911: the kernel of time_from_seconds over a DOUBLE against Spark's definition."""
+import math, random, struct, sys
+from decimal import Decimal, ROUND_HALF_UP
+from fractions import Fraction
+
+DAY = 86_400_000_000
+LO, HI = -5.0e-7, 86399.9999995
+C = 1.5 * 2.0 ** 52
+
+
+def spark(x):
+    """Nanoseconds, or None where Spark raises."""
+    if math.isnan(x) or math.isinf(x):
+        return None
+    m = int(Decimal(repr(x)).quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
+            .scaleb(6)) if abs(x) < 1e12 else None
+    return m * 1000 if m is not None and 0 <= m < DAY else None
+
+
+def kernel(x, lo=LO, hi=HI, strict=False, bias=0.5, guard_closed=False):
+    if not (lo <= x <= hi if guard_closed else lo < x < hi):  # NaN fails both
+        return None
+    m = ((x * 1e6 - bias) + C) - C
+    t = (m + 0.5) / 1e6
+    up = x > t if strict else x >= t
+    return int(m * 1000.0 + (1000.0 if up else 0.0))
+
+
+def nearest_half_up(x):
+    """The plain product rounded half up: the kernel without the compare."""
+    if not LO < x < HI:
+        return None
+    return int(math.floor(x * 1e6 + 0.5)) * 1000
+
+
+def around(v, n=1):
+    out = [v]
+    a = b = v
+    for _ in range(n):
+        a, b = math.nextafter(a, -math.inf), math.nextafter(b, math.inf)
+        out += [a, b]
+    return out
+
+
+def half(k):
+    return float(Decimal(2 * k + 1) / Decimal(2_000_000))  # exact decimal, then one rounding
+
+
+def cases(rnd, n):
+    ends = [0.0, -0.0, LO, HI, 86400.0, 86399.999999, math.nan, math.inf, -math.inf,
+            5e-324, -5e-324, 1e-7, -1e-7, -1e-6, 1.7e308, -1.7e308, 8.2, 0.3 - 0.1,
+            0.3 - 0.1 - 0.2, 86399.99999999999, 52200.1234567, 1e18, -1e18]
+    for v in ends:
+        yield from around(v, 3) if math.isfinite(v) else [v]
+    for k in list(range(-3, 2000)) + list(range(DAY - 2000, DAY + 3)):
+        yield from around(half(k), 2)
+        yield from around(k / 1e6, 2)
+    for j in range(1, 128, 2):                       # halves a double holds exactly
+        for s in (0, 1, 59, 4095, 65535, 86399):
+            yield from around(s + j / 128, 2)
+    for _ in range(n):
+        k = rnd.randrange(DAY) if rnd.random() < .5 else int(2 ** rnd.uniform(0, 36.3))
+        yield from around(half(k), 1)                # one ulp each side of a half microsecond
+        yield rnd.random() * 86400
+        yield struct.unpack("f", struct.pack("f", rnd.random() * 86400))[0]     # a FLOAT
+        yield round(rnd.random() * 86400, rnd.randrange(0, 13))
+        yield struct.unpack("d", struct.pack("Q", rnd.getrandbits(64)))[0]
+
+
+def facts(rnd, n):
+    """The two facts of the proof, in exact arithmetic."""
+    for i in range(n):
+        k = rnd.randrange(DAY) if i % 2 else rnd.randrange(1 << 20)
+        t = Fraction(2 * k + 1, 2_000_000)
+        d = (k + 0.5) / 1e6
+        assert d == float(t) == half(k), k                     # the quotient is rd(T_k)
+        assert Fraction(Decimal(repr(d))) == t, k              # whose shortest decimal is T_k
+
+
+def count(f, xs):
+    bad = [x for x in xs if f(x) != spark(x)]
+    return len(bad), bad[:3]
+
+
+def fallback_rate(rnd, n):
+    """The rows a guard of the product's distance to a half would decline, by kind of data."""
+    def near(x):
+        p = x * 1e6
+        return abs(p - math.floor(p) - 0.5) <= 2.0 ** -15
+    draw = lambda: rnd.random() * 86400
+    kinds = {f"{d} decimal digits": (lambda d=d: round(draw(), d)) for d in (3, 6, 7, 8, 9)}
+    kinds["a uniform DOUBLE"] = draw
+    kinds["a uniform FLOAT"] = lambda: struct.unpack("f", struct.pack("f", draw()))[0]
+    for name, f in kinds.items():
+        print(f"  near a half: {name}: {sum(near(f()) for _ in range(n)) / n:.6f} of the rows")
+
+
+def main():
+    seed, n = int(sys.argv[1]), int(sys.argv[2])
+    rnd = random.Random(seed)
+    facts(rnd, n)
+    xs = list(cases(rnd, n))
+    bad, ex = count(kernel, xs)
+    print(f"seed {seed}: {len(xs)} values, {sum(spark(x) is not None for x in xs)} in the day, "
+          f"{bad} differ {ex}")
+    faults = {
+        "no compare, the product rounded half up": nearest_half_up,
+        "a strict compare": lambda x: kernel(x, strict=True),
+        "no step down by a half before the rint": lambda x: kernel(x, bias=0.0),
+        "the guard's ends let in": lambda x: kernel(x, guard_closed=True),
+        "the guard at zero": lambda x: kernel(x, lo=-5e-324),
+        "the guard at the whole day": lambda x: kernel(x, hi=86400.0),
+        "the product truncated to nanoseconds": lambda x: int(x * 1e9) if -1 < x * 1e9 < 8.64e13
+        else None,
+    }
+    for name, f in faults.items():
+        b, e = count(f, xs)
+        print(f"  planted: {name}: {b} differ {e}")
+        assert b
+    fallback_rate(rnd, n)
+    return bad != 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+---- output, model.py 1 120000 ----
+seed 1: 882123 values, 821729 in the day, 0 differ []
+  planted: no compare, the product rounded half up: 5585 differ [2.4999999999999998e-06, 5.4499999999999997e-05, 6.549999999999999e-05]
+  planted: a strict compare: 154896 differ [5e-07, 1.5e-06, 2.5e-06]
+  planted: no step down by a half before the rint: 1352 differ [6.549999999999999e-05, 0.00014549999999999999, 0.00020349999999999999]
+  planted: the guard's ends let in: 4 differ [-5e-07, 86399.9999995, -5e-07]
+  planted: the guard at zero: 29108 differ [-5e-324, -1e-323, -1.5e-323]
+  planted: the guard at the whole day: 16 differ [86399.9999995, 86399.99999950001, 86399.99999950003]
+  planted: the product truncated to nanoseconds: 657509 differ [-4.999999999999999e-07, -4.999999999999998e-07, -4.999999999999997e-07]
+  near a half: 3 decimal digits: 0.000000 of the rows
+  near a half: 6 decimal digits: 0.000000 of the rows
+  near a half: 7 decimal digits: 0.100333 of the rows
+  near a half: 8 decimal digits: 0.010258 of the rows
+  near a half: 9 decimal digits: 0.001017 of the rows
+  near a half: a uniform DOUBLE: 0.000050 of the rows
+  near a half: a uniform FLOAT: 0.245542 of the rows
+
+---- output, model.py 2 120000 ----
+seed 2: 882123 values, 821925 in the day, 0 differ []
+  planted: no compare, the product rounded half up: 5586 differ [2.4999999999999998e-06, 5.4499999999999997e-05, 6.549999999999999e-05]
+  planted: a strict compare: 154794 differ [5e-07, 1.5e-06, 2.5e-06]
+  planted: no step down by a half before the rint: 1293 differ [6.549999999999999e-05, 0.00014549999999999999, 0.00020349999999999999]
+  planted: the guard's ends let in: 4 differ [-5e-07, 86399.9999995, -5e-07]
+  planted: the guard at zero: 29181 differ [-5e-324, -1e-323, -1.5e-323]
+  planted: the guard at the whole day: 16 differ [86399.9999995, 86399.99999950001, 86399.99999950003]
+  planted: the product truncated to nanoseconds: 657489 differ [-4.999999999999999e-07, -4.999999999999998e-07, -4.999999999999997e-07]
+  near a half: 3 decimal digits: 0.000000 of the rows
+  near a half: 6 decimal digits: 0.000000 of the rows
+  near a half: 7 decimal digits: 0.097025 of the rows
+  near a half: 8 decimal digits: 0.009250 of the rows
+  near a half: 9 decimal digits: 0.000983 of the rows
+  near a half: a uniform DOUBLE: 0.000117 of the rows
+  near a half: a uniform FLOAT: 0.249908 of the rows
+
+---- output, model.py 3 120000 ----
+seed 3: 882123 values, 821995 in the day, 0 differ []
+  planted: no compare, the product rounded half up: 5607 differ [2.4999999999999998e-06, 5.4499999999999997e-05, 6.549999999999999e-05]
+  planted: a strict compare: 155137 differ [5e-07, 1.5e-06, 2.5e-06]
+  planted: no step down by a half before the rint: 1339 differ [6.549999999999999e-05, 0.00014549999999999999, 0.00020349999999999999]
+  planted: the guard's ends let in: 4 differ [-5e-07, 86399.9999995, -5e-07]
+  planted: the guard at zero: 29350 differ [-5e-324, -1e-323, -1.5e-323]
+  planted: the guard at the whole day: 16 differ [86399.9999995, 86399.99999950001, 86399.99999950003]
+  planted: the product truncated to nanoseconds: 657238 differ [-4.999999999999999e-07, -4.999999999999998e-07, -4.999999999999997e-07]
+  near a half: 3 decimal digits: 0.000000 of the rows
+  near a half: 6 decimal digits: 0.000000 of the rows
+  near a half: 7 decimal digits: 0.099533 of the rows
+  near a half: 8 decimal digits: 0.010150 of the rows
+  near a half: 9 decimal digits: 0.001058 of the rows
+  near a half: a uniform DOUBLE: 0.000067 of the rows
+  near a half: a uniform FLOAT: 0.247700 of the rows
+
+---- output, model.py 4 120000 ----
+seed 4: 882123 values, 821835 in the day, 0 differ []
+  planted: no compare, the product rounded half up: 5519 differ [2.4999999999999998e-06, 5.4499999999999997e-05, 6.549999999999999e-05]
+  planted: a strict compare: 155072 differ [5e-07, 1.5e-06, 2.5e-06]
+  planted: no step down by a half before the rint: 1249 differ [6.549999999999999e-05, 0.00014549999999999999, 0.00020349999999999999]
+  planted: the guard's ends let in: 4 differ [-5e-07, 86399.9999995, -5e-07]
+  planted: the guard at zero: 29093 differ [-5e-324, -1e-323, -1.5e-323]
+  planted: the guard at the whole day: 16 differ [86399.9999995, 86399.99999950001, 86399.99999950003]
+  planted: the product truncated to nanoseconds: 657761 differ [-4.999999999999999e-07, -4.999999999999998e-07, -4.999999999999997e-07]
+  near a half: 3 decimal digits: 0.000000 of the rows
+  near a half: 6 decimal digits: 0.000000 of the rows
+  near a half: 7 decimal digits: 0.099642 of the rows
+  near a half: 8 decimal digits: 0.009917 of the rows
+  near a half: 9 decimal digits: 0.001058 of the rows
+  near a half: a uniform DOUBLE: 0.000033 of the rows
+  near a half: a uniform FLOAT: 0.247875 of the rows

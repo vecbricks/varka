@@ -27,6 +27,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaEmitOptions, VarkaHostIsa,
   VarkaMatrixRuns, VarkaSameAnswer, VarkaTestWatchdog}
 import org.apache.spark.sql.catalyst.plans.logical.Project
+import org.apache.spark.sql.catalyst.util.DateTimeConstants
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{DataType, DateType, DayTimeIntervalType, DoubleType,
   FloatType, LongType, ShortType, StringType, StructField, StructType, YearMonthIntervalType}
@@ -800,23 +801,24 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
   private val floatSeconds = "varka_float_seconds"
 
   // varka-session-lint: allow time_from_seconds' path test over its own cached fixture, and the
-  // errors the row engine raises, as the user sees them
-  test("time_from_seconds over a DOUBLE and a FLOAT is the row engine's, which rounds the " +
-      "value's shortest decimal to a microsecond") {
+  // errors a declined batch raises, as the user sees them
+  test("time_from_seconds over a DOUBLE and a FLOAT fuses at the edges of the day, and a value " +
+      "outside it declines its batch and raises the row engine's error") {
     def raisesAlike(label: String, q: String): Unit = withClue(q) {
-      val got = intercept[Exception](varkaSpark.sql(q).collect())
+      val actual = varkaSpark.sql(q)
+      assertFused(actual.queryExecution.executedPlan)
+      val got = intercept[Exception](actual.collect())
       val want = intercept[Exception](spark.sql(q).collect())
       assert(rootCause(got).getClass === rootCause(want).getClass, label)
       assert(rootCause(got).getMessage === rootCause(want).getMessage, label)
     }
-    // At a named level a DOUBLE converts to BIGINT in a kernel, so the level is not what
-    // declines.
+    // A DOUBLE converts to BIGINT in a kernel at a named level; the shared sessions keep the
+    // unknown one.
     withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, "2") {
       withBothConf(SQLConf.TIME_TYPE_ENABLED.key, "true") {
         // Both zeros; a value that rounds to zero from below; the last microsecond of the day,
-        // and a value above it that rounds to it; a half of a microsecond, which rounds up, and
-        // whose product with 10^9 is not a whole number of microseconds; the float below 86400;
-        // and nulls.
+        // and a value above it that rounds to it; a half of a microsecond, which rounds up; the
+        // float below 86400; and nulls.
         val rows = Seq(Row(0.0, 86399.99f), Row(-0.0, 0.25f), Row(-4.0E-7, null),
           Row(86399.999999, 0.0f), Row(86399.9999994, -0.0f), Row(0.0000005, 0.1f),
           Row(12345.6789, 1.0f), Row(null, null))
@@ -831,19 +833,66 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
             val q = s"SELECT time_from_seconds($c) AS a FROM $floatSeconds"
             withClue(s"$q, ansi $ansi") {
               val actual = varkaSpark.sql(q)
-              assertNotFused(actual.queryExecution.executedPlan)
+              assertFused(actual.queryExecution.executedPlan)
               checkAnswer(actual, spark.sql(q))
             }
           }
           // Each raises in every mode; a column operand, so the optimizer folds nothing. The
           // filter keeps the one row whose value the expression moves out of the day.
-          for (e <- Seq("s - 1.0E-6D", "s + 86400.0D", "s + 86399.9999996D",
+          for (e <- Seq("s - 5.0E-7D", "s + 86400.0D", "s + 86399.9999995D",
               "s + CAST('NaN' AS DOUBLE)", "s + CAST('Infinity' AS DOUBLE)")) {
             raisesAlike(s"ansi $ansi",
               s"SELECT time_from_seconds($e) AS a FROM $floatSeconds WHERE s = 0.0D")
           }
           raisesAlike(s"ansi $ansi",
             s"SELECT time_from_seconds(f + 86399.75F) AS a FROM $floatSeconds WHERE f = 0.25F")
+        }
+      }
+    }
+  }
+
+  // varka-session-lint: allow the half microseconds' one path test, which reads the batch counts
+  // of the cached scan
+  test("time_from_seconds one ulp each side of a half microsecond is Spark's, and no batch of " +
+      "them goes to the row engine (VARKA-911)") {
+    val halves = "varka_half_micros"
+    val day = DateTimeConstants.MICROS_PER_DAY
+    def around(x: Double): Seq[Double] = Seq(Math.nextDown(x), x, Math.nextUp(x))
+    // The double nearest to the half above each of these counts of microseconds: one division of
+    // two exact doubles. The first counts of the day, its last ones and a walk across it.
+    val counts = (0L until 200L) ++ (day - 200 until day) ++ (0L until 400L).map(_ * 215999947L)
+    // Halves that a double, and a float, holds exactly: an odd count of 128ths of a second.
+    val exact = for (s <- Seq(0, 1, 59, 4095, 65535, 86399); j <- 1 until 128 by 2)
+      yield s + j / 128.0
+    val doubles = (counts.map(k => (2.0 * k + 1.0) / 2.0E6) ++ exact).flatMap(around)
+      .filter(_ < 86399.9999995) ++ Seq(Math.nextUp(-5.0E-7), -1.0E-7, -java.lang.Double.MIN_VALUE)
+    val floats = exact.map(_.toFloat).flatMap(f => Seq(Math.nextDown(f), f, Math.nextUp(f)))
+      .filter(_ < 86400.0f)
+    // What the table can tell apart: the product rounded half up, with no look at the decimal, is
+    // wrong on some of its rows.
+    assert(doubles.exists { x =>
+      val want = java.math.BigDecimal.valueOf(x).setScale(6, java.math.RoundingMode.HALF_UP)
+      Math.floor(x * 1.0E6 + 0.5).toLong != want.unscaledValue.longValueExact
+    })
+    val rows = doubles.indices.map(i => Row(doubles(i), floats(i % floats.size)))
+    val schema = StructType(Seq(StructField("s", DoubleType), StructField("f", FloatType)))
+    withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, "2") {
+      withBothConf(SQLConf.TIME_TYPE_ENABLED.key, "true") {
+        for (session <- Seq(spark, varkaSpark)) {
+          session.createDataFrame(spark.sparkContext.parallelize(rows, 1), schema)
+            .createOrReplaceTempView(halves)
+          session.catalog.cacheTable(halves)
+        }
+        for (ansi <- Seq(false, true); c <- Seq("s", "f")) withAnsi(ansi) {
+          val q = s"SELECT $c, time_from_seconds($c) AS a FROM $halves"
+          withClue(s"$q, ansi $ansi") {
+            val actual = varkaSpark.sql(q)
+            checkAnswer(actual, spark.sql(q))
+            val plan = actual.queryExecution.executedPlan
+            assertKernelsRan(plan)
+            val node = collectFirst(plan) { case v if isVarkaNode(v) => v }.get
+            assert(node.metrics("numFallbackBatchesDeclined").value === 0L)
+          }
         }
       }
     }

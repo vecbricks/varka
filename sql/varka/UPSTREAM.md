@@ -224,6 +224,22 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
 * **When upstream changes it.** Nothing turns red and nothing has to change. Do not put either call
   in a loop over lane groups until every JDK 25 in use has the intrinsic.
 
+## 12. Java prints a double as its shortest decimal
+
+* **Upstream.** `java.lang.Double.toString`, and so `java.math.BigDecimal.valueOf(double)`, gives the
+  shortest decimal that reads back as the double. Spark's `time_from_seconds` rounds that decimal to
+  a microsecond (SPARK-61087).
+* **Version.** The documented rule of JDK 25, which Varka runs on.
+* **Issue.** None. The rule is in the documentation of `java.lang.Double.toString`.
+* **Varka depends on it** in `VarkaTimeCompiler` (`timeFromFloatingSeconds`), which never builds the
+  decimal: it compares the double with the one nearest to a half microsecond, which is the same
+  test because a shortest decimal on that double is the half itself
+  (`sql/varka/plans/m9/VARKA-911.md` 3).
+* **Pin.** `VarkaFloatingLaneSuite` case "time_from_seconds one ulp each side of a half microsecond is
+  Spark's, and no batch of them goes to the row engine (VARKA-911)".
+* **When upstream changes it.** The case fails where Spark's answer moved. Decline the form, or
+  restate the claim for the new decimal.
+
 ## 13. Spark turns a comparison of `year` with a literal into a range of days (SPARK-62680)
 
 * **Upstream.** A new optimizer rule replaces `year(d) = 2021` by `d >= DATE'2021-01-01' AND d <
@@ -233,18 +249,18 @@ the suite's name in backticks, the word case, and the case's whole name in doubl
   does not hold it yet: the next sync brings it.
 * **Issue.** https://issues.apache.org/jira/browse/SPARK-62680
 * **Varka depends on it** in tests. Every suite under `sql/core/src/test` and
-  `sql/catalyst/src/test` was searched on 2 January 2027 for a year beside a constant, here and on
-  milestone 9's batch 10, which adds some. Nothing was run. In the table "fails" and "says less" are
-  from reading. The replacements use the month, which no rule of Spark rewrites. `year(d) IN (...)`
-  is no replacement: SPARK-62689 will take it, and it holds `year(d)` once, where most of these
-  tests need it twice.
+  `sql/catalyst/src/test` was searched on 2 January 2027 for a year beside a constant, with
+  milestone 9's batches 7 to 9 in `master`. Its batch 10 (`8fd1ca0bd81`, not merged then) adds none.
+  Nothing was run. In the table "fails" and "says less" are from reading. The replacements use the
+  month, which no rule of Spark rewrites. `year(d) IN (...)` is no replacement: SPARK-62689 will
+  take it, and it holds `year(d)` once, where most of these tests need it twice.
 
 | suite, and the condition to look for | after the rule | put in its place |
 | :--- | :--- | :--- |
-| `VarkaDifferentialSuite`: `year(d) > 2000 AND year(d) < 2030`, in the tests on Spark's subexpression elimination, over `varka_cse_arr` (two tests; on batch 10 three) | `year(d)` is no longer shared, so Spark's compiled filter does not take its elimination branch. The tests that expect `INVALID_ARRAY_INDEX` from it, or other code with the elimination on, **fail**; the others say less | `month(d) > 1 AND month(d) < 12`: every `d` there is in March. The comments that name `year(d)` too |
-| the same suite, batch 10: `year(d) > 2020 OR year(d) < 1990 OR make_date(..)`, over `varka_cse_and_nn` | says less: the OR no longer shares a costly expression that it always evaluates | `month(d) > 5 OR month(d) < 2 OR ..`: every `d` there is in June |
-| the same suite, batch 10: `(i < 2 OR year(d) > 2000)` with `year(d)` shared | says less: the two conjuncts share nothing | `(i < 2 OR month(d) > 1)` with `month(d)` |
-| the same suite, batch 10: `year(d) > 2000 AND (s = 'y' OR ..)` | passes; the fused conjunct is a compare of `d` | `month(d) > 1` |
+| `VarkaDifferentialSuite`: `year(d) > 2000 AND year(d) < 2030`, in the tests on Spark's subexpression elimination, over `varka_cse_arr` (three tests) | `year(d)` is no longer shared, so Spark's compiled filter does not take its elimination branch. The tests that expect `INVALID_ARRAY_INDEX` from it, or other code with the elimination on, **fail**; the others say less | `month(d) > 1 AND month(d) < 12`: every `d` there is in March. The comments that name `year(d)` too |
+| the same suite: `year(d) > 2020 OR year(d) < 1990 OR make_date(..)`, over `varka_cse_and_nn` | says less: the OR no longer shares a costly expression that it always evaluates | `month(d) > 5 OR month(d) < 2 OR ..`: every `d` there is in June |
+| the same suite: `(i < 2 OR year(d) > 2000)` with `year(d)` shared | says less: the two conjuncts share nothing | `(i < 2 OR month(d) > 1)` with `month(d)` |
+| the same suite: `year(d) > 2000 AND (s = 'y' OR ..)` | passes; the fused conjunct is a compare of `d` | `month(d) > 1` |
 | the same suite: `NOT (year(d) = 2021 AND i > 0)` and `year(d) > 2022`, over `varka_null_conjunct` | passes, but `!fusedThere.exists(_.contains("year"))` is then always true | `NOT (month(d) = 3 AND i > 0)`, `month(d) > 11`, and `"month"` in that check: the rows are of March and December |
 | `VarkaFusedCountSuite`: `year(d) = 2021` over day 3000000 | says less: the range holds for that day, so the kernel answers and no row path counts. The count stays 2 | `month(d) = 3`: the two days of 2021 are in March, and day 3000000 is in September |
 | `VarkaCoverageDifferentialSuite`: the six rows of `coverage.json` with `= 2021` | passes, but the session runs two compares, so the kernel of the row is not what is compared with Spark | keep the rows; add to `VarkaCoverageSuite` the same six with `month(..) = 1`, and `quarter(d) = 1 OR month(d) = 3` for the one with an `OR`. Some row of a fixture must pass each |

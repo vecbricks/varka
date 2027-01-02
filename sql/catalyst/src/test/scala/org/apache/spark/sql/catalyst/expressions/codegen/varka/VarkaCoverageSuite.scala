@@ -3396,6 +3396,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           s"time_to_millis(t2) BETWEEN 0 AND ${dayOf(NANOS_PER_MILLIS)}")),
       Row("time_from_micros(time_to_micros(t))", "the same guard over the microsecond count",
         domain = Some(s"time_to_micros(t) BETWEEN 0 AND ${dayOf(NANOS_PER_MICROS)}")),
+      Row("time_from_seconds(x)", "the seconds rounded half up to a microsecond as Spark rounds " +
+        "their shortest decimal, by one compare with the double nearest to the half, then D2L; " +
+        "the guard leaves out what Spark raises on; declined at an unknown level",
+        domain = Some("x > -5.0E-7D AND x < 86399.9999995D")),
+      Row("time_from_seconds(f)", "the float widened exactly, then the same; declined at an " +
+        "unknown level", domain = Some(
+          "CAST(f AS DOUBLE) > -5.0E-7D AND CAST(f AS DOUBLE) < 86399.9999995D")),
       Row("time_from_millis(l)", "a bigint column as the count, under the same guard",
         domain = Some(s"l BETWEEN 0 AND ${dayOf(NANOS_PER_MILLIS)}")),
       Row("time_from_micros(l)", "the microsecond form over a bigint column",
