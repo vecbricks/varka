@@ -2,7 +2,8 @@
 
 *Opened 1 January 2027, while milestone 9 runs. The owner answered its four questions the same day
 (section 8), and this text follows the answers. The milestone starts after milestone 13, and nothing
-of it starts earlier. The rows have letters; they get numbers when the milestone is near.
+of it starts earlier. The rows have letters, and since 1 January 2027 the numbers 896 (A) to 910 (R);
+section 4 has both.
 Varka was read at `7ce4e0dafcf`, Apache Spark at its master `31f8d35c3283` of the same day, and
 vechrono at `1565f0ec58dc`. Spark's lines move, so each row counts them again before it starts.*
 
@@ -270,6 +271,11 @@ never parses. The answer is right and the time is lost, which breaks G2 for the 
 What stays too wide is listed there. A metric counts batches that went back though the row path
 raised nothing, and the fuzzer fails on one in a shape that is not on that list.
 
+*Corrected on 1 January 2027, from `VARKA-898.md` section 2: the filter node that gives batches to a
+projection has removed the rows before the pre-pass, so that guard needs nothing. What is missing
+there is a copy of the strings that the filter keeps into an Arrow vector; without it the projection
+takes the row path. Row C's size is about 2,900 lines and not 900, and that plan has the reasons.*
+
 **When most rows are odd** the lanes are wasted work. After a batch with more than half of its rows
 odd, the next batches of that column skip the lanes, and every 64th batch tries again. The waste is
 then one load and one test a row in few batches, and G5 tests it at 100%.
@@ -465,25 +471,29 @@ Each row is an experiment with a question, a prediction and a rule that stops it
 faster" and "loses" are `m12/PLAN.md` 6.1's words, with its five starts on an EPYC 7763 and an EPYC
 9V45; arms at 128 bits run with the vector size forced. Sizes are counted lines, tests included, in
 the library's repository and in Varka's. More than 1000 in one of them is several pull requests.
-Letters J to P were CSV and JSON and are not used again.
+Letters J to P were CSV and JSON and are not used again. The table is one file a row under `rows/`,
+named by the row's number; `dev/varka_plan_rows.py table m14` prints it and `row <n>` prints one row.
+This document names a row by its letter; the letters and the numbers are:
 
-| row | what | library | Varka | needs |
-| :--- | :--- | ---: | ---: | :--- |
-| A | **Where the time goes**, in whole queries on the newest Spark release and on Varka: text to six types, three types to text, two patterns each way; over cached columns and over Parquet | 0 | 400 | the milestone open |
-| B | **The load for parsers**: a third and a fourth word in `StringLoadOps`; the trial of a wide read with a shuffle; the missing run at 256 bits | 200 | 250 | part 820a |
-| C | **One odd row leaves**: the patch; derived inputs wider than an int; the error bitmap as a guard, qualified by `AND`, `OR` and a filter; the give-up; the metric; with a stand-in kernel for dates | 0 | 900 | B |
-| D | **Dates from text**; in the library also the change of its three texts, and the shape of a parser | 900 | 500 | C for the Varka part |
-| E | **Timestamps and times from text**: seconds, a fraction, `Z` | 900 | 900 | D |
-| F | **Integers**, with the library's package for numbers; **booleans**, in Varka alone | 800 | 600 | C |
-| G | **Decimals from text**, up to 18 digits | 400 | 500 | F |
-| H | **Doubles and floats from text**, exact, the scale a value of the row | 900 | 500 | G, row 366 |
-| I | **Reading by pattern**: `to_date`, `to_timestamp`, `to_time`, `to_unix_timestamp` and their forms | 900 | 900 | E |
-| S | **Trial, then the writer: a column of text as an output**, with the cast of a date as its first user | 600 | 900 | A; D's shape of the library; `Offsets` of row 856 |
-| T | **Timestamps and times to text** by `CAST`: a changing width; words as a key for row 820 | 600 | 700 | S |
-| U | **Writing by pattern**: `date_format`, `from_unixtime`, `to_char`; `dayname`, `monthname` | 600 | 700 | S, I's pattern class |
-| V | **`to_number`** and `try_to_number` | 400 | 500 | G; question 2 |
-| Q | **Fuzzers and proofs** (6.1, 6.2): starts with C, grows with every row | 300 | 800 | C |
-| R | **The comparison, the post, the library's docs, and the close** | 200 | 300 | all that are taken |
+| row | number | what | library | Varka | needs |
+| :--- | ---: | :--- | ---: | ---: | :--- |
+| A | 896 | **Where the time goes**, in whole queries on the newest Spark release and on Varka: text to six types, three types to text, two patterns each way; over cached columns and over Parquet | 0 | 400 | the milestone open |
+| B | 897 | **The load for parsers**: a third and a fourth word in `StringLoadOps`; the trial of a wide read with a shuffle; the missing run at 256 bits | 200 | 250 | part 820a |
+| C | 898 | **One odd row leaves**: the patch; derived inputs wider than an int; the error bitmap as a guard, qualified by `AND`, `OR` and a filter; the give-up; the metric; with a stand-in kernel for dates | 0 | 900 | B |
+| D | 899 | **Dates from text**; in the library also the change of its three texts, and the shape of a parser | 900 | 500 | C for the Varka part |
+| E | 900 | **Timestamps and times from text**: seconds, a fraction, `Z` | 900 | 900 | D |
+| F | 901 | **Integers**, with the library's package for numbers; **booleans**, in Varka alone | 800 | 600 | C |
+| G | 902 | **Decimals from text**, up to 18 digits | 400 | 500 | F |
+| H | 903 | **Doubles and floats from text**, exact, the scale a value of the row | 900 | 500 | G, row 366 |
+| I | 904 | **Reading by pattern**: `to_date`, `to_timestamp`, `to_time`, `to_unix_timestamp` and their forms | 900 | 900 | E |
+| S | 905 | **Trial, then the writer: a column of text as an output**, with the cast of a date as its first user | 600 | 900 | A; D's shape of the library; `Offsets` of row 856 |
+| T | 906 | **Timestamps and times to text** by `CAST`: a changing width; words as a key for row 820 | 600 | 700 | S |
+| U | 907 | **Writing by pattern**: `date_format`, `from_unixtime`, `to_char`; `dayname`, `monthname` | 600 | 700 | S, I's pattern class |
+| V | 908 | **`to_number`** and `try_to_number` | 400 | 500 | G; question 2 |
+| Q | 909 | **Fuzzers and proofs** (6.1, 6.2): starts with C, grows with every row | 300 | 800 | C |
+| R | 910 | **The comparison, the post, the library's docs, and the close** | 200 | 300 | all that are taken |
+
+<!-- varka-task-table -->
 
 Together 7,700 lines in the library and 9,350 in Varka, 17,050 in all. By direction: reading (B to I
 and V) is 5,400 and 5,550; writing (S to U) is 1,800 and 2,300; the rest (A, Q, R) 500 and 1,500.
