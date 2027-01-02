@@ -657,16 +657,16 @@ in vechrono the change of its plan, which row D makes.
    vechrono's issue 124 has measured is only recorded.
 4. **After milestone 13.**
 
-### 8.2 How this plan reads his words
+### 8.2 How this plan reads the owner's words
 
-These follow from no sentence of his. A word from him changes them.
+These follow from no sentence of the owner's. A word from the owner changes them.
 
 - **"Datetime formatter" is both directions**: reading by a pattern and writing, and the casts of
   dates and times to `STRING`.
 - **`TIME` is in**, both ways, with its `to_time`.
 - **`dayname` and `monthname` are related functions**, since the same small table serves them.
-- **Numbers to `STRING` are out** (1.2). He named the formatter of dates and no other. If he wants
-  them, integers are the cheap part, after row S.
+- **Numbers to `STRING` are out** (1.2). The owner named the formatter of dates and no other. If
+  they are wanted, integers are the cheap part, after row S.
 - **Booleans, the load and the writer stay in Varka**, though "the parsers live in vechrono": the
   reasons are in 3.5.
 
