@@ -147,8 +147,8 @@ bytes. By item 8 of section 2 the query works without it: the text is written, a
 again. What the short way would save is one store and one load a row. What it needs is a new kind of
 key in rows 818 and 820, a column that is words already, and neither has a place for it. So 907c
 times both halves in one query, and section 9 says what share they are. If it is a tenth or more, a
-row is filed for it after milestone 10's keys are built. `PLAN.md` 8.3 has it as a question to the
-owner, and this plan assumes this answer.
+row is filed for it after milestone 10's keys are built. It is a question to the owner, and this
+plan assumes this answer.
 
 ### 3.7 Registered op counts
 
