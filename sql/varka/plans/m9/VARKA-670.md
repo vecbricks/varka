@@ -481,7 +481,7 @@ and the two census lines wait for GitHub. Not measured.
   `DECIMAL(16, 6)`: no new node, two long multiplies and 7 steps. `h`, `mi` and `s` are guarded to
   0 to 23, 0 to 59 and 0 to 60000000, failing or nulling by `failOnError`. The top of `s` is Spark's
   rolled minute, which the sum carries into the next day by itself. Literal fields are one literal.
-- **No sum is checked.** `MakeDate` holds the year to -12799 to 33134, whose microseconds end near a
+- **No sum is checked.** `MakeDate` holds the year to -12799 to 33133, whose microseconds end near a
   tenth of a long. Years that Spark takes outside them, to -290308 and 294247, and every later one,
   decline the batch in every mode, and the row engine answers or raises. Spark raises in the `try_`
   forms too where the count is no long, since it catches `DateTimeException` alone.
