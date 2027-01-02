@@ -23,6 +23,7 @@ import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodType;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryPoolMXBean;
+import java.lang.reflect.Method;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +35,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.IntSupplier;
 
+import javax.management.JMException;
 import javax.management.ObjectName;
 
 import org.apache.spark.internal.SparkLogger;
@@ -110,7 +112,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmth
  * the CPU lacks an operation, as x86 does a mask of two 64-bit lanes, the library's own Java code
  * runs in its place, and a mask or a vector can also stay an object in code that is compiled
  * otherwise. No later probe of such a kernel is clean. So once {@link Settling} sees its allocation
- * unchanged while C2 has nothing to do, the warm-up releases it, a few seconds after it began
+ * unchanged while C2 has nothing to do, and {@link #loopsCompiled} finds C2's code in use for each
+ * of its loops, the warm-up releases it, a few seconds after it began
  * rather than at its deadline, and the next shape gets the thread. A kernel emitted for a lane
  * count other than the JVM's preferred one ({@code VarkaEmitOptions.lanesOverride}) is another
  * such: the template warm-up compiles the shared Vector API templates for the preferred species
@@ -219,11 +222,13 @@ public final class VarkaKernelWarmup {
   }
 
   /**
-   * Whether C2 is done with a kernel that goes on allocating. Unchanged allocation alone does not
-   * say so: an interpreted loop whose compile waits in C2's queue allocates the same in each probe
-   * too. Nor does an idle C2 alone: it may not have been asked yet. So the allocation has to stay
-   * the same through {@link #STEADY_PROBES} probes that began and ended with C2 idle. Where the
-   * queue cannot be read, or C2 is never found idle, the answer stays no and the deadline decides.
+   * Whether C2 has nothing more to do for a kernel that goes on allocating; whether it has compiled
+   * the kernel is {@link #loopsCompiled}'s to say, as C2 can also refuse a method. Unchanged
+   * allocation alone does not say so: an interpreted loop whose compile waits in C2's queue
+   * allocates the same in each probe too. Nor does an idle C2 alone: it may not have been asked
+   * yet. So the allocation has to stay the same through {@link #STEADY_PROBES} probes that began
+   * and ended with C2 idle. Where the queue cannot be read, or C2 is never found idle, the answer
+   * stays no and the deadline decides.
    */
   static final class Settling {
     private long last = -1;
@@ -496,6 +501,67 @@ public final class VarkaKernelWarmup {
     return state.toString();
   }
 
+  /** One compile of a method, which its name and descriptor give; on JDK 25 state 0 is in use. */
+  private record KernelCode(String id, String tier, String state, String method) {
+    boolean inUse() {
+      return "0".equals(state);
+    }
+  }
+
+  /** The compiled code of a class's methods, from {@code Compiler.codelist}. */
+  private static List<KernelCode> kernelCode(Class<?> kernelClass) throws JMException {
+    Object list = ManagementFactory.getPlatformMBeanServer().invoke(
+        new ObjectName("com.sun.management:type=DiagnosticCommand"), "compilerCodelist",
+        new Object[] {null}, new String[] {String[].class.getName()});
+    String prefix = kernelClass.getName() + ".";
+    var found = new ArrayList<KernelCode>();
+    for (String line : String.valueOf(list).split("\\R", 0)) {
+      // "<id> <tier> <state> <class>.<method><descriptor> [<addresses>]"
+      String[] fields = line.strip().split(" ", 5);
+      if (fields.length >= 4 && fields[3].startsWith(prefix)) {
+        found.add(new KernelCode(fields[0], fields[1], fields[2],
+            fields[3].substring(prefix.length())));
+      }
+    }
+    return found;
+  }
+
+  private static String nameAndDescriptor(Method m) {
+    return m.getName() + MethodType.methodType(m.getReturnType(), m.getParameterTypes())
+        .toMethodDescriptorString();
+  }
+
+  /**
+   * Whether each loop method that a kernel's warm-up calls has C2's code in use: an idle C2 may as
+   * well have refused one, or have been switched off by a full code cache. With no input
+   * {@code nullable} the warm-up calls the dense loops alone, where the kernel has any. False where
+   * the code cannot be listed, and for a kernel with no loop method.
+   */
+  static boolean loopsCompiled(Class<?> kernelClass, boolean nullable) {
+    try {
+      var compiled = new TreeSet<String>();
+      for (KernelCode code : kernelCode(kernelClass)) {
+        if (code.inUse() && "4".equals(code.tier())) {
+          compiled.add(code.method());
+        }
+      }
+      var dense = new ArrayList<String>();
+      var masked = new ArrayList<String>();
+      for (var m : kernelClass.getDeclaredMethods()) {
+        if (VarkaMethodNames.isLoop(m.getName(), true)) {
+          dense.add(nameAndDescriptor(m));
+        } else if (VarkaMethodNames.isLoop(m.getName(), false)) {
+          masked.add(nameAndDescriptor(m));
+        }
+      }
+      boolean callsMasked = nullable || dense.isEmpty();
+      return !(dense.isEmpty() && masked.isEmpty()) && compiled.containsAll(dense)
+          && (!callsMasked || compiled.containsAll(masked));
+    } catch (Exception | LinkageError e) {
+      return false;
+    }
+  }
+
   /** Kernel code entries the state lists at most; a wide kernel has dozens of methods. */
   private static final int MAX_CODE_ENTRIES = 40;
 
@@ -510,34 +576,22 @@ public final class VarkaKernelWarmup {
    */
   private static void appendKernelCode(StringBuilder state, Class<?> kernelClass) {
     try {
-      Object list = ManagementFactory.getPlatformMBeanServer().invoke(
-          new ObjectName("com.sun.management:type=DiagnosticCommand"), "compilerCodelist",
-          new Object[] {null}, new String[] {String[].class.getName()});
-      String prefix = kernelClass.getName() + ".";
       var inUse = new TreeSet<String>();
       var entries = new StringBuilder();
       int listed = 0;
-      for (String line : String.valueOf(list).split("\\R", 0)) {
-        // "<id> <tier> <state> <class>.<method><descriptor> [<addresses>]"
-        String[] fields = line.strip().split(" ", 5);
-        if (fields.length < 4 || !fields[3].startsWith(prefix)) {
-          continue;
-        }
-        String method = fields[3].substring(prefix.length());
-        if ("0".equals(fields[2])) {
-          inUse.add(method);
+      for (KernelCode code : kernelCode(kernelClass)) {
+        if (code.inUse()) {
+          inUse.add(code.method());
         }
         if (listed++ < MAX_CODE_ENTRIES) {
-          entries.append(fields[0]).append(" L").append(fields[1]).append(" s")
-              .append(fields[2]).append(' ').append(method, 0, method.indexOf('('))
-              .append(", ");
+          entries.append(code.id()).append(" L").append(code.tier()).append(" s")
+              .append(code.state()).append(' ')
+              .append(code.method(), 0, code.method().indexOf('(')).append(", ");
         }
       }
       var noCode = new TreeSet<String>();
       for (var m : kernelClass.getDeclaredMethods()) {
-        String descriptor = MethodType.methodType(m.getReturnType(), m.getParameterTypes())
-            .toMethodDescriptorString();
-        if (!inUse.contains(m.getName() + descriptor)) {
+        if (!inUse.contains(nameAndDescriptor(m))) {
           // Named with its argument count: the descriptors of a kernel's methods are long.
           noCode.add(m.getName() + "(" + m.getParameterCount() + ")");
         }
@@ -665,6 +719,7 @@ public final class VarkaKernelWarmup {
     private final int[] scalarArgs;
     private final long[] longArgs;
     private final int columns;
+    private final boolean nullable;
 
     Job(VarkaKernelWarmth warmth, String shapeHash, VarkaFusedKernel kernel, boolean longLane,
         long[] batchData, long[] batchValidity, int[] batchNullCount, int[] widths,
@@ -674,6 +729,7 @@ public final class VarkaKernelWarmup {
       this.shapeHash = shapeHash;
       this.kernel = kernel;
       this.longLane = longLane;
+      this.nullable = nullable;
       // The calls run more rows than a short batch has, and the probe's the most of them.
       this.scalarArgs = VarkaZoneIndexMap.fit(
           kernel, scalarArgs.clone(), Math.max(PROBE_ROWS, 2 * SLICE_ROWS));
@@ -872,7 +928,8 @@ public final class VarkaKernelWarmup {
             }
           } else if (!blockClean(allocated, allowance, firstProbeBytes)) {
             clean = 0;
-            if (calls >= SPIN_CALLS && settling.settled(allocated, VarkaKernelWarmup::c2Load)) {
+            if (calls >= SPIN_CALLS && settling.settled(allocated, VarkaKernelWarmup::c2Load)
+                && loopsCompiled(kernel.getClass(), nullable)) {
               settled = true;
               warmth.release();
               lastReleaseJitState = jitState(kernel.getClass());

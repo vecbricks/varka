@@ -21,9 +21,10 @@
 # The replay is the warm-up arm of VarkaSparkFuzzSuite over one prefix and one composition:
 # composition 0 of seed 20261008, `abs` over a year-month interval, whose kernel leaves
 # class-check traps in the Vector API's shared templates, then composition 220, whose kernel
-# C2 then compiles with real virtual calls and which keeps allocating until the warm-up's
-# ten-second deadline releases it. Each replay is a fresh JVM, because what decides a release
-# is the JVM's profile history. The script counts the replays that release, in three arms:
+# C2 then compiles with real virtual calls and which keeps allocating until the warm-up
+# releases it: once C2 is done with it, or at its ten-second deadline. Each replay is a fresh
+# JVM, because what decides a release is the JVM's profile history. The script counts the
+# replays that release, in three arms:
 #
 #   defaults      Varka's own template warm-up off (-Dvarka.warmup.vectorTemplates=false),
 #                 which is the JVM the post describes
@@ -135,30 +136,30 @@ replay() {
   rm -rf "$dir/tmp" "$dir/spark-warehouse"
 }
 
-# released <dir>: the replay's releases at the deadline, or "failed" when its JVM or test did not
-# pass.
+# released <dir>: the replay's releases of a kernel that still allocates, or "failed" when its
+# JVM or test did not pass.
 released() {
   [ "$(cat "$1/exit")" = 0 ] || { echo failed; return; }
   grep -q 'Tests: succeeded 1' "$1/run.log" || { echo failed; return; }
-  grep -c 'a kernel was released at the deadline' "$1/run.log"
+  grep -c 'a kernel was released without its verdict' "$1/run.log"
 }
 
 # verdicts <dir>: the replay's warm-up verdicts, e.g. "COMPILED 505, RELEASED 29", and how many
-# of the releases came before the deadline when any did.
+# of the releases had another reason, when any did: the kernel failed, or allocates nothing.
 verdicts() {
-  local line='^.*warm-up verdicts: \(.*\), of the releases \([0-9]*\) before the deadline.*$'
+  local line='^.*warm-up verdicts: \(.*\), of the releases \([0-9]*\) for another reason.*$'
   sed -n "s/$line/\\1|\\2/p" "$1/run.log" | tail -1 |
-    awk -F'|' '{ printf "%s%s\n", $1, ($2 > 0 ? ", " $2 " of them before the deadline" : "") }'
+    awk -F'|' '{ printf "%s%s\n", $1, ($2 > 0 ? ", " $2 " of them for another reason" : "") }'
 }
 
-# others <dir>: in a replay of 0 and 220, the shapes of the kernels released at the deadline other
+# others <dir>: in a replay of 0 and 220, the shapes of the kernels released still allocating other
 # than 220's. Every release the post counts was 220's; another one is worth a look at the
 # replay's report, which is kept, though it does not by itself mean the compositions changed (a
 # change to the emitter renames a shape too).
 others() {
   [ "$compositions" -gt 0 ] && return
   local shapes
-  shapes=$(sed -n 's/^.*released at the deadline.*shapeHash=\(w[0-9a-f]*\).*$/\1/p' "$1/run.log")
+  shapes=$(sed -n 's/^.*released without its verdict.*shapeHash=\(w[0-9a-f]*\).*$/\1/p' "$1/run.log")
   grep -v "^$SHAPE\$" <<< "$shapes" | sort -u | tr '\n' ' ' | sed 's/ $//'
 }
 
@@ -218,7 +219,7 @@ if [ "$keep" = 1 ]; then
     o=$(others "$dir")
     [ -n "$o" ] && echo "  released kernels other than composition 220's: $o"
     if [ "$n" -gt 0 ]; then
-      grep 'a kernel was released at the deadline' "$dir/run.log" | cut -c1-200
+      grep 'a kernel was released without its verdict' "$dir/run.log" | cut -c1-200
       echo "JIT log kept: $dir/hotspot.xml"
       echo "class-check sums at the limit in Varka kernels' compiles:"
       observed "$dir/hotspot.xml"
@@ -272,7 +273,7 @@ for r in $(seq 1 "$runs"); do
       # A replay's report is kept only when it released, so the directory stays small.
       [ "$n" -gt 0 ] || rm -rf "$dir"
     fi
-    printf '%-12s replay %3d: %s released at the deadline, %d s%s\n' \
+    printf '%-12s replay %3d: %s released still allocating, %d s%s\n' \
       "$arm" "$r" "$n" $(( $(date +%s) - t0 )) "$([ "$compositions" -gt 0 ] && [ -n "$v" ] && echo " ($v)")"
     [ -n "$o" ] && echo "  released kernels other than composition 220's: $o (see $dir/run.log)"
   done
@@ -281,7 +282,7 @@ done
 echo
 echo "seed 20261008, $([ "$compositions" -gt 0 ] && echo "compositions 0 to $((compositions - 1))" \
   || echo "composition 0 then 220"), $runs replays per arm, $(( $(date +%s) - start )) s"
-printf '%-12s  %-28s  %s\n' arm "replays with a release" "releases at the deadline"
+printf '%-12s  %-28s  %s\n' arm "replays with a release" "releases still allocating"
 for arm in "${arms[@]}"; do
   ok=$((runs - failed[$arm]))
   printf '%-12s  %-28s  %s\n' "$arm" "${releasing[$arm]} of $ok" "${total[$arm]}"

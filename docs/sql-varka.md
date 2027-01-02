@@ -3158,9 +3158,9 @@ another, that includes the batches the node below sends from its own row path
 while its kernel warms. The warm-up is per cache entry, so a session with its
 own artifact class loader warms its own class. C2 can finish a kernel and leave
 it allocating, as at 128 bits on x86, which has no mask of two 64-bit lanes. Once
-the warm-up finds that the kernel allocates the same for two seconds while C2 is
-idle, it releases the shape, which runs its kernel from then on. Such a kernel can
-be slower than the row path. A shape without a verdict a minute after its warm-up
+the warm-up finds C2's code in use and the kernel allocating the same for some two
+seconds while C2 is idle, it releases the shape, which runs its kernel from then
+on. Such a kernel can be slower than the row path. A shape without a verdict a minute after its warm-up
 was queued is released too and runs its kernel as it is.
 
 A warmed kernel is emitted under a class name of its own

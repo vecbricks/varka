@@ -366,16 +366,23 @@ class VarkaKernelWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
       C2Code) {
     assume(VarkaKernelWarmup.canWarm(), "this JVM cannot warm kernels")
     // Stands in for a kernel C2 compiles and leaves allocating, which depends on the CPU: each
-    // call makes one array that escapes, so its allocation never changes.
-    val boxing = new VarkaFusedKernel {
+    // call makes two arrays that escape, so its allocation never changes. The loop method runs
+    // twice a call, so that C2 is asked for it before it is asked for the caller it inlines into.
+    class Boxing extends VarkaFusedKernel {
       @volatile var box: Array[Byte] = _
+      def loopDense0(): Unit = box = new Array[Byte](50000)
+      def loopMasked0(): Unit = box = null
       override def run(srcData: Array[Long], srcValidity: Array[Long], srcNullCount: Array[Int],
           dstData: Array[Long], dstValidity: Array[Long], scalarArgs: Array[Int],
           length: Int): Int = {
-        box = new Array[Byte](100000)
+        loopDense0()
+        loopDense0()
         0
       }
     }
+    val boxing = new Boxing
+    assert(!VarkaKernelWarmup.loopsCompiled(boxing.getClass, false), "nothing has called it")
+    assert(!VarkaKernelWarmup.loopsCompiled(classOf[VarkaFusedKernel], false), "it has no loop")
     val warmth = new VarkaKernelWarmth
     assert(warmth.tryClaim())
     val queued = Using.resource(Arena.ofConfined()) { arena =>
@@ -391,7 +398,10 @@ class VarkaKernelWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(outcome.settled(), s"$outcome; ${VarkaKernelWarmup.lastReleaseJitState()}")
     assert(outcome.state() === State.RELEASED && warmth.state() === State.RELEASED)
     assert(outcome.calls() >= VarkaKernelWarmup.SPIN_CALLS)
-    // Four calls of a hundred thousand bytes over 4096 rows, and the arrays' headers.
+    // No input is nullable, so the warm-up calls no masked loop and waits for none.
+    assert(VarkaKernelWarmup.loopsCompiled(boxing.getClass, false))
+    assert(!VarkaKernelWarmup.loopsCompiled(boxing.getClass, true), "its masked loop never ran")
+    // Eight arrays of fifty thousand bytes over 4096 rows, and their headers.
     assert(outcome.lastProbeBytesPerRow() === 98L, outcome)
     assert(VarkaKernelWarmup.lastReleaseJitState().startsWith("JIT: "))
   }

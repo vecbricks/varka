@@ -512,13 +512,15 @@ one leaves the cast's box as the cause.
 **The fix has two halves.**
 
 - *The warm-up* releases a kernel once C2 is done with it, `VarkaKernelWarmup.Settling`: its
-  probes allocate the same to the byte for about a second that begins and ends with C2 idle. That is
+  probes allocate the same to the byte for about a second that begins and ends with C2 idle, and each
+  of its loop methods has C2's code in use, which a method that C2 refused has not. That is
   some 2 s after the warm-up's 16,000 calls and not at 60 s. Until C2 is idle, or where its queue cannot
   be read, the deadline stands. Answers do not depend on it, as both paths give Spark's. What it costs:
   a kernel slower than Spark begins to serve a minute sooner, as it would have for the rest of the
   JVM's life. What it gives: the winners and the shapes waiting behind them get that minute.
 - *The gate* times such a kernel, and its line ends with the bytes a row. Its ratio judges it. `cold` is
-  left for a warm-up that reached the deadline without settling, or failed.
+  left for a warm-up that reached the deadline without settling, or failed. By the listings one shape of
+  the 211 may still be named so at times, `try_cast(s1 AS TINYINT)`, whose loop had lost its own code.
 
 **The minutes at 128 bits, by estimate.** From the run's own times a kernel row costs 5.3 s, a declined
 one 0.3 s, a cold one over 60 s, and the setup 150 s. A cold row that settles costs about 8 s:

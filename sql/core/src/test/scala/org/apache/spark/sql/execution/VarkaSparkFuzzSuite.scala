@@ -427,7 +427,7 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
     counts.summary.foreach(info(_))
     if (overflowUnchecked) info(pins.summary)
     info(s"warm-up verdicts: ${verdicts.map { case (k, n) => s"$k $n" }.mkString(", ")}, " +
-      s"of the releases $releasedEarly before the deadline")
+      s"of the releases $releasedEarly for another reason")
     // An arm whose shapes stopped reaching the kernel would compare the row engine with itself.
     // Three in four compositions hand over at two seeds (VARKA-327.md 2); the rest have no
     // Varka node, raise on both sides, or have every batch pruned, so half is far from the edge.
