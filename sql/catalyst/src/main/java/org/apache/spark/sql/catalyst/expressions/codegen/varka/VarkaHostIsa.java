@@ -132,6 +132,11 @@ public final class VarkaHostIsa {
     return X86.contains(arch);
   }
 
+  /** Whether {@code arch}, an {@code os.arch} value, names a 64-bit Arm. */
+  static boolean isAarch64(String arch) {
+    return AARCH64.equals(arch);
+  }
+
   /** Whether {@code feature} is one of the names in HotSpot's list, not a prefix of one. */
   static boolean hasFeature(String features, String feature) {
     for (String name : features.split(",", -1)) {

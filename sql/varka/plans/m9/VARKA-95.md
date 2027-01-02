@@ -587,8 +587,24 @@ END` stays on the row path under `LONG_TREE` and fuses under `HALVES`.
   marks `int` whole, with the high word named, and `try_multiply` lists `int`.
 
 Owed to `benchmark.yml` on an EPYC 7763, at 256 and at 128 bits: both multiply sections of
-`VarkaArithmeticBenchmark`, by which `checkedIntMultiply` gets its default. Still to build: the opt-in
-sweeps of 3.3, and 352's property that `try_multiply` is null exactly where ANSI raises.
+`VarkaArithmeticBenchmark`, by which `checkedIntMultiply` gets its default.
+
+**95e: the sweeps and the property (1 January 2027)**, on `varka-95e-int-sweeps`, tests alone. They
+are in `VarkaIntArithmeticSweepSuite`, which compiles Spark's own expressions and has a JVM of its own.
+
+- **352's property,** in every build: over 4144 pairs of non-null ints, and 24 with a null,
+  `try_multiply` is null exactly where ANSI raises. Spark's two evaluations are held to it first. Then
+  under each form the `TRY` kernel must give Spark's nulls and products, and the ANSI kernel must
+  decline a batch of 33 rows exactly where its one row under test raises in Spark.
+- **The power-of-two sweep of 3.3,** opt-in: `i % c` and `pmod(i, c)` for `c` of `+-2^j`, `j` from 1 to
+  31, over every int, against Java's `%` and `MathUtils.pmod`. A build runs the same 122 kernels over
+  the corners alone. Row 30's sweep does not cover them: it runs `IntDivide`, the kernel of a divisor
+  column, and a literal divisor is compiled to other nodes.
+- **The checked product's sweep,** opt-in, which 3.3 does not ask for: every int by twelve factors under
+  each form, `TRY` row by row and ANSI by the batch's status.
+
+Both sweeps are one row of `sql/varka/ci/sweeps.tsv`, so `varka-sweeps.yml` runs them. Neither has run
+yet, and no time is recorded.
 
 ## Decisions taken while the owner was away (20 November 2026)
 

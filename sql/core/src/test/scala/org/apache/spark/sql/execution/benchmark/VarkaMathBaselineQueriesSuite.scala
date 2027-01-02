@@ -136,7 +136,8 @@ class VarkaMathBaselineQueriesSuite extends QueryTest with VarkaSharedSessions {
     // run that lifts the benchmark's check.
     // The classes are checked with the two-lane condition refusal (VARKA-503) off, as the shared
     // sessions leave it, and on, as the benchmark's 128-bit companion runs. hypot's differs: its
-    // port has no per-lane call, so it declines under the refusal (VARKA-636), and the listing
+    // port has no per-lane call, so it declines under the refusal (VARKA-636), as asinh, acosh
+    // and the logarithms do for the masks around theirs (VARKA-689), and the listing
     // for each setting is the one the benchmark picks from its session's resolved refusal.
     assume(VarkaSqlBenchmarkBase.fuseCheck(),
       s"-D${VarkaSqlBenchmarkBase.FUSE_CHECK_PROPERTY}=false times the sections fused")

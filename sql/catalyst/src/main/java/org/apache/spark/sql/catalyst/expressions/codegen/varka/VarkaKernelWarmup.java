@@ -72,9 +72,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmth
  * Over a long call the same loop is thousands of bytes over the per-row allowance, so the verdict
  * waits for every loop method the probe reaches ({@code VARKA-221.md} 2). A count cannot
  * say any of this: crossing a threshold only queues a compile, which lands whenever a compiler
- * thread reaches it. A kernel whose first block is already clean has nothing to wait for - its
- * driver returns before any loop runs, as it does over an all-null input - and is released at
- * once.
+ * thread reaches it. A kernel whose first block is already clean gives no such sign. Its driver
+ * returns before any loop runs, as it does over an all-null input, or its loop has no vector to
+ * box ({@link VarkaScalarCopy}) and is as slow as any other until C2 compiles it. So it is called
+ * {@link #SPIN_CALLS} times, past every threshold, and then released.
  *
  * <p><b>What it runs on.</b> A copy of a real batch of the shape, taken on the task thread before
  * that batch is released: its kernel inputs, tiled to {@link #SNAPSHOT_ROWS} rows, so that C2
@@ -771,6 +772,7 @@ public final class VarkaKernelWarmup {
       int calls = 0;
       long rowsRun = 0;
       int clean = 0;
+      boolean noBoxes = false;
       long firstProbeBytes = -1;
       long lastProbeBytes = -1;
       State outcome = State.RELEASED;
@@ -804,9 +806,11 @@ public final class VarkaKernelWarmup {
           if (firstProbeBytes < 0) {
             // The first block runs long before any threshold, so it is the uncompiled rate.
             firstProbeBytes = allocated;
-            if (allocated <= allowance) {
+            noBoxes = allocated <= allowance;
+          } else if (noBoxes) {
+            if (calls >= SPIN_CALLS) {
               warmth.release();
-              why = "it allocates nothing to wait for";
+              why = "it allocates nothing to tell its compile by";
               break;
             }
           } else if (!blockClean(allocated, allowance, firstProbeBytes)) {

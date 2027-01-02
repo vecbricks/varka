@@ -43,6 +43,7 @@ import java.util.stream.Stream;
 import org.apache.arrow.vector.BaseFixedWidthVector;
 import org.apache.arrow.vector.BitVectorHelper;
 import org.apache.arrow.vector.DateDayVector;
+import org.apache.arrow.vector.IntVector;
 import org.apache.arrow.vector.TimeNanoVector;
 import org.apache.arrow.vector.TimeStampMicroTZVector;
 import org.apache.arrow.vector.TimeStampMicroVector;
@@ -1357,6 +1358,7 @@ public final class VarkaTimestampZoneSuite {
     garbageUnderNulls("SELECT make_timestamp(d) AS a, "
         + "make_timestamp(d, TIME'12:30:00') AS b FROM t", "DATE");
     garbageUnderNulls("SELECT make_timestamp(DATE'2021-06-01', t) AS a FROM t", "TIME(6)");
+    garbageUnderNulls("SELECT make_timestamp(y, 6, 1, 12, 30, 1.5) AS a FROM t", "INT");
     garbageUnderNulls("SELECT ts + INTERVAL '1' MONTH AS a, timestampadd(YEAR, -1, ts) AS b FROM t",
         "TIMESTAMP");
   }
@@ -1365,14 +1367,17 @@ public final class VarkaTimestampZoneSuite {
   private static void garbageUnderNulls(String sql, String type) {
     boolean day = type.equals("DATE");
     boolean time = type.equals("TIME(6)");
-    String name = day ? "d" : time ? "t" : type.equals("TIMESTAMP_NTZ") ? "ntz" : "ts";
+    boolean year = type.equals("INT");
+    String name = day ? "d" : time ? "t" : year ? "y" : type.equals("TIMESTAMP_NTZ") ? "ntz" : "ts";
     long june = LocalDate.parse("2021-06-01").toEpochDay() * DAY;
     long[] garbage = {Long.MIN_VALUE, Long.MAX_VALUE, june - 200 * DAY, june + 4000 * DAY, 0};
     Seq<Attribute> columns = VarkaHarnessPlans.fixture(
         "SELECT * FROM VALUES (CAST(NULL AS " + type + ")) AS v(" + name + ")").columns();
     int n = 1003;
     for (String zone : List.of("+01:00", LOS_ANGELES, "Africa/Monrovia")) {
-      under(zone, ZoneForm.ONE, n, conf -> VarkaCacheBatches.inTask(() -> {
+      // The kernel of a year takes all its changes, and the others none of their few weeks.
+      ZoneForm form = year ? ZoneForm.STEPS_2 : ZoneForm.ONE;
+      under(zone, form, n, conf -> VarkaCacheBatches.inTask(() -> {
         var list = planned(sql, columns);
         var bound = new ArrayList<Expression>();
         CollectionConverters.asJava(list).forEach(
@@ -1384,6 +1389,7 @@ public final class VarkaTimestampZoneSuite {
             BaseFixedWidthVector column = switch (type) {
               case "DATE" -> new DateDayVector(name, allocator);
               case "TIME(6)" -> new TimeNanoVector(name, allocator);
+              case "INT" -> new IntVector(name, allocator);
               case "TIMESTAMP_NTZ" -> new TimeStampMicroVector(name, allocator);
               default -> new TimeStampMicroTZVector(name, allocator, zone);
             }) {
@@ -1396,10 +1402,10 @@ public final class VarkaTimestampZoneSuite {
             } else {
               BitVectorHelper.unsetBit(column.getValidityBuffer(), i);
             }
-            if (day) {
+            if (day || year) {
               // The ends of an int for those of a long.
               column.getDataBuffer().setInt(i * 4L, Math.clamp(
-                  live ? value / DAY : value, Integer.MIN_VALUE, Integer.MAX_VALUE));
+                  !live ? value : day ? value / DAY : 2021, Integer.MIN_VALUE, Integer.MAX_VALUE));
             } else {
               column.getDataBuffer().setLong(
                   i * 8L, live && time ? Math.floorMod(value, DAY) * 1000 : value);
@@ -3859,17 +3865,18 @@ public final class VarkaTimestampZoneSuite {
   }
 
   // ---------------------------------------------------------------------------------------------
-  // months_between, whose tree of three lanes is past the default chain cap
+  // months_between, whose tree of three lanes fuses by default under a driver of 256-bit
+  // vectors or wider
 
   private static final List<String> MONTHS_BETWEEN = List.of(
       "months_between(ts, ts2) AS a, months_between(ts2, ts) AS b",
       "months_between(ts, ts2, false) AS a, months_between(ts2, ts, false) AS b");
 
-  /** Checks {@code list} under a cap of 32 and returns the outcome, which left nothing over. */
+  /** Checks {@code list} under a 256-bit driver; returns the outcome, which left nothing over. */
   private static Outcome checkMonths(String list, String zone, int batchRows, List<Pair> pairs) {
     String context = list + ": " + zone + ", by " + batchRows;
     var fixture = pairFixture(pairs);
-    Outcome outcome = under(zone, wideDriver().withMaxChainDepth(32), batchRows,
+    Outcome outcome = under(zone, wideDriver(), batchRows,
         conf -> VarkaExpressionHarness.projection(context,
             planned("SELECT " + list + " FROM t", fixture.columns()), fixture, conf,
             Consumer.COLUMNS, Options.COLUMN_PATH));

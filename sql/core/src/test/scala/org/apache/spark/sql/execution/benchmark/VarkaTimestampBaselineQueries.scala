@@ -138,8 +138,8 @@ trait VarkaTimestampBaselineQueries extends QueryTest with VarkaSharedSessions {
       s"-D${VarkaSqlBenchmarkBase.FUSE_CHECK_PROPERTY}=false times the sections fused")
     forEachTwoLaneRefusal { declines =>
       for (zone <- zones) {
-        // Enough rows that a partition's sums with a count of months go past 2100, where their
-        // kernel is to decline every batch; a partition of a hundred rows may have none that does.
+        // Enough rows that the sums of every partition span more changes of offset than a form of
+        // steps covers, as a batch of the timed table does, so that the check of a wide form holds.
         withZone(zone, 1000) {
           // The twin cast to DATE fuses, so a check that found no Varka node anywhere,
           // over a plan it could not see into, fails here rather than passing all.

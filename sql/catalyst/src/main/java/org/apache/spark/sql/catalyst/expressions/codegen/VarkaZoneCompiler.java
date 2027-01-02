@@ -36,6 +36,7 @@ import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.FromUTCTimestamp;
 import org.apache.spark.sql.catalyst.expressions.Hour;
 import org.apache.spark.sql.catalyst.expressions.Literal;
+import org.apache.spark.sql.catalyst.expressions.MakeTimestamp;
 import org.apache.spark.sql.catalyst.expressions.Minute;
 import org.apache.spark.sql.catalyst.expressions.MonthsBetween;
 import org.apache.spark.sql.catalyst.expressions.Second;
@@ -104,9 +105,10 @@ import org.apache.spark.unsafe.types.UTF8String;
  * microseconds of a local time taken for those of an instant, or the other way. {@code
  * convert_timezone} is both, from one zone it is given to another ({@link #convertedTimezone}).
  * {@code date_trunc} is both in one zone, with the local time cut down between ({@link
- * #truncated}). {@code make_timestamp} of a date and a time is the way back alone, from the local
- * time that the two make ({@link #madeOfDateAndTime}). {@code time_bucket} reads a zone only for a
- * width of a day or more ({@link #zonedBucket}), or of months ({@link #zonedMonthBucket}).
+ * #truncated}). {@code make_timestamp} is the way back alone, from the local time that a date and
+ * a time make ({@link #madeOfDateAndTime}) or six fields ({@link #madeOfFields}). {@code
+ * time_bucket} reads a zone only for a width of a day or more ({@link #zonedBucket}), or of months
+ * ({@link #zonedMonthBucket}).
  */
 final class VarkaZoneCompiler {
 
@@ -141,6 +143,10 @@ final class VarkaZoneCompiler {
       + " fewer and whose long-to-double conversions fall back (no AVX512DQ): the kernel divides by"
       + " a long constant twice, the form of time_bucket that ran slower than the row path there"
       + " (VARKA-790)";
+  static final String TWO_LANE_DAY_CUT_REASON =
+      "date_trunc to a day in a time zone of one offset, on an x86 host whose 64-bit species have"
+      + " two lanes or fewer: each of its sums is checked by a long-lane mask, which C2 does not"
+      + " lower there, and it ran slower than the row path there (VARKA-689)";
   static final String TWO_LANE_TIME_TRUNCATE_REASON =
       "a TIMESTAMP cast to a TIME below microsecond precision, on an x86 host whose 64-bit species"
       + " have two lanes or fewer: the kernel divides by a long constant to truncate, as the cast"
@@ -317,6 +323,8 @@ final class VarkaZoneCompiler {
           () -> zonedMonthBucket(b, inputs, literals, sink);
       case StaticInvoke si when isMakeTimestamp(si) ->
           () -> madeOfDateAndTime(si, si.arguments().apply(2), inputs, literals, sink);
+      case MakeTimestamp m when VarkaTypes.isLtz(m.dataType()) ->
+          () -> madeOfFields(m, inputs, literals, sink);
       case TimestampAddInterval a when a.start().dataType() instanceof TimestampType
           && a.interval().dataType() instanceof DayTimeIntervalType ->
           () -> zonedPlusInterval(a, inputs, literals, sink);
@@ -471,8 +479,17 @@ final class VarkaZoneCompiler {
             ? sink.decline(LANE_REASON, whole) : Optional.of(instant));
   }
 
+  /** Whether {@code id} names a time zone, by Spark's reading of it. */
+  static boolean resolves(String id) {
+    try {
+      return DateTimeUtils.getZoneId(id) != null;
+    } catch (DateTimeException e) {
+      return false;
+    }
+  }
+
   /** Whether {@code timeZoneId} is a zone whose offset never changes. */
-  private static boolean hasOneOffset(Option<String> timeZoneId) {
+  static boolean hasOneOffset(Option<String> timeZoneId) {
     try {
       return timeZoneId.isDefined()
           && DateTimeUtils.getZoneId(timeZoneId.get()).normalized() instanceof ZoneOffset;
@@ -843,11 +860,27 @@ final class VarkaZoneCompiler {
   }
 
   /**
+   * {@code make_timestamp} of six fields where its type is {@code TIMESTAMP}: the local time {@link
+   * VarkaMakeTimestampCompiler#localMicros} makes of them, and its instant by the rule of {@link
+   * #madeOfDateAndTime}. Spark rolls 60 seconds into the next minute on the clock before it reads
+   * the zone, and the local time here is past that step too.
+   */
+  private static Optional<VarkaVectorIR> madeOfFields(MakeTimestamp m, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    Option<String> session = m.timeZoneId();
+    Optional<Option<String>> zone = m.timezone().isEmpty() ? Optional.of(session)
+        : literalZone(m, m.timezone().get(), sink).map(Option::apply);
+    return zone.flatMap(id ->
+        VarkaMakeTimestampCompiler.localMicros(m, inputs, literals, sink)
+            .flatMap(local -> toInstant(m, id, local, Resolve.EARLIER, sink)));
+  }
+
+  /**
    * The id that {@code zone}, the time zone argument of {@code whole}, holds. Whether the id names
    * a zone is left to the conversion that reads it, which declines one that does not; the row
    * engine then raises Spark's error.
    */
-  private static Optional<String> literalZone(
+  static Optional<String> literalZone(
       Expression whole, Expression zone, DeclineSink sink) {
     if (!(zone instanceof Literal l)) {
       return sink.decline(ZONE_COLUMN_REASON, whole);
@@ -887,6 +920,14 @@ final class VarkaZoneCompiler {
         && level < DateTimeUtils$.MODULE$.TRUNC_TO_DAY()
         && sink.declinesTwoLaneChecks() && VarkaTimeCompiler.conversionsFallBack(sink)) {
       return sink.decline(TWO_LANE_CUT_REASON, t);
+    }
+    // In a zone with changes the way back to an instant declines by its own reason. The first word
+    // of a nanosecond timestamp keeps its kernel, timed ahead of the row path in UTC.
+    if (level == DateTimeUtils$.MODULE$.TRUNC_TO_DAY() && sink.declinesTwoLaneChecks()
+        && hasOneOffset(t.timeZoneId())
+        && CollectionConverters.asJava(t.timestamp().children()).stream()
+            .noneMatch(c -> VarkaTypes.isNanos(c.dataType()))) {
+      return sink.decline(TWO_LANE_DAY_CUT_REASON, t);
     }
     return VarkaNodeCompiler.compileNode(t.timestamp(), inputs, literals, sink).flatMap(instant ->
         instant.laneType() != LaneType.LONG

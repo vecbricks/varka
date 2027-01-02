@@ -21,6 +21,9 @@ import java.util.List;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
+import org.apache.spark.sql.execution.SparkPlan;
+import org.apache.spark.sql.execution.VarkaFilterExec;
+import org.apache.spark.sql.internal.SQLConf;
 
 /**
  * Whether a Varka filter keeps the columnar path when it narrows its output (VARKA-145).
@@ -54,6 +57,26 @@ import org.apache.spark.sql.VarkaBenchmark;
  *   and A, B, C again through toRdd, which forces the row path for all three
  * </pre>
  *
+ * <p>The sections after that one price what a compacting filter copies, each query beside Spark's
+ * row path. Their table has no nulls, and its key {@code k} is at random below 100, so that
+ * {@code k >= 99}, {@code k >= 10} and {@code k >= 0} keep one row in a hundred, nine in ten and
+ * all. Where a filter keeps every row of a batch it forwards the columns and copies nothing, so
+ * under the columnar sink a query's time at a share less its time where all are kept is what its
+ * copies cost:
+ *
+ * <ul>
+ *   <li><b>{@code k} dropped</b> and <b>{@code k} read</b>: {@code i2} and {@code i3} without the
+ *       key the predicate reads, and with it. The filter copies three INT columns in both, so two
+ *       equal times say that the dropped one is copied for nothing, and a third of the copies'
+ *       cost is what it would save.</li>
+ *   <li><b>{@code k} dropped, computed, to rows</b>: the whole of a query that the saving would be
+ *       a part of. Its kernel and its rows also follow the share, so no copy's cost is read from
+ *       it.</li>
+ *   <li><b>{@code i2} beside a column</b> of another type. What its copies cost beyond those of
+ *       the section with the BIGINT, which {@code SelectionVectorOps} copies, is the price of that
+ *       type's copy of a row at a time.</li>
+ * </ul>
+ *
  * <p>To run this benchmark:
  * <pre>
  *   dev/varka_bench_regen.sh sql VarkaFilterNarrowingBenchmark
@@ -63,12 +86,25 @@ public class VarkaFilterNarrowingBenchmark extends VarkaSqlBenchmarkBase {
 
   private static final int NUM_ROWS = 20_000_000;
 
+  /** The rows of the table whose filters are timed beside the row path. */
+  private static final int COPY_ROWS = 5_000_000;
+
+  /** A share of the rows a filter keeps: its name and the least key kept. */
+  private record Kept(String name, int from) {}
+
+  private static final List<Kept> SHARES = List.of(
+      new Kept("1% kept", 99), new Kept("90% kept", 10), new Kept("all kept, no copy", 0));
+
   /** A case of the table: its name and its query. */
   private record Case(String name, String query) {}
 
   @Override
   public void runBenchmarkSuite(String[] mainArgs) {
     stopLeftoverSessions();
+    // Made first: the first session's settings reach the context that both share.
+    SparkSession rowPath = VarkaArrowSessions.createSession(
+        "varka-filter-narrowing-off", false, false, "local[1]");
+    clearSessions();
     // Steady state, checked to have run on the kernel before timing: the warm-up is off, so a
     // new shape's first query does not wait on the row path for its kernel to compile.
     SparkSession varka = VarkaArrowSessions.createSession(
@@ -127,8 +163,83 @@ public class VarkaFilterNarrowingBenchmark extends VarkaSqlBenchmarkBase {
         }
         runCases(benchmark);
       });
+
+      varka.catalog().clearCache();
+      for (SparkSession session : List.of(rowPath, varka)) {
+        cacheCopied(session);
+      }
+      runCopies(rowPath, varka, "filter over INT, k dropped", "i2, i3", false);
+      runCopies(rowPath, varka, "filter over INT, k read", "k, i2, i3", false);
+      runCopies(rowPath, varka, "filter over INT, k dropped, computed, to rows",
+          "i2 + i3 AS v", true);
+      runCopies(rowPath, varka, "filter, INT beside BIGINT", "i2, l", false);
+      runCopies(rowPath, varka, "filter, INT beside DECIMAL(18,2)", "i2, c", false);
+      runCopies(rowPath, varka, "filter, INT beside BOOLEAN", "i2, b", false);
+      runCopies(rowPath, varka, "filter, INT beside SMALLINT", "i2, s", false);
     } finally {
+      rowPath.stop();
       varka.stop();
+    }
+  }
+
+  /** Caches the table of the copies; no batch of it is pruned, so each filter reads them all. */
+  private static void cacheCopied(SparkSession session) {
+    session.conf().set(SQLConf.IN_MEMORY_PARTITION_PRUNING().key(), "false");
+    session.sql("""
+        select cast(pmod(xxhash64(id), 100) as int) as k,
+               cast(id %% 100000 as int) as i2,
+               cast((id * 7) %% 100000 as int) as i3,
+               id * 3 as l,
+               cast(id %% 1000000 as decimal(18, 2)) as c,
+               id %% 3 = 0 as b,
+               cast(id %% 30000 as smallint) as s
+        from range(0, %d)""".formatted(COPY_ROWS))
+        .createOrReplaceTempView("varka_filter_copies");
+    VarkaArrowSessions.cache(session, "varka_filter_copies");
+  }
+
+  /** One section: a table a share, each with the filter on the row path and on Varka. */
+  private void runCopies(SparkSession rowPath, SparkSession varka, String title, String columns,
+      boolean toRows) {
+    section(title, () -> {
+      for (Kept kept : SHARES) {
+        String name = title + ", " + kept.name();
+        String query =
+            "SELECT " + columns + " FROM varka_filter_copies WHERE k >= " + kept.from();
+        requireCompacted(varka, name, query, toRows);
+        VarkaBenchmark benchmark = benchmark(
+            name + " over " + COPY_ROWS + " Arrow-cached rows", COPY_ROWS).timed().build();
+        benchmark.addCase("row path", i -> run(rowPath, query, toRows));
+        benchmark.addCase("varka", i -> run(varka, query, toRows));
+        runCases(benchmark);
+      }
+    });
+  }
+
+  /**
+   * Fails unless the plan that is timed holds the compacting filter and kernels served all its
+   * batches. {@link #requireKernel} plans rows, for which a filter alone does not compact.
+   */
+  private static void requireCompacted(SparkSession varka, String name, String query,
+      boolean toRows) {
+    SparkPlan plan;
+    if (toRows) {
+      var execution = varka.sql(query).queryExecution();
+      execution.toRdd().count();
+      plan = execution.executedPlan();
+    } else {
+      plan = VarkaColdPathBenchmark.noopPlan(varka, query);
+    }
+    require(operators(plan).stream().anyMatch(VarkaFilterExec.class::isInstance)
+        && kernelRun(plan).ranAsKernel(),
+        name + " has no compacting filter that its kernel served: " + plan.treeString());
+  }
+
+  private static void run(SparkSession session, String query, boolean toRows) {
+    if (toRows) {
+      session.sql(query).queryExecution().toRdd().count();
+    } else {
+      noop(session.sql(query));
     }
   }
 }

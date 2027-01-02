@@ -380,7 +380,7 @@ public final class VarkaZoneLocalStoreSuite {
 
   @Test
   @DisplayName("the loop that loads a local time has neither its index map nor its gathers")
-  void aLoadReplacesTheConversion() {
+  void loadReplacesTheConversion() {
     List<VarkaVectorIR> roots = List.of(LOCAL, plus(LOCAL));
     var map = VarkaZoneTableSuite.TABLE.withZoneIndex(ZoneIndex.MAP);
     byte[] stores = bytes(roots, apart(map, true));
@@ -397,7 +397,7 @@ public final class VarkaZoneLocalStoreSuite {
 
   @Test
   @DisplayName("a group weighs a local time it loads as one operation, so more outputs join it")
-  void aLoadWeighsOne() {
+  void loadWeighsOne() {
     List<VarkaVectorIR> roots = List.of(plus(LOCAL), masked(LOCAL),
         new BitOp(BitOpKind.XOR, LOCAL, LITERAL));
     int budget = 1 + VarkaZoneLowering.laneCalls(LOCAL, VarkaZoneTableSuite.TABLE);

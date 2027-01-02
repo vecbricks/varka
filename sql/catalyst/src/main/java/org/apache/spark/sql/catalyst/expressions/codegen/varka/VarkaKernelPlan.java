@@ -300,6 +300,12 @@ public final class VarkaKernelPlan {
       + "fused form guards the date's range on the long lane, and that form ran slower than the "
       + "row path there (VARKA-710)";
 
+  /** The refusal of {@code make_timestamp} of six fields at two long lanes. */
+  public static final String TWO_LANE_FIELDS_MAKE_REASON = "make_timestamp of six fields, on an "
+      + "x86 host whose 64-bit species have two lanes or fewer: the kernel checks a decimal and "
+      + "the range of each field there by masks, which C2 does not lower, as in the forms of a "
+      + "date and a time, which ran slower than the row path (VARKA-710)";
+
   /**
    * The refusal of a TIMESTAMP_NTZ cast to a TIME of precision below the microsecond, which
    * truncates by a long constant division, at two long lanes (VARKA-709).
@@ -358,7 +364,9 @@ public final class VarkaKernelPlan {
    * {@code DECIMAL(8, 6)} is stored by rearranges of two vectors, which C2 does not lower there.
    * With the division that has no mask it took 95 to 98 ns a row against 71 to 74 of the row path
    * over a {@code TIMESTAMP_NTZ}, and was level with it over a {@code TIMESTAMP} (VARKA-699).
-   * {@code second} stores an int and stays.
+   * {@code second} stores an int and stays. Of 7 to 9 digits it is a {@code DECIMAL(11, 9)}, stored
+   * the same way: with the mask in the division it took 149 to 164 ns against 90 to 121 of the row
+   * path, and it was not timed without the mask.
    */
   public static final String TWO_LANE_FRACTION_REASON = "extract(SECOND) of a timestamp, on an x86 "
       + "host whose 64-bit species have two lanes or fewer and whose long-to-double conversions "
@@ -472,12 +480,13 @@ public final class VarkaKernelPlan {
       + "there, 0.2 times (VARKA-798)";
 
   /**
-   * The refusal of a range guard on a {@code DOUBLE} lane at two long lanes (VARKA-798): the
-   * ANSI {@code CAST(x AS INT)} of a {@code DOUBLE} and a year-month interval multiplied by a
-   * {@code DOUBLE}, {@code ym * x}.
+   * The refusal of a range guard in a kernel of the {@code DOUBLE} lane at two long lanes
+   * (VARKA-798): the ANSI casts of a {@code DOUBLE} to an integral type and of a {@code FLOAT} to
+   * {@code BIGINT} (VARKA-689), and a year-month interval multiplied by a {@code DOUBLE}.
    */
   public static final String TWO_LANE_FLOATING_GUARD_REASON = "a range guard on a DOUBLE lane (the "
-      + "ANSI cast of a DOUBLE to INT or BIGINT, a year-month interval times a DOUBLE), on x86 "
+      + "ANSI cast of a DOUBLE to an integral type or of a FLOAT to BIGINT, a year-month interval "
+      + "times a DOUBLE), on x86 "
       + "host whose 64-bit species have two lanes or fewer: the guard's compares and mask logic "
       + "are double-lane masks, which C2 does not lower there, so the kernel would run the "
       + "Vector API's Java fallback, and those forms read no faster than the row path there, "
@@ -517,6 +526,57 @@ public final class VarkaKernelPlan {
       + "LEGACY and 0.2 times under ANSI (VARKA-796)";
 
   /**
+   * The refusal of {@code %}, {@code mod}, {@code pmod} and {@code try_mod} of two {@code DOUBLE}
+   * or two {@code FLOAT} values at two long lanes (VARKA-689): a {@code FLOAT} pair is widened to
+   * the double lane, where the remainder's steps are masks.
+   */
+  public static final String TWO_LANE_FLOATING_REMAINDER_REASON = "a remainder of two floating "
+      + "values, on an x86 host whose 64-bit species have two lanes or fewer: its steps are "
+      + "compares and blends of double-lane masks, which C2 does not lower there, and it ran "
+      + "slower than the row path there (VARKA-689)";
+
+  /** The refusal of {@code factorial} at two long lanes (VARKA-689): its table is 20 blends. */
+  public static final String TWO_LANE_FACTORIAL_REASON = "factorial on an x86 host whose 64-bit "
+      + "species have two lanes or fewer: its table is a tree of long-lane compares and blends, "
+      + "which C2 does not lower there, and it ran slower than the row path there (VARKA-689)";
+
+  /**
+   * The refusal of {@code asinh} and {@code acosh} at two long lanes (VARKA-689). The lanes are
+   * called one by one for the logarithm in any case; the branches around it are the masks.
+   */
+  public static final String TWO_LANE_INVERSE_HYPERBOLIC_REASON = "asinh or acosh on an x86 host "
+      + "whose 64-bit species have two lanes or fewer: its branches are compares and blends of "
+      + "double-lane masks, which C2 does not lower there, and it ran slower than the row path "
+      + "there (VARKA-689)";
+
+  /**
+   * The refusal of the logarithms at two long lanes (VARKA-689). The logarithm itself is a call a
+   * lane there; the null outside its domain is the mask.
+   */
+  public static final String TWO_LANE_LOGARITHM_REASON = "a logarithm on an x86 host whose 64-bit "
+      + "species have two lanes or fewer: the null outside its domain is a double-lane mask, which "
+      + "C2 does not lower there, and it ran slower than the row path there (VARKA-689)";
+
+  /**
+   * The refusal at two long lanes of {@code rint}, of {@code round}, {@code bround} and
+   * {@code truncate} of a {@code DOUBLE} to a scale above 0, and of {@code round} and
+   * {@code bround} of a {@code BIGINT} where a guard or two compares decide (VARKA-689).
+   */
+  public static final String TWO_LANE_ROUND_REASON = "a rounding of a DOUBLE or a BIGINT on an x86 "
+      + "host whose 64-bit species have two lanes or fewer: its steps are compares of 64-bit "
+      + "masks, which C2 does not lower there, and it ran slower than the row path there "
+      + "(VARKA-689)";
+
+  /**
+   * The refusal at two long lanes of {@code CAST(x AS BOOLEAN)} of a {@code DOUBLE} as a value, and
+   * of a {@code BOOLEAN} cast to a number that is made on the long lane (VARKA-689).
+   */
+  public static final String TWO_LANE_BOOLEAN_CAST_REASON = "a cast between a BOOLEAN and a 64-bit "
+      + "lane, on an x86 host whose 64-bit species have two lanes or fewer: the value is a 64-bit "
+      + "mask, which C2 does not lower there, and it ran slower than the row path there "
+      + "(VARKA-689)";
+
+  /**
    * The refusal of {@code dt / x}, a day-time interval divided by a {@code DOUBLE}, at emit level
    * 3 and two long lanes (VARKA-798): its long-lane assembly is compares and blends.
    */
@@ -536,6 +596,16 @@ public final class VarkaKernelPlan {
       + "which C2 does not lower there, so the kernel would run the Vector API's Java fallback, "
       + "and that form ran slower than the row path there, 0.6 times dense and 0.4 times with "
       + "nulls, on an EPYC 9V45 (VARKA-798c)";
+
+  /**
+   * The refusal of a date, time or interval form that {@code VarkaTwoLaneForms} names, at two long
+   * lanes (VARKA-689).
+   */
+  public static final String TWO_LANE_TEMPORAL_REASON = "a date, time or interval form that "
+      + "guards a range, checks a sum or rounds on a 64-bit lane, on an x86 host whose 64-bit "
+      + "species have two lanes or fewer: each is a mask, or a store by two-vector rearranges, "
+      + "which C2 does not lower there, and that form ran slower than the row path there "
+      + "(VARKA-689)";
 
   /**
    * Whether {@code host}, read on this JVM, runs every mask of a 64-bit species as the Vector

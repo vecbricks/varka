@@ -585,9 +585,10 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        output's tree, {@link VarkaEmitBudget#chainDepthCap} (64 for a tree of the int lane
  *        alone, for a tree of the long lane alone where the long vector is 256 bits or wider,
  *        and for one holding a math port; 32 for a tree of the int and the long lane at that
- *        width; 16 for any other, both of these at 128 bits included); any other value is the cap
- *        on every lane at every width, so one below 64 lowers a 64 too. A measurement knob
- *        (VARKA-620): a benchmark sets it to price depths past a cap, and no session conf sets it.
+ *        width, and for one of those two and the double lane there; 16 for any other, all of
+ *        these at 128 bits included); any other value is the cap on every lane at every width, so
+ *        one below 64 lowers a 64 too. A measurement knob (VARKA-620): a benchmark sets it to
+ *        price depths past a cap, and no session conf sets it.
  * @param uncountedMainLoop whether the main lane-group loop, and the epilogue loop of a kernel
  *        that converts between lanes or whose narrowing load spans more than one group, step by a
  *        value C2 cannot fold ({@link VarkaLoopStride#one()} times the lane count) rather than by
@@ -600,12 +601,13 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        the warm-up releases the kernel still allocating. True keeps every range check in the
  *        loop and every answer the same.
  * @param chainCapLongBits the width in bits of the long vector that the auto
- *        {@code maxChainDepth} of a tree of the long lane, alone or beside the int one, is
- *        resolved for ({@link VarkaEmitBudget#longVectorBits}), or 0, the default, for the width
- *        this compile emits at. A session names the driver's width here (sql/core's
- *        {@code VarkaSessionEmit}, VARKA-697), so that the plan's compile and an executor's admit
- *        the same trees; the session fills only the auto (0) case, so an explicit value on either
- *        side decides. It changes which trees are admitted and no byte of one that is.
+ *        {@code maxChainDepth} of a tree of the long lane, alone, beside the int one or beside
+ *        the int and the double one, is resolved for ({@link VarkaEmitBudget#longVectorBits}), or
+ *        0, the default, for the width this compile emits at. A session names the driver's width
+ *        here (sql/core's {@code VarkaSessionEmit}, VARKA-697), so that the plan's compile and an
+ *        executor's admit the same trees; the session fills only the auto (0) case, so an explicit
+ *        value on either side decides. It changes which trees are admitted and no byte of one that
+ *        is.
  * @param decimalLoad how a {@code DecimalColumn} takes its rows' low words out of a lane group's
  *        two vectors of sixteen-byte slots (VARKA-347 2.2): see {@link DecimalLoad}. A 128-bit
  *        column's word pair keeps the {@code rearrange} under every value, so every shape without
@@ -776,6 +778,10 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        two baked long lanes where a level names no instruction for a long's conversion to a
  *        double, and {@link LongDivide#CORRECTED} elsewhere
  *        ({@link VarkaDivisionLowering#longDivideForm}). The int lane is unaffected.
+ * @param nanosForm whether a kernel that only copies long columns, as the cast of a nanosecond
+ *        timestamp to microseconds is, copies them by vectors or a row at a time (VARKA-699): see
+ *        {@link NanosForm}. The answers are the same. {@link NanosForm#PARTS}, the default, is the
+ *        vectors
  * @param checkedIntMultiply which tree the compiler builds for Spark's int {@code *} or
  *        {@code try_multiply} whose operands' bounds do not rule out overflow (VARKA-95): see
  *        {@link CheckedIntMultiply}. The answers are the same. {@link CheckedIntMultiply#HALVES},
@@ -915,6 +921,7 @@ public record VarkaEmitOptions(
     boolean stripCalls,
     TableLookupForm tableLookup,
     LongDivide longDivide,
+    NanosForm nanosForm,
     CheckedIntMultiply checkedIntMultiply,
     boolean clockTurns,
     boolean mathPortSin,
@@ -1039,6 +1046,15 @@ public record VarkaEmitOptions(
    * {@link VarkaDivisionLowering#longDivideForm} names for the options' level and lane count.
    */
   public enum LongDivide { CORRECTED, HALF_FIRST, AUTO }
+
+  /**
+   * How a kernel computes on a nanosecond timestamp ({@link VarkaEmitOptions#nanosForm}).
+   * {@link #PARTS} reads the value as it is stored, microseconds and the nanoseconds within one,
+   * by vectors. {@link #SCALAR} does too, a row at a time, and only where the kernel is a copy: the
+   * cast to microseconds and whatever else gives a long column as it is ({@link VarkaScalarCopy}).
+   * {@link #AUTO} is whichever of the two {@link VarkaScalarCopy#form} names for the lane count.
+   */
+  public enum NanosForm { PARTS, SCALAR, AUTO }
 
   /**
    * The checked int multiply's form ({@link VarkaEmitOptions#checkedIntMultiply}). Both read the
@@ -1414,6 +1430,7 @@ public record VarkaEmitOptions(
       .stripCalls(true)
       .tableLookup(TableLookupForm.AUTO)
       .longDivide(LongDivide.AUTO)
+      .nanosForm(NanosForm.PARTS)
       .checkedIntMultiply(CheckedIntMultiply.HALVES)
       .clockTurns(true)
       .mathPortSin(true)
@@ -1483,6 +1500,9 @@ public record VarkaEmitOptions(
     }
     if (longDivide == null) {
       throw VarkaErrors.illegalArgument("longDivide must not be null");
+    }
+    if (nanosForm == null) {
+      throw VarkaErrors.illegalArgument("nanosForm must not be null");
     }
     if (checkedIntMultiply == null) {
       throw VarkaErrors.illegalArgument("checkedIntMultiply must not be null");
@@ -1616,6 +1636,7 @@ public record VarkaEmitOptions(
       b.stripCalls = stripCalls;
       b.tableLookup = tableLookup;
       b.longDivide = longDivide;
+      b.nanosForm = nanosForm;
       b.checkedIntMultiply = checkedIntMultiply;
       b.clockTurns = clockTurns;
       b.mathPortSin = mathPortSin;
@@ -1716,6 +1737,7 @@ public record VarkaEmitOptions(
     private boolean stripCalls;
     private TableLookupForm tableLookup;
     private LongDivide longDivide;
+    private NanosForm nanosForm;
     private CheckedIntMultiply checkedIntMultiply;
     private boolean clockTurns;
     private boolean mathPortSin;
@@ -2159,6 +2181,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder nanosForm(NanosForm form) {
+      this.nanosForm = form;
+      return this;
+    }
+
     public Builder checkedIntMultiply(CheckedIntMultiply form) {
       this.checkedIntMultiply = form;
       return this;
@@ -2292,6 +2319,7 @@ public record VarkaEmitOptions(
           stripCalls,
           tableLookup,
           longDivide,
+          nanosForm,
           checkedIntMultiply,
           clockTurns,
           mathPortSin,
@@ -2707,6 +2735,11 @@ public record VarkaEmitOptions(
   /** How every long-lane {@code ConstDivide} is written ({@link #longDivide}). */
   public VarkaEmitOptions withLongDivide(LongDivide form) {
     return toBuilder().longDivide(form).build();
+  }
+
+  /** How a kernel that only copies long columns copies them ({@link #nanosForm}). */
+  public VarkaEmitOptions withNanosForm(NanosForm form) {
+    return toBuilder().nanosForm(form).build();
   }
 
   /** The tree of a checked int multiply ({@link #checkedIntMultiply}). */

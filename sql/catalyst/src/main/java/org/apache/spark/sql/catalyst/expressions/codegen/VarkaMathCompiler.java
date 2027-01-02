@@ -207,10 +207,10 @@ final class VarkaMathCompiler {
       case Sinh f -> () -> portOrCall(MathFn.SINH, f.child(), inputs, literals, sink);
       case Cosh f -> () -> portOrCall(MathFn.COSH, f.child(), inputs, literals, sink);
       case Tanh f -> () -> portOrCall(MathFn.TANH, f.child(), inputs, literals, sink);
-      case Asinh f -> () -> operand(f.child(), inputs, literals, sink).map(v ->
+      case Asinh f -> () -> inverseOperand(f, f.child(), inputs, literals, sink).map(v ->
           VarkaMathHyperbolic.asinh(v, d -> VarkaNodeCompiler.doubleSlot(d, sink),
               sink.floatingFault()));
-      case Acosh f -> () -> operand(f.child(), inputs, literals, sink).map(v ->
+      case Acosh f -> () -> inverseOperand(f, f.child(), inputs, literals, sink).map(v ->
           VarkaMathHyperbolic.acosh(v, d -> VarkaNodeCompiler.doubleSlot(d, sink),
               sink.floatingFault()));
       case Atanh f -> () -> operand(f.child(), inputs, literals, sink).map(v ->
@@ -612,6 +612,18 @@ final class VarkaMathCompiler {
         && !VarkaMathPort.atan2FinishesEveryLane(literalValue(f.left()), literalValue(f.right()));
   }
 
+  /**
+   * The operand {@code x} of {@code asinh} or {@code acosh}, {@code f}, or a decline where C2
+   * lowers no mask of the double lane (VARKA-689). {@code atanh} was timed slower under a
+   * {@code max} alone, by the cost of handing its batch over, and keeps its kernel.
+   */
+  private static Optional<VarkaVectorIR> inverseOperand(Expression f, Expression x,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return sink.declinesTwoLaneChecks()
+        ? sink.decline(VarkaKernelPlan.TWO_LANE_INVERSE_HYPERBOLIC_REASON, f)
+        : operand(x, inputs, literals, sink);
+  }
+
   /** The double operand of a math function, compiled; a value on another lane declines. */
   private static Optional<VarkaVectorIR> operand(Expression x, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
@@ -626,10 +638,14 @@ final class VarkaMathCompiler {
   /**
    * {@code fn(x)} under Spark's domain null, null where {@code x <= asymptote}: {@code 0.0} for
    * {@code ln}, {@code log10} and {@code log2}, {@code -1.0} for {@code log1p}
-   * ({@code UnaryLogExpression.yAsymptote}).
+   * ({@code UnaryLogExpression.yAsymptote}). That null is a mask, so it declines where C2 lowers
+   * none of the double lane (VARKA-689).
    */
   private static Optional<VarkaVectorIR> logOf(MathFn fn, double asymptote, Expression x,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_LOGARITHM_REASON, x);
+    }
     return operand(x, inputs, literals, sink).map(v -> VarkaMathDomain.nullAtOrBelow(fn, v,
         VarkaNodeCompiler.doubleSlot(asymptote, sink), mathValue(fn, v, inputs.size(), sink),
         sink.floatingFault()));
