@@ -33,8 +33,9 @@ the reason for the fallback, behind the gates of 2.8, and answers in their fixed
    (3.2).
 3. **A function's name may have parts**, `system.builtin.reflect` (`getFunctionMultiparts`). Only
    names of one part are allowed.
-4. **The documented names can be counted.** The 1,268 rows of `coverage.json` use 130 names
-   followed by a bracket, `in`, `and`, `not` and `when` among them, which are no functions.
+4. **The documented names can be counted.** The 1,534 rows of `coverage.json` (2 January 2027) use
+   134 names followed by a bracket, `in`, `and`, `not` and `when` among them, which are no
+   functions.
 5. **Today's tool starts sbt for each question** (`dev/varka_emit.sh`). A reader would wait for it
    each time.
 6. **The listing needs a fresh JVM.** `-XX:CompileCommand=print` is given at the start, and C2's

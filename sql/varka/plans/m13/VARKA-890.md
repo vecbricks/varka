@@ -11,8 +11,9 @@ Row K of `PLAN.md`: point 3 of its 2.5, for goal G6. The owner may drop it (sect
 a alone is then still of use (3.5).
 
 **Done when** a reader feeds rows of their own to each expression of the deep set and sees each
-lane after each step, and a check holds the interpreter to `VarkaReference` and its declines to the
-kernel.
+lane after each step, except for the kinds that are recorded only (3.2; today `sin(x)`), whose
+pages offer the recorded rows and say so, and a check holds the interpreter to `VarkaReference` and
+its declines to the kernel.
 
 ## 2. The admission check, done
 
