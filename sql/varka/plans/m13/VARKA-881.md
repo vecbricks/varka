@@ -82,7 +82,10 @@ would delete them, and `check` would report each as "no row's record". So:
 **One lane count, and which options.** The bytes suite pins two widths, 4 and 16 lanes of an int.
 This record takes **16**, 512 bits, and with it 8 for a long lane, by that suite's own
 `emitOptions`, which becomes a helper that both call. `shape` is the hash under the default
-options, the one that a user's log shows; a forced lane count is an option and would change it.
+options, the one that a user's log shows; a forced lane count is an option and would change it. The
+defaults are not what every host runs: on AVX2 and on Arm `sin(x)` is a call, and on AVX2 a long
+division has another form. A row's page says for which host its IR is, AVX-512 on x86, and row
+882's `forms.json` has the others for the deep set.
 
 `VarkaIrRecordsSuite` renders all records and compares each with its file. With
 `VARKA_IR_REGEN=true` it writes them: `VarkaRowFiles.write("ir", text)`, which calls `--split ir`.

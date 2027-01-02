@@ -150,7 +150,13 @@ Without it `VarkaEmitDump` calls `compilePartial` alone, and the 430 conditions 
     { "sql", "catalyst": [...], "nodes": [ {"line": 2, "text": "divc:3600000000000",
         "sql": [{"from": 0, "to": 7, "own": true}], "emitted_by": [{"file", "line", "count"}] } ],
       "methods": { "loopDense0": [ {"bci": 12, "line": 2, "text": "..."} ] },
-      "spark": {"analyzed", "compiled", "java"} }
+      "spark": { "analyzed": [ {"depth": 0, "text": "hourstime(t)", "sql": {"from": 0, "to": 7}} ],
+                 "compiled": [ ... ], "java": "..." } }
+
+Each line of Spark's trees has its place in the SQL, by the recorder's rule of 3.1, so that row 889
+can mark it; where an expression has no place of its own, that of its parent. A node that the
+decimal lowering made has `"from"`, the numbers of the nodes it came from, by `origins`. The Java
+is text without places.
 
 It is the form that rows 882 and 889 read. It is made on demand for the deep set, and by 5.4 for
 every row. It is not committed for every row: a file with line numbers of Varka's sources would go
