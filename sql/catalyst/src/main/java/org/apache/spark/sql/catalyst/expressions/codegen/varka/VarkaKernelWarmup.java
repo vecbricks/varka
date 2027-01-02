@@ -32,6 +32,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.IntSupplier;
 
 import javax.management.ObjectName;
 
@@ -105,11 +106,16 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmth
  * warm-up was queued is released, waiting included, and its tasks then run the kernel, which the
  * warm-up's calls have already profiled.
  *
- * <p><b>What it cannot reach.</b> A kernel emitted for a lane count other than the JVM's preferred
- * one ({@code VarkaEmitOptions.lanesOverride}) is warmed like any other and never earns a verdict:
- * the template warm-up compiles the shared Vector API templates for the preferred species only, so
- * every call of such a kernel boxes, and the warm-up ends at its deadline with the shape released.
- * Production leaves the override at zero; it is set by the suites and the option matrix.
+ * <p><b>A kernel that allocates for good.</b> C2 can finish a kernel and leave it allocating: where
+ * the CPU lacks an operation, as x86 does a mask of two 64-bit lanes, the library's own Java code
+ * runs in its place, and a mask or a vector can also stay an object in code that is compiled
+ * otherwise. No later probe of such a kernel is clean. So once {@link Settling} sees its allocation
+ * unchanged while C2 has nothing to do, the warm-up releases it, a few seconds after it began
+ * rather than at its deadline, and the next shape gets the thread. A kernel emitted for a lane
+ * count other than the JVM's preferred one ({@code VarkaEmitOptions.lanesOverride}) is another
+ * such: the template warm-up compiles the shared Vector API templates for the preferred species
+ * only, so its every call boxes. Production leaves the override at zero; it is set by the suites
+ * and the option matrix.
  *
  * <p><b>Who gets one.</b> Only a kernel emitted to be warmed ({@link VarkaShapeKey#warmed}), which
  * a session asks for when its warm-up is on and {@link #canWarm} says this JVM can: that name is
@@ -183,6 +189,15 @@ public final class VarkaKernelWarmup {
   static final int PACE_MILLIS = 5;
 
   /**
+   * Probes that allocate the same to the byte between two looks of {@link Settling} at C2: about a
+   * second of them. HotSpot reads a method's counters once in 128 calls or oftener
+   * ({@code Tier0InvokeNotifyFreqLog}), which is 64 probes, and by {@link #SPIN_CALLS} they are
+   * past the threshold of an unloaded C2. So a second that C2 stays idle through leaves no compile
+   * of the kernel to come.
+   */
+  static final int STEADY_PROBES = 200;
+
+  /**
    * How long after its warm-up was queued a shape waits for the verdict before it is released,
    * time in the queue included. A hundred-entry kernel is some fifty methods per driver that C2
    * compiles one after another on a four-core machine's two compiler threads, which takes
@@ -201,6 +216,39 @@ public final class VarkaKernelWarmup {
     return allocated <= allowance
         && allocated <= Long.MAX_VALUE / COMPILED_DROP
         && allocated * COMPILED_DROP <= first;
+  }
+
+  /**
+   * Whether C2 is done with a kernel that goes on allocating. Unchanged allocation alone does not
+   * say so: an interpreted loop whose compile waits in C2's queue allocates the same in each probe
+   * too. Nor does an idle C2 alone: it may not have been asked yet. So the allocation has to stay
+   * the same through {@link #STEADY_PROBES} probes that began and ended with C2 idle. Where the
+   * queue cannot be read, or C2 is never found idle, the answer stays no and the deadline decides.
+   */
+  static final class Settling {
+    private long last = -1;
+    private int unchanged;
+    private boolean idleBefore;
+
+    /**
+     * Takes the bytes of the next probe; {@code c2Load} is {@link VarkaKernelWarmup#c2Load} and is
+     * called once in {@link #STEADY_PROBES} probes at most, since it stops the JVM for a moment.
+     */
+    boolean settled(long allocated, IntSupplier c2Load) {
+      if (allocated != last) {
+        last = allocated;
+        unchanged = 0;
+        idleBefore = false;
+        return false;
+      }
+      if (++unchanged % STEADY_PROBES != 0) {
+        return false;
+      }
+      boolean idle = c2Load.getAsInt() == 0;
+      boolean settled = idle && idleBefore;
+      idleBefore = idle;
+      return settled;
+    }
   }
 
   /**
@@ -256,10 +304,17 @@ public final class VarkaKernelWarmup {
   /**
    * One finished warm-up: how it ended, what it ran, how long the job waited in the queue and
    * then ran, and the evidence - what the first probe block allocated, with the kernel surely not
-   * compiled yet, against what the last one did. For the cold-start benchmark and diagnostics.
+   * compiled yet, against what the last one did. {@code settled} says that the warm-up released a
+   * kernel C2 had finished with and that allocates all the same ({@link Settling}). For the
+   * cold-start benchmark and diagnostics.
    */
   public record Outcome(String shapeHash, State state, int calls, long rows, long queuedNanos,
-      long runNanos, long firstProbeBytes, long lastProbeBytes) {
+      long runNanos, long firstProbeBytes, long lastProbeBytes, boolean settled) {
+
+    /** What the last probe block allocated for each row it ran, rounded up. */
+    public long lastProbeBytesPerRow() {
+      return Math.ceilDiv(lastProbeBytes, (long) PROBE_CALLS * PROBE_ROWS);
+    }
   }
 
   /**
@@ -388,15 +443,15 @@ public final class VarkaKernelWarmup {
             + VarkaVectorTemplateWarmup.c2Compiling(text);
   }
 
-  // What the JIT was doing when the last warm-up was released at its deadline; see jitState.
+  // What the JIT was doing when the last warm-up was released still allocating; see jitState.
   private static volatile String lastReleaseJitState = "";
 
   /**
-   * The JIT's state when the most recent warm-up ran out of its {@link #deadlineSeconds()}, or
-   * empty if none has: the compile queue, the compilers' total time and the code cache's use.
-   * A release at the deadline means C2 never finished the kernel, and this is what says whether
-   * the queue was backed up behind other methods, the compilers were off, or the cache was full
-   * (VARKA-295).
+   * The JIT's state when the most recent warm-up released a kernel that still allocated, settled
+   * or at its {@link #deadlineSeconds()}, or empty if none has: the compile queue, the compilers'
+   * total time, the code cache's use and the kernel's compiled methods. For a release at the
+   * deadline this says whether the queue was backed up behind other methods, the compilers were
+   * off, or the cache was full (VARKA-295).
    */
   public static String lastReleaseJitState() {
     return lastReleaseJitState;
@@ -451,7 +506,7 @@ public final class VarkaKernelWarmup {
    * {@code run} are told apart. Three limits: the list names classes, not loaders, so a shape
    * emitted again under a new loader while the old one is alive shows both classes' code; it does
    * not mark an OSR compile, which a call still enters interpreted; and it prints the whole code
-   * cache, which this pays once per shape that has already waited out its deadline.
+   * cache, which this pays once per shape released while it still allocates.
    */
   private static void appendKernelCode(StringBuilder state, Class<?> kernelClass) {
     try {
@@ -772,6 +827,8 @@ public final class VarkaKernelWarmup {
       int calls = 0;
       long rowsRun = 0;
       int clean = 0;
+      var settling = new Settling();
+      boolean settled = false;
       boolean noBoxes = false;
       long firstProbeBytes = -1;
       long lastProbeBytes = -1;
@@ -815,6 +872,14 @@ public final class VarkaKernelWarmup {
             }
           } else if (!blockClean(allocated, allowance, firstProbeBytes)) {
             clean = 0;
+            if (calls >= SPIN_CALLS && settling.settled(allocated, VarkaKernelWarmup::c2Load)) {
+              settled = true;
+              warmth.release();
+              lastReleaseJitState = jitState(kernel.getClass());
+              why = "C2 is done with it and it still allocates " + allocated + " bytes a probe; "
+                  + lastReleaseJitState;
+              break;
+            }
           } else if (++clean >= CLEAN_PROBES) {
             if (warmth.markCompiled()) {
               outcome = State.COMPILED;
@@ -847,7 +912,7 @@ public final class VarkaKernelWarmup {
       }
       long finished = System.nanoTime();
       record(new Outcome(shapeHash, outcome, calls, rowsRun, started - queuedAt,
-          finished - started, firstProbeBytes, lastProbeBytes));
+          finished - started, firstProbeBytes, lastProbeBytes, settled));
       event.end();
       if (event.shouldCommit()) {
         event.shapeHash = shapeHash;

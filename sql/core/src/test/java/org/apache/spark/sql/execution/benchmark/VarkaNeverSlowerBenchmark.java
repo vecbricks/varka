@@ -79,9 +79,10 @@ import org.apache.spark.storage.RDDInfo;
  *
  * <p>The kernel warm-up is on, as it is by default: a new kernel's batches take the row path until
  * C2 has compiled it. A row is therefore timed only once the warm-ups its query starts have ended
- * ({@link #planWarmed}). With the warm-up off the timed batches themselves get a kernel compiled,
- * which can take many seconds. The {@code run} line says which of the two a run was, since their
- * times do not compare.
+ * ({@link #planWarmed}). A kernel that C2 has finished with and that allocates all the same is
+ * timed like any other, as production serves it, and its line says how much it allocates. With the
+ * warm-up off the timed batches themselves get a kernel compiled, which can take many seconds. The
+ * {@code run} line says which of the two a run was, since their times do not compare.
  *
  * <p>Properties, each empty by default:
  * <ul>
@@ -432,9 +433,20 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
   /**
    * One query planned once on one session, and run once: what ran, its plan's class, the batches
    * its kernels took and those they handed on, and the RDD to time, absent when the run raised.
+   * {@code allocates} is what its compiled kernel still allocates, in bytes a row, or 0.
    */
   record Planned(Status status, String fusion, long kernelBatches, long otherBatches,
-      Optional<RDD<?>> rdd, String error) {}
+      Optional<RDD<?>> rdd, String error, long allocates) {
+
+    Planned(Status status, String fusion, long kernelBatches, long otherBatches,
+        Optional<RDD<?>> rdd, String error) {
+      this(status, fusion, kernelBatches, otherBatches, rdd, error, 0);
+    }
+
+    Planned allocating(long bytesPerRow) {
+      return new Planned(status, fusion, kernelBatches, otherBatches, rdd, error, bytesPerRow);
+    }
+  }
 
   /** The plan of a row's values: {@code plan} below the aggregates of {@link Consumer#MAX}. */
   private static SparkPlan belowConsumer(SparkPlan plan) {
@@ -477,9 +489,13 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
    * longer than {@code waitMillis}, gave up or failed. Nothing warms such a kernel again while its
    * class is in the cache. The cache is therefore emptied after that row, and after one that
    * another table may serve, or the next query of the same shape would be timed uncompiled.
+   *
+   * <p>A kernel that is compiled and still allocates is no such row: its warm-up says so
+   * ({@link VarkaKernelWarmup.Outcome#settled}), and the plan returned holds its bytes a row.
    */
   static Planned planWarmed(SparkSession session, String query, long waitMillis) {
     String uncompiled = "";
+    long allocates = 0;
     for (int k = 0; k < MAX_WARM_UP_RUNS; k++) {
       Set<VarkaKernelWarmup.Outcome> before = new HashSet<>(VarkaKernelWarmup.recentOutcomes());
       Planned planned = plan(session, query);
@@ -495,6 +511,11 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
       if (!ended.stream().allMatch(VarkaNeverSlowerBenchmark::warmed)) {
         uncompiled = ended + "; " + VarkaKernelWarmup.lastReleaseJitState();
       }
+      for (VarkaKernelWarmup.Outcome outcome : ended) {
+        if (outcome.settled()) {
+          allocates = Math.max(allocates, outcome.lastProbeBytesPerRow());
+        }
+      }
       if (ended.isEmpty()) {
         if (planned.status() == Status.KERNEL && !uncompiled.isEmpty()) {
           return cold(planned, uncompiled);
@@ -502,7 +523,7 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
         if (planned.status() == Status.FALLBACK) {
           dropKernels();
         }
-        return planned;
+        return planned.allocating(allocates);
       }
     }
     return cold(plan(session, query), "each of " + MAX_WARM_UP_RUNS + " runs started a warm-up");
@@ -532,13 +553,15 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
   }
 
   /**
-   * Whether a warm-up left its kernel as good as compiled: C2 compiled it, or it allocates nothing
-   * uncompiled, so that there was nothing to wait for. The latter ends after the calls that ask
-   * C2 for its compile. A warm-up that gave up had its whole time, and one whose kernel failed has
-   * no probe, since the calls before the first take every argument the later ones do.
+   * Whether a warm-up left its kernel as good as compiled: C2 compiled it, clean or still
+   * allocating, or it allocates nothing uncompiled, so that there was nothing to wait for. The
+   * last ends after the calls that ask C2 for its compile. A warm-up that gave up had its whole
+   * time, and one whose kernel failed has no probe, since the calls before the first take every
+   * argument the later ones do.
    */
   static boolean warmed(VarkaKernelWarmup.Outcome outcome) {
     return outcome.state() == VarkaKernelWarmth.State.COMPILED
+        || outcome.settled()
         || (outcome.firstProbeBytes() >= 0
             && outcome.queuedNanos() + outcome.runNanos()
                 < TimeUnit.SECONDS.toNanos(VarkaEmitterTestSupport.warmupDeadlineSeconds()));
@@ -584,7 +607,8 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
   /**
    * The line of one row that {@code dev/varka_never_slower.py} reads; its times may be absent.
    * {@code fellBack} says that the row's kernel handed a batch of an earlier table back, so that
-   * its times over this one do not speak for ordinary values.
+   * its times over this one do not speak for ordinary values. A kernel that still allocates adds a
+   * field at the end, its bytes a row.
    */
   static String line(Row row, Values values, boolean fellBack, Planned planned,
       Optional<List<Times>> times) {
@@ -598,6 +622,9 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
       times.get().forEach(t -> fields.addAll(List.of(t.best(), t.median())));
     } else {
       fields.addAll(List.of("-", "-", "-", "-"));
+    }
+    if (planned.status() == Status.KERNEL && planned.allocates() > 0) {
+      fields.add(planned.allocates());
     }
     return fields.stream().map(String::valueOf).collect(Collectors.joining("\t"));
   }
@@ -735,6 +762,11 @@ public class VarkaNeverSlowerBenchmark extends VarkaSqlBenchmarkBase {
         times = Optional.of(planted ? timed.reversed() : timed);
       }
       note(line(row, values, fellBack.contains(row), planned, times));
+      if (planned.allocates() > 0) {
+        // Only a warm-up says that the kernel allocates, so the row under the next consumer, whose
+        // kernel is the same, needs one of its own.
+        dropKernels();
+      }
     }
     sessions.forEach(session -> session.catalog().clearCache());
     return next;

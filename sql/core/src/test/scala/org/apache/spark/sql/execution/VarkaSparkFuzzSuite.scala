@@ -363,14 +363,16 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
         outcomes.foreach { o =>
           verdicts(o.state().toString) = verdicts.getOrElse(o.state().toString, 0) + 1
         }
-        // A release at the deadline is not a failure here, only evidence for the open question
-        // of why a kernel misses its verdict (VARKA-295): the JIT's state at the release and,
-        // when the recording runs, its account of the kernel. The warm-up also releases a kernel
-        // with nothing to wait for, or one that failed; those are counted, not reported.
-        val (atDeadline, early) = outcomes.filter(_.state() == VarkaKernelWarmth.State.RELEASED)
-          .partition(o => o.queuedNanos() + o.runNanos() >= warmupDeadline * 1000000000L)
+        // The release of a kernel that still allocates, settled or at the deadline, is not a
+        // failure here, only evidence for the open question of why a kernel misses its verdict
+        // (VARKA-295): the JIT's state at the release and, when the recording runs, its account of
+        // the kernel. The warm-up also releases a kernel with nothing to wait for, or one that
+        // failed; those are counted, not reported.
+        val (allocating, early) = outcomes.filter(_.state() == VarkaKernelWarmth.State.RELEASED)
+          .partition(o => o.settled() ||
+            o.queuedNanos() + o.runNanos() >= warmupDeadline * 1000000000L)
         releasedEarly += early.size
-        atDeadline.zipWithIndex.foreach { case (o, n) =>
+        allocating.zipWithIndex.foreach { case (o, n) =>
           // The recording is read once, for the composition's first release: reading it stops it,
           // and a new one would have missed every later release's warm-up.
           val account = evidence match {
@@ -384,8 +386,8 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
             case None => "JIT evidence not recorded"
           }
           // In the test's report rather than the log, whose lines the test logger cuts short.
-          // The JIT state is the last deadline release's, which this one is unless two were.
-          info(s"iteration $it: a kernel was released at the deadline without its verdict: $o; " +
+          // The JIT state is the last such release's, which this one is unless two were.
+          info(s"iteration $it: a kernel was released without its verdict: $o; " +
             s"${VarkaKernelWarmup.lastReleaseJitState()}; $account")
         }
         result.foreach { kind =>

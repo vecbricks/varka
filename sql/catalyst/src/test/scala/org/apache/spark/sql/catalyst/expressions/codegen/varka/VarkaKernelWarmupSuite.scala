@@ -23,6 +23,7 @@ import javax.management.ObjectName
 
 import scala.collection.mutable
 import scala.jdk.CollectionConverters._
+import scala.util.Using
 
 import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmth.State
@@ -332,6 +333,67 @@ class VarkaKernelWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(entry.warmth().state() === State.RELEASED)
     assert(outcome.state() === State.RELEASED, outcome)
     assert(outcome.calls() < VarkaKernelWarmup.SPIN_CALLS, outcome)
+  }
+
+  test("a kernel is settled once its allocation stays the same between two looks at an idle C2") {
+    val steady = VarkaKernelWarmup.STEADY_PROBES
+    // The probe that settles the kernel, if one does, and how often C2's load was read.
+    def settledAt(bytes: Iterator[Long], loads: Int*): (Option[Int], Int) = {
+      val settling = new VarkaKernelWarmup.Settling
+      var looks = 0
+      val load: java.util.function.IntSupplier = () => {
+        looks += 1
+        loads(math.min(looks, loads.size) - 1)
+      }
+      val probe = bytes.zipWithIndex.collectFirst { case (b, k) if settling.settled(b, load) => k }
+      (probe, looks)
+    }
+    def same: Iterator[Long] = Iterator.fill(6 * steady)(475520L)
+    assert(settledAt(same, 0) === (Some(2 * steady), 2))
+    // A loop whose compile waits allocates the same in each probe too: C2 is not idle then.
+    assert(settledAt(same, 1) === (None, 5))
+    assert(settledAt(same, 0, 1, 0, 0) === (Some(4 * steady), 4))
+    // A load that cannot be read says nothing.
+    assert(settledAt(same, -1) === (None, 5))
+    // A compile that lands changes the bytes, and the stretch begins again.
+    val landing = Iterator.fill(2 * steady)(900000L) ++ same
+    assert(settledAt(landing, 0) === (Some(4 * steady), 3))
+    // Allocation that never stays the same never asks C2, whose answer stops the JVM each time.
+    assert(settledAt(Iterator.tabulate(6 * steady)(k => 1000L + k % 2), 0) === (None, 0))
+  }
+
+  test("a kernel that allocates for good is released as settled, long before its deadline",
+      C2Code) {
+    assume(VarkaKernelWarmup.canWarm(), "this JVM cannot warm kernels")
+    // Stands in for a kernel C2 compiles and leaves allocating, which depends on the CPU: each
+    // call makes one array that escapes, so its allocation never changes.
+    val boxing = new VarkaFusedKernel {
+      @volatile var box: Array[Byte] = _
+      override def run(srcData: Array[Long], srcValidity: Array[Long], srcNullCount: Array[Int],
+          dstData: Array[Long], dstValidity: Array[Long], scalarArgs: Array[Int],
+          length: Int): Int = {
+        box = new Array[Byte](100000)
+        0
+      }
+    }
+    val warmth = new VarkaKernelWarmth
+    assert(warmth.tryClaim())
+    val queued = Using.resource(Arena.ofConfined()) { arena =>
+      val data = arena.allocate(64 * 4L, 64)
+      VarkaKernelWarmup.start(warmth, "allocates000000", boxing, false,
+        Array(data.address()), Array(0L), Array(0), Array(4), false, 64, Array(8),
+        Array.empty[Int], Array.empty[Long])
+    }
+    assert(queued, "the warm-up was not queued")
+    assert(VarkaKernelWarmup.awaitIdle(150000), "the warm-up did not finish")
+    val outcome = VarkaKernelWarmup.recentOutcomes().asScala.last
+    assert(outcome.shapeHash() === "allocates000000")
+    assert(outcome.settled(), s"$outcome; ${VarkaKernelWarmup.lastReleaseJitState()}")
+    assert(outcome.state() === State.RELEASED && warmth.state() === State.RELEASED)
+    assert(outcome.calls() >= VarkaKernelWarmup.SPIN_CALLS)
+    // Four calls of a hundred thousand bytes over 4096 rows, and the arrays' headers.
+    assert(outcome.lastProbeBytesPerRow() === 98L, outcome)
+    assert(VarkaKernelWarmup.lastReleaseJitState().startsWith("JIT: "))
   }
 
   test("a claim goes to exactly one caller, and handing it back lets another take it") {

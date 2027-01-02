@@ -165,14 +165,16 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
 
   test("a kernel is warmed if C2 compiled it or it had nothing to wait for") {
     val deadline = VarkaEmitterTestSupport.warmupDeadlineSeconds() * 1000000000L
-    def warmed(state: State, queued: Long, ran: Long, firstProbe: Long): Boolean =
-      VarkaNeverSlowerBenchmark.warmed(
-        new VarkaKernelWarmup.Outcome("hash", state, 100, 3200L, queued, ran, firstProbe, 9L))
+    def warmed(state: State, queued: Long, ran: Long, firstProbe: Long,
+        settled: Boolean = false): Boolean =
+      VarkaNeverSlowerBenchmark.warmed(new VarkaKernelWarmup.Outcome(
+        "hash", state, 100, 3200L, queued, ran, firstProbe, 9L, settled))
     assert(warmed(State.COMPILED, 0, deadline + 5, 9L))
     assert(warmed(State.RELEASED, 5, 1000000, 9L), "it had nothing to wait for")
     assert(!warmed(State.RELEASED, 0, deadline, 9L), "it gave up")
     assert(!warmed(State.RELEASED, deadline - 5, 5, 9L), "the time in the queue counts")
     assert(!warmed(State.RELEASED, 5, 1000000, -1L), "its kernel failed")
+    assert(warmed(State.RELEASED, deadline, 5, 9L, settled = true), "C2 is done with it")
   }
 
   test("the run's line says whether the kernel warm-up is on, as it is by default") {
@@ -192,6 +194,8 @@ class VarkaNeverSlowerQueriesSuite extends QueryTest with VarkaSharedSessions {
       Optional.of(times)) ===
       "row\ti + 1\tmax\tprojection\tInteger arithmetic\tkernel\tWHOLE\twide\t3\t0" +
       "\t40\t50\t10\t20")
+    assert(VarkaNeverSlowerBenchmark.line(row, Values.WIDE, false, planned.allocating(11),
+      Optional.of(times)).endsWith("\t40\t50\t10\t20\t11"), "its compiled kernel allocates")
     val raised = new Planned(Status.ERROR, "-", 0, 0, Optional.empty(), "why")
     assert(VarkaNeverSlowerBenchmark.line(row, Values.NARROW, true, raised,
       Optional.empty()) === "row\ti + 1\tmax\tprojection\tInteger arithmetic\terror\t-\t" +
