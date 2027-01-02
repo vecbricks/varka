@@ -397,7 +397,7 @@ public final class SelectionVectorOps {
   }
 
   /**
-   * The validity of the {@code count} copied rows, for values of either width, into a bitmap the
+   * The validity of the {@code count} copied rows, for values of any width, into a bitmap the
    * caller has zeroed: 64 rows of the selection at a time, so that {@link Long#compress} runs at
    * most once for them and its price does not depend on the lanes. It runs only where a kept row
    * is null: never for a column whose nulls cannot pass the condition, such as {@code a} and

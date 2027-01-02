@@ -439,7 +439,9 @@ Arrow's `copyFromSafe`: a test of the selection and a call for each row.
 **The admission check.** `VarkaFilterNarrowingBenchmark`, 5,000,000 rows, 90% of them kept at
 random, run 53236983175 (EPYC 7763, 256 bits) and run 53228397977 (EPYC 9V45, 512 bits), one run
 each. The cost is a column's copy beyond the copy of a `BIGINT` in its place, in ns a row; the share
-is of the whole query. The rule, written before the runs: build it at 2 ns and 15% or more.
+is of the whole query. The rule, written before the runs: build it at 2 ns and 15% or more. The
+files are `results/VARKA-915-filter-epyc7763.txt` and `results/VARKA-915-filter-epyc9v45.txt`, each
+with its provenance beside it; a time is taken from the rate, which has more digits.
 
 | column | EPYC 7763 | share | EPYC 9V45 | share |
 |---|---:|---:|---:|---:|
@@ -451,12 +453,12 @@ At 1% kept the cost is about 1 ns or less on both. No query there is slower than
 
 **What is built.** `SelectionVectorOps.compactFixed` reads 64 bits of the selection at a time and
 copies one value for each set bit, in a loop for each width. A `BOOLEAN` column's data is a bitmap
-and is packed as the validity is, 64 rows at a time. The validity takes the pass of 3.3. Arrow
-vectors of any other width keep the copy of a row at a time.
+and is packed as the validity is, 64 rows at a time. The validity takes the pass of 3.3. That is
+every fixed width Spark reads from Arrow, so the copy of a row at a time is gone.
 
 There is no vector form. x86 has `compress` for lanes of 1 and 2 bytes only with AVX-512 VBMI2, and
 a 256-bit vector holds two decimals. If the run after shows a cost left at 512 bits, that form is
-the next step for `SMALLINT`, `TINYINT` and `BOOLEAN`.
+the next step for `SMALLINT` and `TINYINT`.
 
 **Predictions, registered before the run.** At 90% kept, on both CPUs:
 

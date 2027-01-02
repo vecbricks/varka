@@ -302,7 +302,8 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
    *
    * <p>Columns whose input is a fixed-width Arrow vector with exactly the batch's rows compact by a
    * typed copy into a fresh Arrow vector of the same type (keeping them kernel-servable upstream
-   * of the next Varka node), by {@link SelectionVectorOps} where it has the width. So does the
+   * of the next Varka node), by {@link SelectionVectorOps}, which has the width of every one that
+   * an {@code ArrowColumnVector} reads. So does the
    * struct of a nanosecond timestamp, into a struct of the same field. Every other column goes
    * through one per-row pass with the standard row-to-column converter, the same machinery as the
    * projection residuals.
@@ -342,15 +343,13 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
       for (int j = 0; j < width; j++) {
         if (input.column(j) instanceof ArrowColumnVector acv
             && acv.getValueVector() instanceof BaseFixedWidthVector src
-            && src.getValueCount() == len) {
+            && src.getValueCount() == len && copiesWidth(src)) {
           // getTransferPair conjures an empty vector of the source's own type, so these two copies
           // serve every fixed-width Arrow type. It takes the source's field, whose metadata can be
           // part of the type: a UUID may be a 16-byte binary that only a tag tells from any other.
           var dst = (BaseFixedWidthVector) src.getTransferPair(src.getField(), taskAllocator())
               .getTo();
-          columns[j] = copiesWidth(src)
-              ? compactWidth(dst, src, selection, len, count, owned)
-              : compactByRow(dst, src, selection, len, count, owned);
+          columns[j] = compactWidth(dst, src, selection, len, count, owned);
         } else if (input.column(j) instanceof ArrowColumnVector acv
             && VarkaInputVectors.isNanosStruct(acv.getValueVector(), len)) {
           columns[j] = compactNanos(
@@ -420,8 +419,8 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
 
   /**
    * The compaction of fixed-width Arrow vectors of 4 bytes a value ({@code compactInts}), of 8
-   * ({@code compactLongs}), and of one bit, 1, 2 or 16 bytes ({@code compactFixed}); every other
-   * width keeps the copy of a row at a time below. It is a width check rather than a type check on
+   * ({@code compactLongs}), and of one bit, 1, 2 or 16 bytes ({@code compactFixed}). A vector of
+   * another width would take the generic pass. It is a width check rather than a type check on
    * purpose: the copy moves bits, so it serves any Arrow type of the right width.
    *
    * <p>For the first two the destination is allocated with one whole lane group of slack past
@@ -483,35 +482,6 @@ public class VarkaFilterEvaluator extends VarkaEvaluatorBase {
     } finally {
       VarkaMemorySanitizer.end();
     }
-  }
-
-  /**
-   * Allocates {@code dst} for {@code count} rows, copies the selected rows from {@code src}, and
-   * wraps it; the vector joins {@code owned} as soon as it can leak.
-   */
-  private ColumnVector compactByRow(BaseFixedWidthVector dst, BaseFixedWidthVector src,
-      VarkaSelection selection, int len, int count, List<ColumnVector> owned) {
-    try {
-      dst.allocateNew(Math.max(count, 1));
-    } catch (Throwable e) {
-      closeQuietly(dst, "a Varka compaction vector after a failed allocation");
-      throw e;
-    }
-    var wrapped = new VarkaOwnedArrowColumnVector(dst);
-    owned.add(wrapped);
-    // Nothing selected means nothing to scan for: the bitmap walk below is O(len) whatever it
-    // finds, and at 0% selectivity that walk was the whole cost of the column.
-    if (count > 0) {
-      int pos = 0;
-      for (int i = 0; i < len; i++) {
-        if (VarkaSelectionBitmap.isSet(selection.mask(), i)) {
-          dst.copyFromSafe(i, pos, src);
-          pos++;
-        }
-      }
-    }
-    dst.setValueCount(count);
-    return wrapped;
   }
 
   /**
