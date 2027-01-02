@@ -22,17 +22,20 @@ import java.time.Period
 
 import org.apache.spark.SparkArithmeticException
 import org.apache.spark.sql.{QueryTest, Row, SparkSession}
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaIntervalCompiler
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
+import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{IntegerType, StructField, StructType, YearMonthIntervalType}
 
 /**
- * `ym / num` for a literal integral `num`, the two YEAR-unit casts, and the error of
- * `make_ym_interval` over int columns, against the row engine.
+ * `ym / num` for a literal integral `num`, the two YEAR-unit casts, and the errors of
+ * `make_ym_interval` and `make_dt_interval` over int columns, against the row engine.
  * Spark rounds the quotient half away from zero (`IntMath.divide(.., HALF_UP)`) and raises on a
  * zero divisor and on `Int.MinValue / -1`; the kernel keeps the rounding on the int lane and
  * leaves both errors to the row engine, so the error tests run both engines and compare what each
- * did rather than naming an exception class.
+ * did rather than naming an exception class. Beside them, `try_multiply(ym, k)`, NULL where the
+ * product leaves the int (VARKA-103).
  */
 class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestWatchdog {
 
@@ -95,6 +98,15 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
     Row(-65536, -1, -1), Row(3, -1, 5), Row(0, 0, 0), Row(Int.MinValue, Int.MaxValue, 1),
     Row(null, null, null))
 
+  /** The factors of `try_multiply(ym, k)`: both signs, and a `BIGINT` one past the int. */
+  private val tryFactors = Seq(2L, -2L, 1L << 31)
+
+  /** The month counts at each factor's guard's ends and one past each, one inside, and a null. */
+  private def productRows: Seq[Row] = tryFactors.flatMap { k =>
+    val Array(lo, hi) = VarkaIntervalCompiler.yearMonthProductBounds(k)
+    Seq(lo - 1, lo, hi, hi + 1).map(v => Row(months(Math.toIntExact(v)), months(0)))
+  } ++ Seq(Row(months(7), months(0)), Row(null, months(0)))
+
   /**
    * Years and months, one table a pair whose count is no int, after a pair that fits: a product
    * past the int, one that the months would bring back, and a sum past each end.
@@ -117,6 +129,7 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
       register(name, data, schema)
     }
     for ((name, data) <- pairTables) register(name, data, pairSchema)
+    register("varka_ymd_products", productRows, pairSchema)
     register("varka_ymd_wrap", wrapRows, wrapSchema)
     for ((name, data) <- makeTables) register(name, data, makeSchema)
   }
@@ -158,14 +171,17 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
     checkFused("SELECT ym / CAST(-2147483648 AS INT) AS a FROM varka_ymd_rows")
   }
 
-  test("a zero or minus-one divisor, a long, decimal or column divisor stays unfused, and the " +
-      "two that raise raise the same error in both engines") {
-    for (query <- Seq("SELECT ym / 0 AS a FROM varka_ymd_ok",
-        "SELECT ym / -1 AS a FROM varka_ymd_min")) {
-      assertNotFused(varkaSpark.sql(query).queryExecution.executedPlan)
-      assert(checkSparkAnswerMaybeThrows(query).isInstanceOf[VarkaMaybeThrows.Raised],
-        s"$query: the row engine answered where Spark raises")
-    }
+  test("ym / -1 is the negated interval, and try_divide(ym, -1) is NULL at the least one") {
+    checkFused("SELECT ym / -1 AS a, ym / CAST(-1 AS TINYINT) AS b FROM varka_ymd_ok")
+    checkFused("SELECT try_divide(ym, -1) AS a FROM varka_ymd_min")
+  }
+
+  test("a zero divisor, a long, decimal or column divisor stays unfused, and the zero raises " +
+      "the same error in both engines") {
+    val zero = "SELECT ym / 0 AS a FROM varka_ymd_ok"
+    assertNotFused(varkaSpark.sql(zero).queryExecution.executedPlan)
+    assert(checkSparkAnswerMaybeThrows(zero).isInstanceOf[VarkaMaybeThrows.Raised],
+      s"$zero: the row engine answered where Spark raises")
     for (query <- Seq("SELECT ym / 2L AS a FROM varka_ymd_rows",
         "SELECT ym / 2.5 AS a FROM varka_ymd_rows",
         "SELECT ym / (i % 7 + 1) AS a FROM varka_ymd_rows")) {
@@ -199,6 +215,85 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
     }
   }
 
+  /** Both engines raise `condition` with one message, whose query context holds `fragment`. */
+  private def checkRaise(query: String, condition: String, fragment: String): Unit = {
+    for (ansi <- Seq(false, true)) withAnsi(ansi) {
+      withClue(s"$query, ansi $ansi") {
+        val actual = varkaSpark.sql(query)
+        assertFused(actual.queryExecution.executedPlan)
+        val got = intercept[SparkArithmeticException](actual.collect())
+        val want = intercept[SparkArithmeticException](spark.sql(query).collect())
+        assert(got.getCondition === condition)
+        assert(got.getMessage === want.getMessage)
+        assert(got.getMessage.contains("== SQL"), got.getMessage)
+        assert(got.getMessage.contains(fragment), got.getMessage)
+      }
+    }
+  }
+
+  test("ym / -1 raises INTERVAL_ARITHMETIC_OVERFLOW with the query's context, as the row " +
+      "engine does, alone, beside a fused entry and under a cast", PinsDefaults) {
+    for (output <- Seq("ym / -1 AS a", "ym / 2 AS b, ym / -1 AS a",
+        "CAST(ym / -1 AS INTERVAL YEAR TO MONTH) AS a")) {
+      checkRaise(s"SELECT $output FROM varka_ymd_min",
+        "INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION", "ym / -1")
+    }
+  }
+
+  test("a residual ym / 0 beside a fused entry raises INTERVAL_DIVIDED_BY_ZERO with the " +
+      "query's context, as the row engine does", PinsDefaults) {
+    checkRaise("SELECT ym / 2 AS b, ym / 0 AS a FROM varka_ymd_ok", "INTERVAL_DIVIDED_BY_ZERO",
+      "ym / 0")
+  }
+
+  test("make_dt_interval over an int column raises INTERVAL_ARITHMETIC_OVERFLOW with the " +
+      "query's context, as the row engine does, after the kernel declines its batch",
+      PinsDefaults) {
+    // The first row's days are the last that fit a long, and its five hours pass it.
+    val query = "SELECT make_dt_interval(i + 106751991, 5) AS a FROM varka_ymd_rows"
+    for (ansi <- Seq(false, true)) withAnsi(ansi) {
+      withClue(s"$query, ansi $ansi") {
+        val actual = varkaSpark.sql(query)
+        assertFused(actual.queryExecution.executedPlan)
+        val got = intercept[SparkArithmeticException](actual.collect())
+        val want = intercept[SparkArithmeticException](spark.sql(query).collect())
+        assert(got.getCondition === "INTERVAL_ARITHMETIC_OVERFLOW.WITHOUT_SUGGESTION")
+        assert(got.getMessage === want.getMessage)
+        assert(got.getMessage.contains("make_dt_interval(i + 106751991, 5)"), got.getMessage)
+      }
+    }
+  }
+
+  test("a day-time interval over a zero column raises INTERVAL_DIVIDED_BY_ZERO with the " +
+      "query's context, as the row engine does, after the kernel declines its batch",
+      PinsDefaults) {
+    // By the decimal the quotient is 17 levels deep, one past the chain cap at two long lanes, so
+    // the cap is that of a plan from a driver whose long vector has 256 bits, whatever this host's.
+    val options = VarkaColumnarToRowExec.currentEmitOptions
+    VarkaColumnarToRowExec.setEmitOptionsForTesting(options.withChainCapLongBits(256))
+    try {
+      // The level whose long conversions a column's division needs.
+      withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, "3") {
+        for (ansi <- Seq(false, true); divisor <- Seq("i", "CAST(i AS DECIMAL(12, 2))")) {
+          val query = s"SELECT CAST(i AS INTERVAL DAY) / $divisor AS a FROM varka_ymd_rows"
+          withAnsi(ansi) {
+            withClue(s"$query, ansi $ansi") {
+              val actual = varkaSpark.sql(query)
+              assertFused(actual.queryExecution.executedPlan)
+              val got = intercept[SparkArithmeticException](actual.collect())
+              val want = intercept[SparkArithmeticException](spark.sql(query).collect())
+              assert(got.getCondition === "INTERVAL_DIVIDED_BY_ZERO")
+              assert(got.getMessage === want.getMessage)
+              assert(got.getMessage.contains(s"CAST(i AS INTERVAL DAY) / $divisor"), got.getMessage)
+            }
+          }
+        }
+      }
+    } finally {
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(options)
+    }
+  }
+
   test("CAST(ymy AS INT) and the YEAR narrowing agree with the row engine") {
     checkFused("SELECT CAST(ymy AS INT) AS a, CAST(ymm AS INTERVAL YEAR) AS b, " +
       "CAST(ym AS INTERVAL YEAR) AS c FROM varka_ymd_rows")
@@ -210,43 +305,53 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
    * the answer is rows the kernel serves the query; the raise is the row engine's, after the
    * kernel declined the batch the checked arithmetic could not finish.
    */
-  private def checkComposed(query: String, table: String, raises: Boolean,
-      fuses: Boolean = true): Unit = {
+  private def checkComposed(query: String, table: String, raises: Boolean): Unit = {
     val sql = query.replace("TABLE", table)
     val (onVarka, plan) = runOutcome(varkaSpark, sql)
     val onSpark = expectedOutcome(sql, plan)
     VarkaMaybeThrows.difference(onSpark, onVarka).foreach(d => fail(s"$sql\n$d"))
     assert(onSpark.isInstanceOf[VarkaMaybeThrows.Raised] === raises, s"$sql: $onSpark")
-    if (fuses) {
-      // The plan is the executed one even when the query raised: the kernel is in it, and the
-      // raise came out of the row engine after the kernel declined the batch.
-      assertFused(plan.get)
-      if (!raises) assertKernelsRan(plan.get)
-    } else {
-      assertNotFused(plan.get)
-    }
+    // The plan is the executed one even when the query raised: the kernel is in it, and the
+    // raise came out of the row engine after the kernel declined the batch.
+    assertFused(plan.get)
+    if (!raises) assertKernelsRan(plan.get)
   }
 
   test("a division over a checked sum, product, literal interval or narrowing answers or " +
       "raises as the row engine does") {
     val queries = Seq(
       "SELECT (ym + ym2) / 7 AS a, (ym + ym2) / -12 AS b FROM TABLE",
-      // The checked product of a stored column is unbounded, so it declines at compile time.
+      // The product of a stored column by a literal is range-guarded.
       "SELECT (ym * 2) / 7 AS a, (ym * 2) / 100 AS b FROM TABLE",
       "SELECT (ym + INTERVAL '1' MONTH) / 7 AS a FROM TABLE",
       "SELECT CAST(ym + ym2 AS INTERVAL YEAR) / 7 AS a FROM TABLE",
       "SELECT CAST(CAST(ym * 2 AS INTERVAL YEAR) / 12 AS INT) AS a FROM TABLE")
     for (query <- queries) {
-      checkComposed(query, "varka_ymd_fits", raises = false, fuses = !query.contains("ym * 2"))
+      checkComposed(query, "varka_ymd_fits", raises = false)
     }
     for (query <- queries.take(1) ++ queries.slice(3, 4)) {
       checkComposed(query, "varka_ymd_sum_overflows", raises = true)
     }
     for (query <- queries.slice(1, 2) ++ queries.slice(4, 5)) {
-      checkComposed(query, "varka_ymd_double_overflows", raises = true, fuses = false)
+      checkComposed(query, "varka_ymd_double_overflows", raises = true)
     }
     checkComposed("SELECT (ym + INTERVAL '2147483647' MONTH) / 7 AS a FROM TABLE",
       "varka_ymd_literal_overflows", raises = true)
+  }
+
+  test("try_multiply of a year-month interval by an integral literal is NULL one past each end " +
+      "of the guard, and the kernel declines no batch") {
+    // The guard's bounds are the products an int holds: the count at each end answers and the
+    // next one is NULL, so a wider or a narrower guard would differ from the row engine.
+    for (k <- tryFactors) {
+      val query = s"SELECT ym, try_multiply(ym, $k) AS a FROM varka_ymd_products"
+      checkFused(query)
+      for (row <- spark.sql(query).collect()) {
+        val fits = !row.isNullAt(0) &&
+          (BigInt(row.getAs[Period](0).toTotalMonths) * k).isValidInt
+        assert(row.isNullAt(1) === !fits, s"$query: $row")
+      }
+    }
   }
 
   test("the YEAR unit of a month count that wrapped keeps the overflow checks above it") {

@@ -55,9 +55,9 @@ import org.apache.spark.sql.vectorized.{ArrowColumnVector, ColumnarBatch, Column
 /**
  * How the runner prepares the batch arguments of a time zone kernel: from the live rows of each
  * batch, afresh for each batch and each task, or not at all, and then the whole batch goes to the
- * row path under a reason of its own. No SQL expression makes such a kernel, so each test builds
- * the compile result by hand and drives an evaluator with it. Its zones and the expected rows are
- * `java.time`'s.
+ * row path under a reason of its own. Each test builds the compile result by hand and drives an
+ * evaluator with it, to choose the kernel's nodes, form and columns; the kernels of SQL queries are
+ * `VarkaTimestampZoneSuite`'s. The zones and the expected rows are `java.time`'s.
  */
 class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog {
 
@@ -148,9 +148,9 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
 
     /**
      * The batch through the dispatch of an exec node: whether the kernel answered it, and each
-     * output's rows, or none for a batch that went to the row path: no SQL expression makes such
-     * a kernel yet, so there is no row path to run. `beforeRun` happens once the arguments are
-     * filled and before the kernel runs.
+     * output's rows, or none for a batch that went to the row path: the kernel is built by hand
+     * here, from no expression, so there is no row path to run. `beforeRun` happens once the
+     * arguments are filled and before the kernel runs.
      */
     def serve(input: ColumnarBatch, beforeRun: () => Unit = () => ()): (Boolean, Seq[Rows]) =
       serveBatch[(Boolean, Seq[Rows])](input,
@@ -210,8 +210,9 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     rows.zipWithIndex.map { case (v, i) => if (i % 3 == 1) None else v }
 
   /**
-   * Runs `body` in a task of its own, with a function that makes a batch of long columns. A null
-   * row holds a value near an end of a long, which no batch range may take in.
+   * Runs `body` in a task of its own, with a function that makes a batch of long columns, or of
+   * dates at the ordinals in `dates`. A null row holds a value near an end of its type, which no
+   * batch range may take in.
    */
   private def withTask(form: ZoneForm, dates: Set[Int] = Set.empty)(
       body: (Seq[Rows] => ColumnarBatch) => Unit): Unit = {
@@ -766,6 +767,38 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     }
   }
 
+  test("a table that several programs read is written once, and every one of them reads it") {
+    withTask(ZoneForm.TABLE) { batch =>
+      val written = new AtomicInteger()
+      val counted: VarkaZoneData.Provider = id =>
+        new CountingZone(VarkaJavaTimeZoneData.PROVIDER.of(id), new AtomicInteger()) {
+          override def toLocalTable(args: Array[Long], first: Int): Boolean = {
+            written.incrementAndGet()
+            super.toLocalTable(args, first)
+          }
+          override def toInstantTable(args: Array[Long], first: Int): Boolean = {
+            written.incrementAndGet()
+            super.toInstantTable(args, first)
+          }
+        }
+      // Six nodes: two local times and three instants in Los Angeles, a local time in Podgorica.
+      val evaluator = new ZoneEvaluator(compiled(
+        Seq(new ToLocal(column(1), 0), new ToInstant(column(1), 0, Resolve.EARLIER),
+          new ToLocal(column(0), 1), new ToLocal(column(0), 0),
+          new ToInstant(column(0), 0, Resolve.GAP_END),
+          new ToInstantKept(column(0), column(1), 0)),
+        Seq(0, 1), Seq(losAngeles, podgorica)), provider = counted)
+      val rows = shuffled(spread(tenYears))
+      assertServed(evaluator, batch(Seq(rows, rows.reverse)))
+      assertServed(evaluator, batch(Seq(withNulls(rows), rows)))
+      assert(evaluator.runner.longArgs.length === 3 * VarkaZoneTable.LONGS)
+      assert(written.get() === 3)
+      // The range of each operand is still looked at by itself.
+      assertDeclined(evaluator,
+        batch(Seq(rows, rows.updated(7, Some(VarkaZoneTable.LIMIT)))))
+    }
+  }
+
   test("a table is as it was after a batch of nulls alone") {
     withTask(ZoneForm.TABLE) { batch =>
       val evaluator = new ZoneEvaluator(toLocal(losAngeles))
@@ -879,7 +912,8 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     val rung = counted.indexOf(1L)
     val programs = VarkaBatchArgs.layout(evaluator.kernel.outputs, evaluator.kernel.numLiterals,
       VarkaMatrix.base.withZoneForm(VarkaZoneLadder.RUNGS.get(rung)))
-    assert(evaluator.runner.longArgs.length === programs.getLast.first + programs.getLast.count)
+    assert(evaluator.runner.longArgs.length ===
+      programs.asScala.map(p => p.first + p.count).max)
     rung
   }
 
@@ -953,6 +987,18 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
       assertDeclined(evaluator, batch(Seq(years, past)))
       // The most changes of the two columns tell the form.
       assert(servedBy(evaluator, batch(Seq(spread(summer), spread(threeChanges)))) === 2)
+      assert(evaluator.counts.emissionFailures.value === 0)
+    }
+  }
+
+  test("under the ladder a kernel that reads one column as instants and as local times runs ten " +
+      "years on two tables") {
+    val oneColumn = compiled(
+      Seq(new ToLocal(column(0), 0), new ToInstant(column(0), 0, Resolve.EARLIER)), Seq(0),
+      Seq(losAngeles))
+    withTask(ZoneForm.LADDER) { batch =>
+      val evaluator = new ZoneEvaluator(oneColumn, provider = VarkaChronoZone.PROVIDER)
+      assertByTable(evaluator, batch(Seq(shuffled(spread(tenYears)))))
       assert(evaluator.counts.emissionFailures.value === 0)
     }
   }
@@ -1065,13 +1111,20 @@ class VarkaBatchArgRunnerSuite extends SharedSparkSession with VarkaTestWatchdog
     }
   }
 
-  test("a session whose masks fall back at two lanes stops at two steps") {
+  test("a session whose masks fall back at two lanes stops at two masked steps, and at eight " +
+      "with no mask") {
     withTask(ZoneForm.LADDER) { batch =>
       val d = VarkaSessionEmit.DEFAULTS
-      val evaluator = new ZoneEvaluator(toLocal(podgorica), session = new VarkaSessionEmit(
-        d.useAVX, d.exactRefusalStatus, d.familiesOff, true, d.mathUlpContract, d.longBits))
-      assert(servedBy(evaluator, batch(Seq(spread(spanning(2))))) === 1)
-      assertDeclined(evaluator, batch(Seq(spread(spanning(3)))))
+      def evaluator(mask: Boolean): ZoneEvaluator = new ZoneEvaluator(toLocal(podgorica), session =
+        new VarkaSessionEmit(d.useAVX, d.exactRefusalStatus, d.familiesOff, true,
+          d.mathUlpContract, d.longBits, mask))
+      val masked = evaluator(mask = true)
+      assert(servedBy(masked, batch(Seq(spread(spanning(2))))) === 1)
+      assertDeclined(masked, batch(Seq(spread(spanning(3)))))
+      val noMask = evaluator(mask = false)
+      assert(servedBy(noMask, batch(Seq(spread(spanning(2))))) === 1)
+      assert(servedBy(noMask, batch(Seq(spread(spanning(8))))) === 2)
+      assertDeclined(noMask, batch(Seq(spread(spanning(9)))))
     }
   }
 

@@ -231,6 +231,12 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
           BatchCheck.KERNEL);
     }
 
+    /** {@link #wide} over a {@code TIMESTAMP_LTZ(9)}. */
+    static Form nanosWide(String select) {
+      return new Form("TIMESTAMP_LTZ(9)", true, select, "", List.of(G7), Fusion.WHOLE,
+          overTenYears());
+    }
+
     /**
      * A {@code TIMESTAMP_NTZ(9)} form, which reads no zone, over a year in no order; a filter
      * where {@code where} is not empty.
@@ -292,7 +298,8 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
           "ts@ + INTERVAL '1' MONTH", "timestampadd(DAY, q#, ts@)", "timestampadd(DAY, k#, ts@)",
           "timestampadd(MONTH, q#, ts@)", "timestampadd(MONTH, k#, ts@)",
           "date_trunc('DAY', ts@)", "date_trunc('HOUR', ts@)", "date_trunc('MONTH', ts@)",
-          "make_timestamp(d#, t#)", "time_bucket(INTERVAL '1' DAY, ts@)");
+          "make_timestamp(d#, t#)", "time_bucket(INTERVAL '1' DAY, ts@)",
+          "time_bucket(INTERVAL '1' MONTH, ts@)");
 
   /**
    * {@code all} as a session runs it that refuses two-lane conditions where {@code declines}: it
@@ -310,7 +317,8 @@ public abstract class VarkaTimestampBaselineBase extends VarkaSqlBenchmarkBase {
           ? new Timed(t.zone(), t.title(), t.query(), t.fusion(), BatchCheck.ALL_FALL_BACK) : t);
     }
     return refusing(noTable, t -> t.zone().equals(DST) && TWO_LANE_REFUSED_DST.stream()
-        .anyMatch(f -> t.title().startsWith("TIMESTAMP " + shown(f) + ", ")));
+        .anyMatch(f -> t.title().startsWith("TIMESTAMP " + shown(f) + ", ")
+            || t.title().startsWith("TIMESTAMP_LTZ(9) " + shown(f) + ", ")));
   }
 
   /** {@code all} as a session plans it that leaves the sections {@code refused} to the row path. */

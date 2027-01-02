@@ -19,8 +19,10 @@ package org.apache.spark.sql.execution
 
 import java.time.{Duration, LocalDate}
 
+import org.apache.spark.SparkArithmeticException
 import org.apache.spark.sql.{QueryTest, Row, SparkSession}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaIntervalCompiler
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{DateType, DayTimeIntervalType, StructField, StructType}
@@ -282,6 +284,18 @@ class VarkaDayTimeArithmeticSuite extends QueryTest with VarkaMaybeThrows with V
     }
   }
 
+  test("a product of a stored INTERVAL DAY's day count as a date offset answers as the row " +
+      "engine does") {
+    // Only the answer is asserted: whether the offset position takes the checked product is the
+    // int multiply's and the date arm's to decide.
+    withAnsi(true) {
+      val sql = "SELECT date_add(d, extract(DAY FROM dd) * 2) AS a FROM varka_dta_dates"
+      val (onVarka, plan) = runOutcome(varkaSpark, sql)
+      VarkaMaybeThrows.difference(expectedOutcome(sql, plan), onVarka).foreach(d =>
+        fail(s"$sql\n$d"))
+    }
+  }
+
   test("dt * k answers at the guard's ends and raises one past each, as multiplyExact does") {
     for ((k, x, raises) <- productCells) {
       withClue(s"dt * $k at $x") {
@@ -311,5 +325,27 @@ class VarkaDayTimeArithmeticSuite extends QueryTest with VarkaMaybeThrows with V
       raises = true)
     checkBothRowPaths("SELECT dt / 1.5 AS a FROM TABLE", "varka_dta_quotients_max",
       raises = false, declines = true)
+  }
+
+  test("dt / -1 and dt by a decimal under one raise INTERVAL_ARITHMETIC_OVERFLOW with the " +
+      "query's context, as the row engine does, after the kernel declines its batch",
+      PinsDefaults) {
+    // -1 raises at the least long alone. The others raise at a quotient past the long, and
+    // 10 / 3 has the guard on its product by 10.
+    for ((divisor, table) <- Seq("-1" -> "varka_dta_min", "-1.0" -> "varka_dta_min",
+        "0.5" -> "varka_dta_quotients_max", "-0.5" -> "varka_dta_quotients_max",
+        "0.3" -> "varka_dta_quotients_max"); ansi <- Seq(false, true)) withAnsi(ansi) {
+      val sql = s"SELECT dt / $divisor AS a FROM $table"
+      withClue(s"$sql, ansi $ansi") {
+        val actual = varkaSpark.sql(sql)
+        assertFused(actual.queryExecution.executedPlan)
+        val got = intercept[SparkArithmeticException](actual.collect())
+        val want = intercept[SparkArithmeticException](spark.sql(sql).collect())
+        assert(got.getCondition === "INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION")
+        assert(got.getMessage === want.getMessage)
+        assert(got.getMessage.contains("== SQL"), got.getMessage)
+        assert(got.getMessage.contains(s"dt / $divisor"), got.getMessage)
+      }
+    }
   }
 }

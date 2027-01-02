@@ -999,10 +999,10 @@
       "statements" : 286,
       "selects" : 285,
       "rewritten" : 218,
-      "projection_fused" : 26,
+      "projection_fused" : 34,
       "projection_partial" : 0,
-      "projection_plain" : 133,
-      "filter_fused" : 84,
+      "projection_plain" : 125,
+      "filter_fused" : 85,
       "filter_partial" : 0,
       "errors" : 67,
       "not_run" : 60,
@@ -1677,7 +1677,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT make_dt_interval(c0)",
         "columns" : [ "int" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -1686,7 +1686,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT make_dt_interval(c0, c1)",
         "columns" : [ "int", "int" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -1695,7 +1695,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT make_dt_interval(c0, c1, c2)",
         "columns" : [ "int", "int", "int" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -1704,7 +1704,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT make_dt_interval(c0, c1, c2, 4.005006BD)",
         "columns" : [ "int", "int", "int" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -1713,7 +1713,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT make_dt_interval(c0, c1, c2, 123456789012.123456BD)",
         "columns" : [ "int", "int", "int" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -3216,9 +3216,9 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT (c0 > c1)",
         "columns" : [ "interval day", "interval hour" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
-        "filter" : "PLAIN",
+        "filter" : "FUSED",
         "filter_outcome" : "agree"
       }, {
         "statement" : "SELECT INTERVAL '1 02' DAY TO HOUR = INTERVAL '02:10:55' HOUR TO SECOND",
@@ -3441,7 +3441,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT div(c0, c1)",
         "columns" : [ "interval year to month", "interval year" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -3450,7 +3450,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT div(c0, c1)",
         "columns" : [ "interval year to month", "interval month" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"

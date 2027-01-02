@@ -304,12 +304,14 @@ unequal scales.
 
 **The interval quotients.** `count / d` is `HALF_UP(count * 10^s / u)` with `u` the column's
 unscaled value; `Decimal./` divides to 39 fractional digits `DOWN` before the `HALF_UP` to scale 0,
-and the argument of 2.4 makes that one rounding of the exact quotient. The dividend is
-`count * 10^s`, up to 158 bits for a month count and 190 for a microsecond count **[I]**, and the
-divisor a variable of up to 127 bits: a general division, which no row plans and which this row's
-constant division does not serve. The quotients decline naming the gap of section 8 until a
-variable 128-bit division is planned; the overflow (`intValueExact`, `longValueExact`), the zero
-divisor and `checkDivideOverflow`'s minimum by -1 follow Spark's raise in every mode.
+and the argument of 2.4 makes that one rounding of the exact quotient. The dividend is `count *
+10^s`, up to 158 bits for a month count and 190 for a microsecond count **[I]**, and the divisor a
+variable of up to 127 bits: a general division, which no row plans and which this row's constant
+division does not serve. The quotients decline naming the gap of section 8 until a variable 128-bit
+division is planned (*1 January 2027:* `dt / c` for a decimal column of up to 18 digits and scale 8
+needs none and is part 103e of row 103, `m9/VARKA-103.md` 10); the overflow (`intValueExact`,
+`longValueExact`), the zero divisor and `checkDivideOverflow`'s minimum by -1 follow Spark's raise
+in every mode.
 
 ### 2.6 The check at full width, and its disposal
 

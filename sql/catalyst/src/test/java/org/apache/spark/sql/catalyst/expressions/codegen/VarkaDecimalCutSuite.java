@@ -45,8 +45,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaDecimalCompiler.Cu
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaDecimalCompiler.Pair;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaDecimalCompiler.Split;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.DecimalWords;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaConversionNodes.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalNodes.ScaleDown;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionNodes.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.BitOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIntNodes.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLeafNodes.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaReference;
@@ -68,7 +71,7 @@ import org.apache.spark.sql.types.DecimalType;
  * check dead. Then {@code cutSumWords} and {@code rounded}, over long columns, answer Spark's
  * {@code HALF_UP} at the bounds, the ties and seeded values through the reference evaluator,
  * which reads the rescale-down node by {@code BigInteger} division; its lowering is
- * {@code VarkaScaleDownSuite}'s.
+ * {@code VarkaScaleDownSuite}'s. So are held the floor and the ceiling of an exact comparison.
  */
 @VarkaSuite
 public final class VarkaDecimalCutSuite {
@@ -285,6 +288,92 @@ public final class VarkaDecimalCutSuite {
               () -> op + " at " + x + ", " + y);
         }
       }
+    }
+  }
+
+  /** Values of {@code p} digits about the multiples of {@code 10^k}, both signs, and seeded. */
+  private static List<BigInteger> aboutMultiples(int p, int k, Random r) {
+    BigInteger most = BigInteger.TEN.pow(p).subtract(BigInteger.ONE);
+    BigInteger d = BigInteger.TEN.pow(k);
+    var out = new ArrayList<BigInteger>();
+    for (BigInteger m : List.of(BigInteger.ZERO, d, most.divide(d).multiply(d), most,
+        new BigInteger(most.bitLength(), r), new BigInteger(most.bitLength(), r))) {
+      for (int step = -1; step <= 1; step++) {
+        BigInteger v = m.add(BigInteger.valueOf(step));
+        if (v.abs().compareTo(most) <= 0) {
+          out.add(v);
+          out.add(v.negate());
+        }
+      }
+    }
+    return out;
+  }
+
+  @Test
+  @DisplayName("the floor and the ceiling of an exact comparison are Spark's at every k, over "
+      + "two words and over one long, at the multiples, next to them and at the bound")
+  void exactBounds() {
+    var type = new DecimalType(38, 0);
+    var r = new Random(810);
+    for (int p : new int[] {1, 9, 15, 16, 17, 18, 19, 28, 38}) {
+      for (int k = 1; k <= p; k++) {
+        List<BigInteger> xs = aboutMultiples(p, k, r);
+        for (boolean ceiling : new boolean[] {false, true}) {
+          DeclineSink sink = sink();
+          Pair x = columns(0, type);
+          var forms = new ArrayList<Pair>();
+          forms.add(VarkaDecimalCompiler.flooredPair(x, p, k, ceiling, type, sink));
+          if (p <= 18) {
+            VarkaVectorIR q = VarkaDecimalCastCompiler.flooredQuotient(x.lo(), p, k, ceiling,
+                sink);
+            forms.add(new Pair(q, new BitOp(BitOpKind.SHR, q, sink.longSlot(63)), type));
+          }
+          RoundingMode mode = ceiling ? RoundingMode.CEILING : RoundingMode.FLOOR;
+          for (BigInteger v : xs) {
+            BigInteger spark = new BigDecimal(v, k).setScale(0, mode).unscaledValue();
+            for (Pair form : forms) {
+              assertEquals(spark, value(form, words(v), sink),
+                  mode + " of " + v + " at p = " + p + ", k = " + k);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /** The guard over the value the long form {@code q} shifts, or null where it has none. */
+  private static GuardedRange guardOf(VarkaVectorIR q) {
+    var biased = (IntArith) ((ConstDivide) q).child();
+    return ((BitOp) biased.left()).left() instanceof GuardedRange g ? g : null;
+  }
+
+  @Test
+  @DisplayName("the long form of the bound is guarded at twelve (p, k), and keeps its dividend "
+      + "below 2^52 at both ends of the guard")
+  void guardedBounds() {
+    for (boolean ceiling : new boolean[] {false, true}) {
+      int guarded = 0;
+      for (int p = 1; p <= 18; p++) {
+        for (int k = 1; k <= p; k++) {
+          DeclineSink sink = sink();
+          VarkaVectorIR q = VarkaDecimalCastCompiler.flooredQuotient(
+              new ColumnRef(0, LaneType.LONG), p, k, ceiling, sink);
+          GuardedRange guard = guardOf(q);
+          if (guard == null) {
+            continue;
+          }
+          guarded++;
+          long lift = ceiling ? BigInteger.TEN.pow(k).longValueExact() - 1 : 0;
+          long[] lits = sink.longLiteralValues().stream().mapToLong(Long::longValue).toArray();
+          for (long x : new long[] {guard.lo(), guard.hi()}) {
+            long dividend = VarkaReference.longValue(((ConstDivide) q).child(),
+                new long[] {x - lift}, new boolean[1], lits).orElseThrow();
+            assertTrue(Math.abs(dividend) < ConstDivide.EXACT_DIVIDEND_BOUND,
+                "p = " + p + ", k = " + k + ": " + dividend);
+          }
+        }
+      }
+      assertEquals(12, guarded);
     }
   }
 

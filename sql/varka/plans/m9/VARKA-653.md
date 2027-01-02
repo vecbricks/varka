@@ -67,7 +67,7 @@ for the first clause, and the owner signed them with the edited done-when (secti
 | row | what it reads from this row |
 | :--- | :--- |
 | 658 (the task template and its oracle) | the files a generated task plan names: one `.row` file a coverage row, three record files a row that the regeneration writes, at most one skip file (4.2 to 4.8); the commands `python3 dev/varka_rows.py --check` and `dev/varka_regen_generated.sh --all`; and that a task does not touch `docs/sql-varka.md` |
-| 659 (the pilot) | its second round, three sibling casts in flight together, is the case of this row's done-when; they still share the census's files until the new row |
+| 659 (the pilot) | its second round, three sibling casts in flight together, was to be the case of this row's done-when; they still share the census's files until the new row. *1 January 2027:* the round did not take place (section 7, prediction 7); siblings of the fan-out rows are the case |
 | 667 to 669 and 672 to 674 (the fan-out) | parts of one family in flight together merge in any order in the files this row moves |
 | 657, 682 to 690 and every full-strength row | the same files; a row whose coverage rows need Scala code keeps them in the Scala table (4.6) |
 | 677 (the close) | the command that refreshes the docs page's tables (4.5) |
@@ -3838,7 +3838,9 @@ November 2026 before any build:
 7. **The pilot's second round** (row 659: three sibling casts in flight together) merges with
    no conflict in any file this row moves and with no commit that only regenerates; it
    conflicts, if at all, in the census's five files. Yes or no, read from the three pull
-   requests' histories.
+   requests' histories. *1 January 2027:* there was no second round. The pilot's four casts were
+   one task, one pull request, #2597, and row 659 is done, so this has no score; prediction 8 reads
+   the same thing from the fan-out's pull requests.
 8. **Of the first ten fan-out pull requests**, none needs a merge of master to resolve a
    conflict in a file this row moves, and at most three need one for the census's files.
    Scored from row 658's ledger and the pull requests; the second number sizes the new row.

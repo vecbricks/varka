@@ -77,7 +77,7 @@ enum VarkaEmitMechanism {
   GUARD_INT_OVERFLOW(Family.GUARDS, "a guard on checked integer arithmetic"),
   GUARD_DAY_RANGE(Family.GUARDS, "a re-armed day range guard"),
   GUARD_VALUE_RANGE(Family.GUARDS, "a re-armed value range guard"),
-  GUARD_DIVIDE_BY_ZERO(Family.GUARDS, "a guard on a floating division's zero divisor"),
+  GUARD_DIVIDE_BY_ZERO(Family.GUARDS, "a guard on a floating or integral zero divisor"),
   GUARD_DECIMAL_SLOT(Family.GUARDS, "a decimal column's check of its slots' high words and digits"),
   GUARD_ROUNDING_BAND(Family.GUARDS, "a guard on a double's rounding to a scale, its band"),
   GUARD_REMAINDER_BAND(Family.GUARDS, "a guard on a floating remainder, its quotient's band"),
@@ -86,10 +86,13 @@ enum VarkaEmitMechanism {
   GUARD_MIN_MAX(Family.GUARDS,
       "a column's range guard kept as a lane-wise min and max, compared once after the loop"),
 
-  // The constant divisions, by the form taken.
+  // The integral divisions, by a constant or by a value, by the form taken.
   DIVIDE_MAGIC_LONG(Family.DIVISION, "a long-lane constant division by the magic form"),
   DIVIDE_MULTIPLY_HIGH(Family.DIVISION, "an int-lane constant division by multiply-high"),
   DIVIDE_CONVERTED(Family.DIVISION, "a constant division through a double conversion"),
+  DIVIDE_VALUE_DOUBLE(Family.DIVISION, "an int-lane division by a value through doubles"),
+  DIVIDE_VALUE_FLOAT(Family.DIVISION, "a division of two widened narrow values through floats"),
+  DIVIDE_VALUE_LONG(Family.DIVISION, "a long-lane division by a value through two reciprocals"),
 
   // The size loop's reactions to a measurement, and the plan's (VarkaEmitTrace's counters).
   BYTE_REGROUP(Family.SIZE, "a group halved on bytes"),

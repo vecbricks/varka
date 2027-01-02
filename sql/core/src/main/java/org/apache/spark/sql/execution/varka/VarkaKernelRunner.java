@@ -32,6 +32,7 @@ import org.apache.arrow.vector.BaseFixedWidthVector;
 import org.apache.arrow.vector.BitVector;
 import org.apache.arrow.vector.Float4Vector;
 import org.apache.arrow.vector.Float8Vector;
+import org.apache.arrow.vector.ValueVector;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.IntRangeOps;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.TruncLevelLeaf;
@@ -85,9 +86,12 @@ public final class VarkaKernelRunner {
   public static final int STATUS_FORCED = 1 << 12;
 
   /**
-   * The decline status of a batch whose arguments cannot be prepared, bit 13: its instants span
-   * more changes of a zone's offset than the kernel has steps for, or one of them is within 18
-   * hours of an end of a long, where the local time may not be a long.
+   * The decline status of a batch whose arguments cannot be prepared, bit 13: its instants or
+   * local times span more changes of a zone's offset than the kernel has steps for, and no table
+   * of the zone serves it (a value is outside the years 1900 to 2099, the host or the zone has no
+   * table, or a forced form other than the ladder and the table reads none); or they hold a change
+   * and span more than a long; or one of them is so near an end of a long that the converted value
+   * may not be a long; or the range of a computed operand is not known.
    */
   public static final int STATUS_BATCH_ARGS = 1 << 13;
 
@@ -284,7 +288,7 @@ public final class VarkaKernelRunner {
    * batch's null count, and so what makes the all-null test sound. A column's validity address is
    * zero when every row is null; the kernels never dereference it then.
    *
-   * <p>A derived input is computed here, before the kernel runs, into the task's scratch: the
+   * <p>A computed input is made here, before the kernel runs, into the task's scratch: the
    * string column goes through the row engine's own parser and the kernel reads the int32 result
    * like any other input. The leaves never throw; under ANSI an unrecognised weekday name declines
    * the batch, and the row engine - which parses a name only beside a non-null date - raises its
@@ -303,20 +307,22 @@ public final class VarkaKernelRunner {
     for (int i = 0; i < inputOrdinals.length; i++) {
       var acv = (ArrowColumnVector) input.column(inputOrdinals[i]);
       VarkaDerivedKind kind = derived[i];
-      if (kind == null) {
-        var v = (BaseFixedWidthVector) acv.getValueVector();
-        if (len != v.getValueCount()) {
+      if (kind == null || !kind.computed) {
+        // The values are the column's own or a vector's inside it; the nulls are the column's.
+        ValueVector column = acv.getValueVector();
+        BaseFixedWidthVector v = VarkaInputVectors.values(column, kind);
+        if (len != column.getValueCount()) {
           throw VarkaErrors.illegalArgument("requirement failed: rowCount " + len
-              + " does not match the vector value count " + v.getValueCount());
+              + " does not match the vector value count " + column.getValueCount());
         }
-        int nullCount = v.getNullCount();
+        int nullCount = column.getNullCount();
         srcData[i] = v.getDataBuffer().memoryAddress();
-        srcValidity[i] = nullCount == len ? 0L : v.getValidityBuffer().memoryAddress();
+        srcValidity[i] = nullCount == len ? 0L : column.getValidityBuffer().memoryAddress();
         srcNullCount[i] = nullCount;
         if (VarkaMemorySanitizer.ENABLED) {
           VarkaMemorySanitizer.register("input data", i, v.getDataBuffer());
           if (nullCount != len) {
-            VarkaMemorySanitizer.register("input validity", i, v.getValidityBuffer());
+            VarkaMemorySanitizer.register("input validity", i, column.getValidityBuffer());
           }
         }
       } else {
@@ -335,6 +341,8 @@ public final class VarkaKernelRunner {
           case WEEKDAY, WEEKDAY_ANSI ->
               WeekdayLeaf.fill(acv, len, kind.failOnError, WeekdayLeaf.DEFAULT_PARSER,
                   data.memoryAddress(), validity.memoryAddress());
+          case NANOS_MICROS, NANOS_WITHIN_MICRO ->
+              throw VarkaErrors.illegalState("the input " + kind + " is not computed");
         };
         if (nulls == WeekdayLeaf.DECLINED) {
           throw new VarkaBatchDeclined(STATUS_DERIVED_INPUT);
@@ -647,13 +655,14 @@ public final class VarkaKernelRunner {
     var dataBufs = new ArrowBuf[n];
     var validityBufs = new ArrowBuf[n];
     for (int i = 0; i < n; i++) {
-      if (derived[i] == null) {
-        var v = (BaseFixedWidthVector)
+      if (!computed(i)) {
+        ValueVector column =
             ((ArrowColumnVector) input.column(inputOrdinals[i])).getValueVector();
+        BaseFixedWidthVector v = VarkaInputVectors.values(column, derived[i]);
         widths[i] = bytesPerRow(v);
         bits[i] = v instanceof BitVector;
         dataBufs[i] = v.getDataBuffer();
-        validityBufs[i] = v.getValidityBuffer();
+        validityBufs[i] = column.getValidityBuffer();
       } else {
         widths[i] = 4;
         dataBufs[i] = scratch.derivedData(i);
@@ -664,7 +673,7 @@ public final class VarkaKernelRunner {
     for (int i = 0; i < n; i++) {
       shapes.add(new VarkaReproduction.Input(widths[i], dataBufs[i].capacity(),
           srcValidity[i] == 0L ? 0L : validityBufs[i].capacity(), srcNullCount[i],
-          derived[i] != null, null, null));
+          computed(i), null, null));
     }
     long bytes = VarkaReproduction.KernelCall.bytesOf(len, shapes);
     String omitted = bytes > maxBatchBytes
@@ -692,6 +701,11 @@ public final class VarkaKernelRunner {
     }
     return new VarkaReproduction.KernelCall(len, scratchBytesPerRow, outputWidths, inputs,
         omitted, selectionBitmaps);
+  }
+
+  /** Whether kernel input {@code i} is computed into the scratch, not a vector of the batch. */
+  private boolean computed(int i) {
+    return derived[i] != null && derived[i].computed;
   }
 
   /**

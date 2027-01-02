@@ -74,10 +74,10 @@ private class ArrowCachedBatchToColumnarBatchIterator(
 
   // By cache ordinal: the columns whose vectors carry the range of their rows, from the cached
   // batch's statistics. These are the timestamp types, whose bounds are longs in the column's
-  // own unit.
+  // own unit, and dates, whose bounds are ints.
   private val ranged: Array[Boolean] = cacheSchema.fields.map { field =>
     rangesEnabled && (field.dataType match {
-      case TimestampType | TimestampNTZType => true
+      case TimestampType | TimestampNTZType | DateType => true
       case _ => false
     })
   }

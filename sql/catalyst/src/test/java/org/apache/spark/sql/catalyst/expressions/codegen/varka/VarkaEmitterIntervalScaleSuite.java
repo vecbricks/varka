@@ -54,8 +54,7 @@ import org.apache.spark.sql.types.YearMonthIntervalType;
  * {@code +-2.5} and {@code 2^31 - 1.5}, each guard's ends and their outer neighbours, a NaN and
  * an infinite factor, a zero divisor of either sign - and the cross product of edge counts and
  * factors, at every width, length and null pattern, both bodies. A cell Spark raises on is a
- * batch the kernel declines; a null one is not. The division is built here though the compiler
- * keeps it declined until its error keeps the query context (VARKA-414).
+ * batch the kernel declines; a null one is not.
  */
 @VarkaSuite(ownJvm = true)
 public final class VarkaEmitterIntervalScaleSuite {

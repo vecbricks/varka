@@ -47,7 +47,7 @@ out="$(java --add-modules jdk.incubator.vector "$here/varka_canary/Canary.java" 
 if [ "$record" -eq 1 ]; then
   {
     echo "# Canary baseline for $host, $(date -u +%Y-%m-%dT%H:%M:%SZ), $(uname -r),"
-    echo "# $(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //'),"
+    echo "# $("$here/varka_datapath.sh" --cpu),"
     echo "# governor=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo n/a)."
     echo "# Rates in M elements/s, best of five 2 s windows. Re-record only on a day whose"
     echo "# benchmark regenerations you are prepared to call the new normal."

@@ -2434,6 +2434,12 @@ self-test shares a step there and has no time of its own; part E's Build is not 
 against 240, and part E under its 390. 6 is scored by row 659's first task and 7 by the fan-out's
 first ten pull requests.
 
+*1 January 2027, prediction 6.* The half on the oracle has no score: the task's brief allowed no
+JVM, so the oracle never ran. The half on the files missed. The builder changed files that the card
+did not list, the matrix skips of two coverage rows and their counts in
+`dev/varka_ops/accepted.tsv`, which the review asked for; the card names them since. A coordinator
+did not foresee what a new coverage row costs in the matrix, and `TEMPLATE_FANOUT.md` says it now.
+
 **The fan-out's lines, 1 January 2027.** Nine lines of kind `fanout`, one for each pull request of
 rows 668, 669 and 672 that merged by itself: three of cards and plans, one of this row's tool,
 three of benchmark sections and two of their results. None of them fuses an expression, and each

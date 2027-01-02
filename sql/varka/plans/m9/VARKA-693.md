@@ -97,7 +97,7 @@ neighbours. Before the window's buckets every local time has the offset before, 
 offset after, which their no-window buckets hold.
 
 **At most one window meets a bucket,** or the zone has no table. Two windows with `2^39 - 1`
-microseconds or more from the end of one to the start of the next never share one (check 10). Closer
+microseconds or more from the end of one to the start of the next never share one (check 11). Closer
 ones may or may not, by where they fall, so `packLocal` answers false when they do.
 
 **The range** is the local times from 1900-01-01T00:00 to before 2100-01-01T00:00: `covers`, on the
@@ -160,9 +160,10 @@ Rendered by `VarkaProofFiles.zoneLocalBucket()`, logic `ALL`. The index and the 
 | 5 | with no window every rule takes the one offset | unsat |
 | 6 | `hi` less the greater offset wraps in such a bucket | sat |
 | 7 | a window meets one bucket or two neighbours, and never the spare one | unsat |
-| 8 | a time inside a window can be in the bucket before its end's, so one bucket is not enough | sat |
-| 9 | outside a window's buckets a time is before it or past it | unsat |
-| 10, 11 | windows a bucket's width less a microsecond apart share none; one microsecond closer they can | unsat, sat |
+| 8 | a window that starts before the table and ends inside it meets the first bucket alone, and a time of a later bucket is past it | unsat |
+| 9 | a time inside a window can be in the bucket before its end's, so one bucket is not enough | sat |
+| 10 | outside a window's buckets a time is before it or past it | unsat |
+| 11, 12 | windows a bucket's width less a microsecond apart share none; one microsecond closer they can | unsat, sat |
 
 ### 3.6 What declines, and by what name
 
@@ -172,7 +173,7 @@ Rendered by `VarkaProofFiles.zoneLocalBucket()`, logic `ALL`. The index and the 
 | more than eight changes, and a program whose zone has no such table | the same |
 | the range of `ts` plus days, which is counted 18 hours wider each way than its local times are | the same: such a batch near 1900 or 2100 declines though each row is inside |
 | x86 at two long lanes; AArch64 without SVE | no table there, as in row 686 |
-| the gap's end and the kept offset at two lanes on x86 | `TWO_LANE_LOCAL_RULE_REASON`, at compile time, unchanged |
+| the gap's end and the kept offset at two lanes on x86 | `VarkaZoneCompiler.twoLaneReason` of `GAP_END` or `KEPT`, at compile time, unchanged |
 
 `ZONE_LOCAL_TABLE_REASON` and `Kind.ZONE_LOCAL_FORM` go with part b. No new status or metric.
 
@@ -338,7 +339,7 @@ is written without a JVM: no Java of it has been compiled or run.
 
 - **Against `vechrono`** (section 2): no line of the data changed. One case of its tests was missing
   here and is added, a window that starts where the next bucket does.
-- **The proof holds** under both pinned solvers, 11 checks, each solver under a second. The
+- **The proof holds** under both pinned solvers, 12 checks, each solver under a second. The
   committed file was rendered by a script that runs `zoneLocalBucket()` as Python, and which gives
   `zone_bucket.smt2` byte for byte from `zoneBucket()`. `VarkaProofFilesSuite` compares it in CI.
 - **Owed:** Build; the planted faults; the sweep's line, its time and the JVM's closest windows.
@@ -387,4 +388,6 @@ compiles a gather.
 Row 684's follow-up plants the faults of the table of local times in a filled table, as tests that
 stay (`VarkaZonePlantedFaultSuite`), and draws the table in its property suite and in the IR fuzzer
 (`VARKA-684.md` 11). The faults of 5.1 to 5.3 that break code and not a table are still owed: `max(0)`
-left out, `memo` for `localMemo`, and `readsLocalLine`.
+left out, `memo` for `localMemo`, and `readsLocalLine`; and `changesAt(ORIGIN, LIMIT)` in
+`packedLocal` (5.1), the first operand's word alone for `KEPT` (5.2) and `insideTable` of the first
+program alone (5.3).

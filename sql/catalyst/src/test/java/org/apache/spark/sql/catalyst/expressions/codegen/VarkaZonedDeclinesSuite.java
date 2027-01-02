@@ -17,6 +17,7 @@
 package org.apache.spark.sql.catalyst.expressions.codegen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -34,16 +35,15 @@ import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Cast;
-import org.apache.spark.sql.catalyst.expressions.ConvertTimezone;
 import org.apache.spark.sql.catalyst.expressions.EvalMode;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.KnownNotNull;
-import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.TryEval;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
@@ -137,6 +137,30 @@ public final class VarkaZonedDeclinesSuite {
   }
 
   @Test
+  @DisplayName("a decimal of 35 digits or more into a TIMESTAMP declines, and one of 34 and a "
+      + "TIMESTAMP into any wide type fuse")
+  void widestDecimalsIntoTimestamp() {
+    // The chains are past the cap of two long lanes, so the caps are those of a wider vector.
+    var defaults = VarkaEmitOptions.DEFAULTS;
+    var options = VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE).withCse(true)
+        .withMaxChainDepth(defaults.maxChainDepth()).withChainCapLongBits(256)
+        .withMethodByteBudget(defaults.methodByteBudget());
+    for (int scale : new int[] {2, 6, 7, 18}) {
+      for (int digits : new int[] {34, 35, 38}) {
+        String sql = "CAST(CAST(d18 AS DECIMAL(" + digits + ", " + scale + ")) AS TIMESTAMP)";
+        assertEquals(digits == 34 ? Optional.empty()
+                : Optional.of(VarkaDecimalCastCompiler.INSTANT_DIGITS_REASON),
+            outcome(parse(sql), Set.of(), options), sql);
+      }
+    }
+    for (String type : List.of("(19, 0)", "(20, 2)", "(19, 5)", "(20, 6)", "(20, 8)", "(38, 25)",
+        "(38, 38)")) {
+      assertEquals(Optional.empty(),
+          outcome(parse("CAST(ts AS DECIMAL" + type + ")"), Set.of(), options), type);
+    }
+  }
+
+  @Test
   @DisplayName("each cast of a TIMESTAMP that is no identity declines naming the row of its pair, "
       + "while it declines")
   void eachCastNamesItsRow() {
@@ -158,12 +182,6 @@ public final class VarkaZonedDeclinesSuite {
     casts.put(parse("CAST(d18 AS TIMESTAMP)"), later("CAST(DECIMAL(18,2) AS TIMESTAMP)", 669));
     casts.put(parse("CAST(ts AS DECIMAL(18, 6))"),
         later("CAST(TIMESTAMP AS DECIMAL(18,6))", 669));
-    casts.put(parse("CAST(ts AS DECIMAL(20, 6))"),
-        later("CAST(TIMESTAMP AS DECIMAL(20,6))", 669));
-    casts.put(parse("CAST(ts AS DECIMAL(20, 2))"),
-        later("CAST(TIMESTAMP AS DECIMAL(20,2))", 669));
-    casts.put(parse("CAST(CAST(d18 AS DECIMAL(20, 2)) AS TIMESTAMP)"),
-        later("CAST(DECIMAL(20,2) AS TIMESTAMP)", 669));
     casts.put(parse("CAST(ts AS TIMESTAMP_NTZ)"), later("CAST(TIMESTAMP AS TIMESTAMP_NTZ)", 669));
     casts.put(VarkaSqlResolve.parseAsWritten("CAST(t AS TIMESTAMP)", COLUMNS),
         later("CAST(TIME(6) AS TIMESTAMP)", 669));
@@ -184,12 +202,8 @@ public final class VarkaZonedDeclinesSuite {
   void eachZoneReadingFormNamesItsRow() {
     var forms = new LinkedHashMap<String, String>();
     put(forms, VarkaZoneCompiler.PART_DAY_BUCKET_REASON, "time_bucket(INTERVAL '30' HOUR, ts)");
-    put(forms, later("time_bucket of a TIMESTAMP by a year-month width", 668),
-        "time_bucket(INTERVAL '1' MONTH, ts)");
-    put(forms, later("months_between", 670), "months_between(ts, ts2)");
-    // Its operand is a cast, which declines first.
-    put(forms, later("CAST(TIMESTAMP AS TIMESTAMP_NTZ)", 669),
-        "convert_timezone('Asia/Kathmandu', ts)", "convert_timezone('UTC', 'Asia/Kathmandu', ts)");
+    put(forms, VarkaZoneCompiler.ROUND_OFF_REASON, "months_between(ts, ts2, i > 0)",
+        "months_between(ts, ts2, CAST(NULL AS BOOLEAN))");
     put(forms, later("make_timestamp of fields, with DECIMAL seconds,", 351),
         "make_timestamp(i, i, i, i, i, i)", "try_make_timestamp(i, i, i, i, i, i)",
         "make_timestamp_ltz(i, i, i, i, i, i)", "try_make_timestamp_ltz(i, i, i, i, i, i)");
@@ -235,17 +249,18 @@ public final class VarkaZonedDeclinesSuite {
   }
 
   @Test
-  @DisplayName("a cast between a TIMESTAMP and a nanosecond timestamp names row 674")
-  void nanosecondCastsName674() {
+  @DisplayName("a cast from a TIMESTAMP to a nanosecond timestamp fuses, and under "
+      + "an expression that cannot take it the reason names that")
+  void nanosecondCasts() {
     Attribute ts = column("ts");
     for (DataType nanos : List.of(new TimestampLTZNanosType(9), new TimestampNTZNanosType(9))) {
-      Expression to = new Cast(ts, nanos, Option.empty(), EvalMode.LEGACY());
+      Expression to = new Cast(ts, nanos, Option.apply("UTC"), EvalMode.LEGACY());
+      // A width that counts no long lanes stores no second word.
       outcome(to).ifPresent(why ->
-          assertEquals(later("CAST(TIMESTAMP AS " + nanos.sql() + ")", 674), why));
-      Expression from = new Cast(Literal.create(null, nanos), DataTypes.TimestampType,
-          Option.empty(), EvalMode.LEGACY());
-      assertEquals(Optional.of(later("CAST(" + nanos.sql() + " AS TIMESTAMP)", 674)),
-          VarkaZonedDeclines.reason(from));
+          assertTrue(why.startsWith(VarkaKernelPlan.NO_BAKED_LONG_LANES), why));
+      assertEquals(
+          Optional.of(VarkaZonedDeclines.nanosOperand("CAST(TIMESTAMP AS " + nanos.sql() + ")")),
+          VarkaZonedDeclines.reason(to));
     }
   }
 
@@ -285,10 +300,5 @@ public final class VarkaZonedDeclinesSuite {
         "convert_timezone('UTC', 'Asia/Kathmandu', ntz)")) {
       assertEquals(Optional.empty(), VarkaZonedDeclines.reason(parse(sql)), sql);
     }
-    // The one answer the table gives with no TIMESTAMP in the tree, on purpose.
-    Literal utc = Literal.create("UTC", DataTypes.StringType);
-    assertEquals(Optional.of(later("convert_timezone of a nanosecond timestamp", 675)),
-        VarkaZonedDeclines.reason(new ConvertTimezone(
-            utc, utc, VarkaSqlResolve.column("n", new TimestampNTZNanosType(9)))));
   }
 }

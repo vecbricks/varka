@@ -61,9 +61,9 @@ TZif files at whole seconds, not Java's rules.
 
 - A calendar field over a day shift of the cast, `year(date_add(ts, 1))`, declines, as over a
   `TIMESTAMP_NTZ`.
-- `time_bucket` by a year-month width declines by name: Spark's search steps calendar months and
-  the zoned tree passes the chain cap of a mixed-lane tree, which is 16 at two 64-bit lanes and 32
-  with more.
+- `time_bucket` by a year-month width declined by name until part j (section 9), which fuses it
+  where a long vector has four lanes or more: the zoned tree passes the chain cap of a mixed-lane
+  tree at two, which is 16, and not the 32 of wider vectors.
 - `time_bucket` by a width over a day that is not whole days declines by name: Spark adds the
   part under a day to the instant after the calendar days, so its starts are another tree.
 - `time_bucket` with a width or an origin that is no literal declines, as over a
@@ -409,6 +409,24 @@ at that commit, so their sections are the baseline: both arms are the row path.
   count: `datediff`, `date_diff`, `date_add`, `dateadd` and `date_sub`. But `minute` and `second`
   kept their plain `ltz` when they took the same decline. The census counts 69 of 75 pairs today,
   and G1 asks for three quarters, so it is met either way.
+
+**Part j is built** on `varka-668j-year-month-bucket`: `time_bucket` by a year-month width. Nothing
+was compiled or run where it was written, and the generated files wait for GitHub. Not measured.
+
+- **It is Spark's own search** (`DateTimeUtils.timeBucketYMInterval`): the index is the months
+  between the two local dates over the width, floored, and one step back where that bucket starts
+  past the timestamp. Both starts are the origin's date moved, never one start moved from the
+  other: from 31 January the bucket before 28 February starts on 31 January.
+- **The two starts are compared as instants.** The `TIMESTAMP_NTZ` form compares dates, which a
+  change of offset can put in another order than the instants.
+- **Two range rules are new**, since a zone node needs its operand's range: the month of a day, over
+  the sum `year * 12 + month` as one, and an int divided by a constant. A sum of the two fields'
+  own ranges would be 11 months wider at each end, which is two changes of offset more.
+- **In a zone of one offset** it is the `TIMESTAMP_NTZ` tree over the local time.
+- **At two lanes** it declines on an x86 host, as every form that keeps an offset, and elsewhere by
+  the chain cap: only a width of one month at UTC fits it.
+- **From the library:** `vecbricks/vechrono` has no `time_bucket`. Its `InstantVector.atZone` and
+  `ZonedDateTimeVector.ofLocal` are the two conversions here.
 
 ## 10. Questions for the owner or the lead
 

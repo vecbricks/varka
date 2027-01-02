@@ -20,7 +20,7 @@ package org.apache.spark.sql.execution
 import org.apache.arrow.memory.BufferAllocator
 import org.apache.arrow.vector.{BaseFixedWidthVector, DateDayVector, IntervalYearVector, IntVector}
 
-import org.apache.spark.{Partition, SparkArithmeticException, TaskContext}
+import org.apache.spark.{Partition, SparkArithmeticException, SparkIllegalStateException, TaskContext}
 import org.apache.spark.rdd.RDD
 import org.apache.spark.sql.{QueryTest, Row}
 import org.apache.spark.sql.catalyst.InternalRow
@@ -357,9 +357,11 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
   }
 
   test("an unfinished kernel iterator is released when the task completes") {
+    // A batch is released once its last row is written, and rows are written a block at a time, so
+    // a batch that is left open holds more rows than the 2048 that fill a block at 16 bytes each.
     val specs = Seq(
-      BatchSpec("arrow", Seq((0 until 128).map(Int.box))),
-      BatchSpec("arrow", Seq((128 until 256).map(Int.box))))
+      BatchSpec("arrow", Seq((0 until 5000).map(Int.box))),
+      BatchSpec("arrow", Seq((5000 until 10000).map(Int.box))))
     val initial = ArrowUtils.rootAllocator.getAllocatedMemory
     val allocator = ArrowUtils.rootAllocator.newChildAllocator("varka-test", 0, Long.MaxValue)
     val context = TaskContext.empty()
@@ -387,6 +389,127 @@ class VarkaColumnarToRowExecSuite extends QueryTest with SharedSparkSession with
     } finally {
       TaskContext.unset()
       allocator.close()
+    }
+  }
+
+  /**
+   * Runs `body` over the rows of `exprs` for batches of consecutive days, each of a [[BatchSpec]]'s
+   * `kind`, then completes the task. Its second argument reads the memory the kernels hold.
+   */
+  private def withRows(
+      sizes: Seq[Int],
+      kind: Int => String = _ => "arrow",
+      exprs: Seq[NamedExpression] = project(Alias(DateAdd(attrD, Literal(3)), "add")()),
+      blockBytes: Int = VarkaBlockRowWriter.BLOCK_BYTES)(
+      body: (Iterator[InternalRow], () => Long) => Unit): Unit = {
+    val starts = sizes.scanLeft(0)(_ + _)
+    val specs = sizes.zipWithIndex.map { case (n, i) =>
+      BatchSpec(kind(i), Seq((starts(i) until starts(i) + n).map(Int.box)))
+    }
+    val initial = ArrowUtils.rootAllocator.getAllocatedMemory
+    val allocator = ArrowUtils.rootAllocator.newChildAllocator("varka-test", 0, Long.MaxValue)
+    val context = TaskContext.empty()
+    TaskContext.setTaskContext(context)
+    try {
+      val inputs = specs.map(VarkaColumnarToRowExecSuite.buildBatch(_, Seq(attrD), allocator))
+      val baseline = ArrowUtils.rootAllocator.getAllocatedMemory
+      val factory = new VarkaColumnarToRowEvaluatorFactory(
+        exprs,
+        Seq(attrD),
+        offHeapColumnVectorEnabled = false,
+        classDumpDirectory = None,
+        SQLMetrics.createMetric(sparkContext, "rows"),
+        SQLMetrics.createMetric(sparkContext, "batches"),
+        VarkaExecMetrics.NONE,
+        blockBytes = blockBytes)
+      try {
+        body(factory.createEvaluator().eval(0, inputs.iterator),
+          () => ArrowUtils.rootAllocator.getAllocatedMemory - baseline)
+      } finally {
+        inputs.foreach(_.close())
+        context.markTaskCompleted(None)
+      }
+      assert(ArrowUtils.rootAllocator.getAllocatedMemory === initial,
+        "the task-completion listener left Varka memory allocated")
+    } finally {
+      TaskContext.unset()
+      allocator.close()
+    }
+  }
+
+  // The three ways a kernel batch's rows are made: a block at a time, by the copy projection where
+  // there is no block writer, and by the merge of a mixed projection.
+  private val added = Alias(DateAdd(attrD, Literal(3)), "add")()
+  private val rowForms = Seq(
+    (project(added), VarkaBlockRowWriter.BLOCK_BYTES), (project(added), 0),
+    (project(added, attrD), VarkaBlockRowWriter.BLOCK_BYTES))
+
+  test("hasNext leaves the last row of a block, and of a batch, as it was") {
+    // Batches under a block, of exactly one, one row over, and of several, with an empty one and
+    // one on the fallback path between them.
+    val sizes = Seq(5, 2048, 0, 2049, 7, 5000)
+    val kind = (i: Int) => if (i == 4) "onheap" else "arrow"
+    for ((exprs, blockBytes) <- rowForms) {
+      withRows(sizes, kind, exprs, blockBytes) { (rows, kernelMemory) =>
+        var expected = 3
+        while (rows.hasNext) {
+          val row = rows.next()
+          assert(row.getInt(0) === expected)
+          rows.hasNext
+          assert(row.getInt(0) === expected, "hasNext wrote over the row in the consumer's hands")
+          assert(exprs.size == 1 || row.getInt(1) === expected - 3)
+          expected += 1
+        }
+        assert(expected === sizes.sum + 3)
+        assert(kernelMemory() === 0L, "a batch whose rows are all read is still open")
+        intercept[NoSuchElementException](rows.next())
+      }
+    }
+  }
+
+  test("read on after its task, a kernel batch fails and a new batch takes the row path") {
+    for (sizes <- Seq(Seq(5000), Seq(2048, 3000))) {
+      withRows(sizes) { (rows, kernelMemory) =>
+        assert(rows.next().getInt(0) === 3)
+        TaskContext.get().markTaskCompleted(None)
+        (1 until 2048).foreach(i => assert(rows.next().getInt(0) === i + 3))
+        if (sizes.size == 1) {
+          intercept[SparkIllegalStateException](rows.next())
+        } else {
+          assert(rows.next().getInt(0) === 2048 + 3)
+          assert(kernelMemory() === 0L, "a kernel ran after the task")
+          (2049 until 5048).foreach(i => assert(rows.next().getInt(0) === i + 3))
+          assert(!rows.hasNext)
+        }
+      }
+    }
+  }
+
+  test("next without hasNext gives every row, and a batch is closed once its last is written") {
+    withRows(Seq(2048, 3000)) { (rows, kernelMemory) =>
+      assert(rows.next().getInt(0) === 3)
+      assert(kernelMemory() === 0L, "the first block holds the whole first batch")
+      (1 until 2048).foreach(i => assert(rows.next().getInt(0) === i + 3))
+      assert(rows.next().getInt(0) === 2048 + 3)
+      assert(kernelMemory() > 0L, "the second batch has rows that are not written yet")
+      (2049 until 5048).foreach(i => assert(rows.next().getInt(0) === i + 3))
+      assert(kernelMemory() === 0L)
+      assert(!rows.hasNext)
+    }
+  }
+
+  test("a kernel that fails in the second batch: its rows come from the fallback, none is lost") {
+    withRows(Seq(3000, 3000, 3000)) { (rows, kernelMemory) =>
+      (0 until 3000).foreach(i => assert(rows.next().getInt(0) === i + 3))
+      VarkaColumnarToRowExec.setFailKernelForTesting(true)
+      try {
+        (3000 until 6000).foreach(i => assert(rows.next().getInt(0) === i + 3))
+        assert(kernelMemory() === 0L, "the failed batch is still open")
+      } finally {
+        VarkaColumnarToRowExec.setFailKernelForTesting(false)
+      }
+      (6000 until 9000).foreach(i => assert(rows.next().getInt(0) === i + 3))
+      assert(!rows.hasNext && kernelMemory() === 0L)
     }
   }
 

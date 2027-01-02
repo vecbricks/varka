@@ -25,10 +25,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.types.BooleanType;
 import org.apache.spark.sql.types.DataType;
+import org.apache.spark.sql.types.DataTypes;
 
 /**
  * A whole projection compiled to the Varka vector IR: the trees {@code VarkaLoopEmitter} turns
@@ -86,6 +88,12 @@ public record CompiledVarkaProjection(
     // the width compare. That a projection's bitmap root is a BoolOutput rather than a filter's
     // Cond, which writes one bitmap where the column needs two, is a projection's own rule,
     // checked in PartialVarkaProjection, since a filter's kernel is this record too.
+    if (outputs.size() != outputTypes.size()
+        && outputTypes.stream().anyMatch(VarkaTypes::isNanos)) {
+      // An entry of the type that brought one root would move every column after it.
+      throw VarkaErrors.illegalArgument(outputs.size() + " outputs for " + outputTypes.size()
+          + " types, one of them a nanosecond timestamp's, which takes two outputs");
+    }
     if (outputs.size() == outputTypes.size()) {
       for (int i = 0; i < outputs.size(); i++) {
         VarkaVectorIR root = outputs.get(i);
@@ -97,6 +105,19 @@ public record CompiledVarkaProjection(
               + ": a root writes bitmaps exactly when its type is boolean");
         }
         if (bitmaps) {
+          continue;
+        }
+        // A nanosecond timestamp's column is two roots (VARKA-699): this one, its microseconds,
+        // under the column's own type, and the next, the nanoseconds within one, a SMALLINT. The
+        // evaluator makes one struct of the two.
+        if (VarkaTypes.isNanos(outputTypes.get(i))) {
+          if (root.laneType() != LaneType.LONG || i + 1 == outputs.size()
+              || outputs.get(i + 1).laneType() != LaneType.SHORT
+              || !outputTypes.get(i + 1).equals(DataTypes.ShortType)) {
+            throw VarkaErrors.illegalArgument("output " + i + " is of type "
+                + outputTypes.get(i).simpleString() + ", which takes a root at the LONG lane and "
+                + "after it one at the SHORT lane typed smallint");
+          }
           continue;
         }
         // A wide decimal's two words are its type's sixteen bytes (VARKA-359); a decimal of

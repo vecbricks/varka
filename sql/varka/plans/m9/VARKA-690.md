@@ -82,7 +82,7 @@ The base is row 657's part D. Where this section and a later one differ, this on
     for the cast to `DATE`; 4.11 had them stay, unreached.
 14. **Under UTC the cast of a bare column is a copy of the column,** a fused output that no family's
     switch declines, as other casts that change only a type are.
-13. **`ts` plus days is one sum in every zone of one offset,** and not under UTC alone (4.10, 5.6):
+15. **`ts` plus days is one sum in every zone of one offset,** and not under UTC alone (4.10, 5.6):
     a calendar day is 24 hours there. With the two folds of the plan, `minute(ts + INTERVAL '1'
     DAY)` under `+05:30` was deeper than the emitter's limit and stayed on the row path.
 
@@ -121,7 +121,7 @@ and how a reader checks it.
 | goal, as written | item of 1.2, as written | what this row moves, and the check |
 | :--- | :--- | :--- |
 | "**G1. `TIMESTAMP_LTZ` at microseconds (phase 1).**" | "at least three quarters of `TIMESTAMP_LTZ`'s (entry, type) pairs fused" | none counted: the sum of a timestamp and a day-time interval stays fused in part (`ltz^`) until row 671 takes an interval column. Check: `python3 dev/varka_census.py --summary`, the line of `ltz`, is the same before and after part f |
-| "**G2. Every time zone, proven.**" | "the every-zone sweep passes in CI under each rule by which Spark resolves a local time in a gap or an overlap (2.1); every kernel that reads a time zone has a test whose rows straddle both of a year's changes of offset" | both clauses, for the way back. Check: `VarkaZoneSweepSuite` in the Build's log with the tests of 4.12; `VarkaTimestampZoneSuite` with the tests of parts d, e and f. The ten-year clause is served only through row 693: here a batch of more than eight local changes declines |
+| "**G2. Every time zone, proven.**" | "the every-zone sweep passes in CI under each rule by which Spark resolves a local time in a gap or an overlap (2.1); every kernel that reads a time zone has a test whose rows straddle both of a year's changes of offset" | both clauses, for the way back. Check: `VarkaZoneLocalSweepSuite` in the Build's log; `VarkaTimestampZoneSuite` with the tests of parts d, e and f. The ten-year clause is served only through row 693: here a batch of more than eight local changes declines |
 | "**G3. The remaining datetime features (phase 1).**" | "at least two thirds of the microsecond temporal casts fused or declined with their reason" | two cast pairs, `ntz` to `ltz` and `date` to `ltz`, fused in the three modes. Check: `casts_fused.tsv` of milestone 9 reads `fused` three times on each line |
 | "**G7. Speed where a time zone is read.**" | "every `TIMESTAMP_LTZ` section whose kernel reads the zone runs at least five times the row path's rate" | three sections are listed as fused and measured at both widths (part i). The bar is read by row 691 |
 | G4, G5, G6 | items 4, 8 and 9 | only through later rows: the nanosecond casts take these conversions on their microsecond word (row 673); every part here is built at full strength (section 8); the post quotes the measurement (row 676) |
@@ -2229,12 +2229,12 @@ greatest span: only its arm with no mask subtracts a local time from a threshold
 it takes the arm with compares. Here such a batch is declined, which costs no answer.
 
 Part c built on `varka-690c-steps` on 27 December 2026: the steps of the three rules in both forms of
-a step, by section 0's lowering. Five tests of `VarkaLocalLineSuite` run them over fifteen years of
-eleven zones and two fixed offsets, over days added before and after each change, over steps set by
-hand and at two, four and eight lanes; one more pins the lane calls. On 29 December the branch was
-merged onto part b, and the suites of parts a and b pass on the laptop with it. Owed: the code
-lengths of the loops, which a first run prints, and the eight steps at two lanes, whose nodes
-`VARKA-679.md` 4.0d, finding 11, asks to count before a two-lane form is built.
+a step, by section 0's lowering. Six tests of `VarkaLocalLineSuite` run them over fourteen years of
+twelve zones and one of each of two fixed offsets, over days added before and after each change,
+over the nulls of a kept conversion, over steps set by hand and at two, four and eight lanes; one
+more pins the lane calls. On 29 December the branch was merged onto part b. Owed: the code lengths
+of the loops, which a first run prints, and the eight steps at two lanes, whose nodes `VARKA-679.md`
+4.0d, finding 11, asks to count before a two-lane form is built.
 
 Part d built on `varka-690d-ntz-cast` on 27 December 2026: `CAST(TIMESTAMP_NTZ AS TIMESTAMP)` fuses
 in the three modes, with two coverage rows over the new column `ntzy`, the decline by name of the
@@ -2260,6 +2260,75 @@ rows, three tests of the compiler, one of the range, four of `VarkaTimestampZone
 laptop since 29 December. Owed: as part d; and the curated census line of `ntz_plus_dt`, which quotes a coverage
 row that the regeneration writes: `~/varka-ops/state/varka-690f-census.py` edits it, after row
 688's patch of the same line.
+
+Part g built on `varka-690g-sweep` on 31 December 2026, on batch 4 of that day. Nothing was compiled
+or run where it was written, so the printed line, the times and prediction 10 are owed by the first
+Build. `VarkaZoneLocalSweepSuite` holds tests 12 to 18, `VarkaZoneLocalRules` the five cases, their
+kernels and the two checks with no oracle, and `VarkaZoneKernels` takes a second column and the
+batches that must decline. What it has otherwise than 4.12 and 5.7, and why:
+
+- **Files of its own,** since row 684's suites were being edited at the same time. `runLoaded`,
+  `lo(change)` and `hi(change)` of `VarkaLocalLineKernels` do not exist: `Batch` runs every kernel,
+  and it works a batch's range out by a loop, so the rows of test 17 need not ascend.
+- **The time rule is one property.** A Build reads each window's edges and one row a minute from two
+  hours before it to two hours after it. `-Dvarka.sweep=true`, the weekly job of `VARKA-684.md`
+  section 11, reads one row a second. `-Dvarka.zone.dense` and one change in four are not used.
+- **All five cases read the two hours either side,** as `vechrono`'s `Sweep` does, where 4.12
+  narrowed the gap's end and the kept offset to a minute and left the rest to test 16.
+- **From `Sweep` too:** every other row is the last microsecond of its second, and the third offset
+  kept is a quarter of an hour past the greater of the two. 4.12's, an hour past the one before, is
+  the offset after in a gap of an hour. `Sweep`'s ranges put each change in each of eight steps, and
+  runs of eight changes do the same here.
+- **The years from 2100 on** are read whole by the weekly job alone, in the widest form. A Build
+  reads 2100 to 2199 and 9900 to 9999 in every form: `java.time` works the rules of such a year out
+  again at each call, and five cases read about seven times the rows of `ToLocal`'s test.
+- **The five cases of a test are one parameterized test,** where an opt-in sweep is a `@Test` a case,
+  so that a shard can name it. These tests run in every Build and only read more rows in the weekly
+  job, whose row takes the whole class. If the class is too slow for one job, split them first.
+- **Step 4's hand plant is a test:** an answer a microsecond off fails each check against
+  `java.time`, for each case and in each form alone.
+
+Part g's planted faults built on `varka-690g-faults` on 31 December 2026: faults 6 to 9 of 4.12, a
+wrong first offset, another zone's rules, and a fault for each of tests 16 and 17, in
+`VarkaZoneLocalFaultSuite`. No Java was run; a Python model of the kernels, over the laptop's zone
+data, gives the first wrong row and the error that each test asserts, in both forms of a step.
+
+- **One kernel is swept at a time.** A sweep of several stops at the first that is wrong, so the
+  faults of row 684 were shown in `STEPS_2` alone. Faults 6 to 8 are planted in one step at a time
+  too, so each of the eight steps is shown to be read. `ToLocal` has the same test.
+- **`ONE` has no step,** so faults 6 to 8 cannot be planted there. The wrong first offset, the other
+  zone's rules and fault 9 show that its sweep can fail.
+- **Fault 7 is in the window's start,** by section 0, item 4.
+- **Fault 8 shows a microsecond into the gap,** not at `lo` as 4.12 has it. At `lo` the earlier
+  offset gives the change's instant as well.
+- **Fault 9 does not show at the first change of the first zone.** Where the greater of the two
+  offsets is UTC, as in Casablanca in 1913, the change's instant is the window's end. The test reads
+  Los Angeles. Under `ONE` the same fault answers a batch inside the window, which is found first.
+
+Part h built on `varka-690h-fuzz` on 1 January 2027, on batch 5 of 31 December. Nothing was
+compiled or run where it was written. Most of the part was there already, from row 684's part C
+(`VarkaIrGrammar.zoneColumn`): the zone sequence draws both rules of `ToInstant` and
+`ToInstantKept`, over a column or its sum with a literal, `boundsOf` has their bound, the fill goes
+through `dataOf`, and the two names are out of the lists. The property suite runs all four nodes
+through their kernels, too. Its draw is five of fifteen bare, four a `ToLocal` and two for each
+local rule, not 4.13's one of six each, and it stays. What this part adds:
+
+- **The property suite's fourth test** reads the arguments of a local range alone, by the scalar
+  meaning of 2.5, and holds a decline to the windows that the range touches, counted by
+  `ZoneRules`: the kernels' test takes any decline of steps. It covers the table of local times,
+  which 5.8 did not know. Outside the years 1 to 9999 a covered batch may decline, as in the
+  suite's first test, so the clamps at the ends of a long and `LOCAL_MAX_SPAN` need no case of
+  their own. The scalar steps and the count were run as a Python model against `zoneinfo`: 527,880
+  rows of eleven zones, 43,759 batches that touch a window, no difference. The seed is not 5.8's
+  `s * 1000003L + k + 690`, under which two nights of two million cases share half of them. A fifth
+  test, of the reach, holds the draws to a gap and an overlap under each rule.
+- **The reach of each rule** is asserted in `VarkaIrFuzzSuite`, under arithmetic and under a
+  comparison, in the test that already asks this of each zone, and the comparison's test asserts
+  that over a third of the draws with a local rule are answered. That count is owed by the first
+  Build.
+
+The sixth line of 5.8's B0 fails: part g has no `TO_INSTANT_EARLIER`, and its rules are the enum
+`VarkaZoneLocalRules.Case`. Part i, the results, is what is left.
 
 ## 12. Seams with the plans written beside this one
 

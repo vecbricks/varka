@@ -8,8 +8,8 @@ eight entries, `census_curated.txt` listed no fused type for the six conversions
 the two hashes, and the compiler declined each by the row's name.
 
 `known_not_null` is out of the census's denominator by the owner's decision of 13 December 2026:
-only the optimizer builds it. `try_eval` is still in it, as an `[implicit]` line, though nothing
-in Spark's main code builds a `TryEval`. Section 7 asks the owner about it.
+only the optimizer builds it. `try_eval` was in it, as an `[implicit]` line, though nothing in
+Spark's main code builds a `TryEval`; row 672 took it out by the owner's answer to section 7.
 
 ## 2. The admission check, done
 

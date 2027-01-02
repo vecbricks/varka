@@ -207,6 +207,15 @@ public final class VarkaReproductionSuite {
         // The single-rounding multiply-add over double columns and a literal (VARKA-342).
         new VarkaMathNodes.Fma(new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(1, LaneType.DOUBLE),
             new LiteralSlot(0, LaneType.DOUBLE)),
+        // An int pmod by a column through the double route, its zero divisor nulled (VARKA-30).
+        // A pair remainder's high word over a 128-bit column and two longs (VARKA-577).
+        new VarkaDivisionNodes.PairRemainder(VarkaVectorIR.DivKind.PMOD, Overflow.NULL,
+            new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
+            new VarkaLeafNodes.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38), x,
+            new BitOp(BitOpKind.SHR, x, new VarkaLeafNodes.WordConst(63)),
+            VarkaVectorIR.Word.HIGH),
+        new VarkaDivisionNodes.IntDivide(VarkaVectorIR.DivKind.PMOD, Overflow.NULL,
+            new ColumnRef(0), new ColumnRef(1)),
         // Java's floating remainder over two double columns (VARKA-346).
         new VarkaDivisionNodes.FloatRemainder(new ColumnRef(0, LaneType.DOUBLE),
             new ColumnRef(1, LaneType.DOUBLE)),
